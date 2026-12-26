@@ -1,0 +1,53 @@
+[project]
+site_name = "Rack Design"
+site_description = "Declarative EIA-310 19-inch rack diagrams with physical cable routing"
+docs_dir = "docs"
+site_dir = "site"
+
+nav = [
+  { "Overview" = "index.md" },
+  { "Examples & Diagnostics" = "examples.md" },
+  { "DSL Reference" = "dsl-reference.md" },
+  { "Port-Array Annotator" = "annotator.md" },
+]
+
+extra_css = [
+  "stylesheets/extra.css",
+]
+
+extra_javascript = [
+  { path = "javascripts/rack-renderer.js", type = "module" },
+  { path = "javascripts/annotator.js", type = "module" },
+]
+
+[project.theme]
+font = false
+features = [
+  "navigation.tabs",
+  "navigation.top",
+  "content.code.copy",
+]
+
+[[project.theme.palette]]
+scheme = "slate"
+primary = "blue grey"
+accent = "teal"
+toggle = { icon = "material/brightness-4", name = "Switch to light mode" }
+
+[[project.theme.palette]]
+scheme = "default"
+primary = "blue grey"
+accent = "teal"
+toggle = { icon = "material/brightness-7", name = "Switch to dark mode" }
+
+[project.markdown_extensions.admonition]
+
+[project.markdown_extensions.tables]
+
+[project.markdown_extensions.pymdownx.highlight]
+anchor_linenums = true
+
+[project.markdown_extensions.pymdownx.superfences]
+custom_fences = [
+  { name = "rack", class = "rack", format = "pymdownx.superfences.fence_div_format" },
+]

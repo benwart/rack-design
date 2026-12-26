@@ -23,16 +23,12 @@ typecheck:
 	pnpm run typecheck
 
 docs-build: build
-	@if [ -f zensical.toml ]; then \
-		uv run zensical build --strict; \
-	else \
-		echo "docs-build: zensical.toml not present yet (lands in Round 3); skipping."; \
-	fi
+	uv run zensical build --strict
 
 docs-serve: build
-	uv run zensical serve -a $(DOCS_HOST):$(DOCS_PORT)
+	uv run zensical serve --dev-addr $(DOCS_HOST):$(DOCS_PORT)
 
-check: lint typecheck test build
+check: lint typecheck test build docs-build
 
 clean:
 	pnpm run clean

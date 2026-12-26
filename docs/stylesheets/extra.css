@@ -1,0 +1,265 @@
+/* Full-width layout & clean documentation chrome */
+.md-grid {
+  max-width: initial;
+}
+
+.md-footer {
+  display: none;
+}
+
+/* Light/dark theme tokens for rack widgets and annotator */
+:root,
+[data-md-color-scheme="default"] {
+  --rack-ui-surface: #ffffff;
+  --rack-ui-surface-alt: #f1f5f9;
+  --rack-ui-border: #cbd5e1;
+  --rack-ui-text: #0f172a;
+  --rack-ui-muted: #475569;
+  --rack-ui-accent: #0f766e;
+  --rack-ui-accent-text: #ffffff;
+  --rack-diag-error: #dc2626;
+  --rack-diag-warn: #d97706;
+  --rack-diag-info: #0284c7;
+}
+
+[data-md-color-scheme="slate"] {
+  --rack-ui-surface: #0f172a;
+  --rack-ui-surface-alt: #1e293b;
+  --rack-ui-border: #334155;
+  --rack-ui-text: #f1f5f9;
+  --rack-ui-muted: #94a3b8;
+  --rack-ui-accent: #14b8a6;
+  --rack-ui-accent-text: #042f2e;
+  --rack-diag-error: #f87171;
+  --rack-diag-warn: #fbbf24;
+  --rack-diag-info: #38bdf8;
+}
+
+/* Interactive Rack Diagram Widget */
+.rack-widget {
+  margin: 1.25rem 0;
+  border: 1px solid var(--rack-ui-border);
+  border-radius: 8px;
+  background: var(--rack-ui-surface);
+  color: var(--rack-ui-text);
+  overflow: hidden;
+}
+
+.rack-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.6rem 0.75rem;
+  background: var(--rack-ui-surface-alt);
+  border-bottom: 1px solid var(--rack-ui-border);
+}
+
+.rack-toolbar-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.rack-btn {
+  appearance: none;
+  border: 1px solid var(--rack-ui-border);
+  border-radius: 5px;
+  background: var(--rack-ui-surface);
+  color: var(--rack-ui-text);
+  padding: 0.3rem 0.65rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  line-height: 1.2;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.rack-btn:hover {
+  border-color: var(--rack-ui-accent);
+}
+
+.rack-btn.is-active {
+  background: var(--rack-ui-accent);
+  border-color: var(--rack-ui-accent);
+  color: var(--rack-ui-accent-text);
+}
+
+.rack-stage {
+  padding: 0.75rem;
+  overflow-x: auto;
+}
+
+.rack-stage svg.rack-diagram {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+}
+
+.rack-error {
+  padding: 0.75rem 1rem;
+  color: var(--rack-diag-error);
+  font-weight: 600;
+}
+
+.rack-diagnostics {
+  border-top: 1px solid var(--rack-ui-border);
+  background: var(--rack-ui-surface-alt);
+  padding: 0.6rem 0.85rem;
+}
+
+.rack-diagnostics-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.rack-diag {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+}
+
+.rack-diag-badge {
+  display: inline-block;
+  padding: 0.1rem 0.4rem;
+  border-radius: 4px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #ffffff;
+  background: var(--rack-diag-info);
+}
+
+.rack-diag--warning .rack-diag-badge {
+  background: var(--rack-diag-warn);
+  color: #0f172a;
+}
+
+.rack-diag--error .rack-diag-badge {
+  background: var(--rack-diag-error);
+}
+
+.rack-diag-code {
+  font-size: 0.75rem;
+}
+
+/* Client-Side Port-Array Annotator */
+.rack-annotator {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--rack-ui-border);
+  border-radius: 8px;
+  background: var(--rack-ui-surface);
+}
+
+.rack-annotator-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 0.75rem;
+}
+
+.rack-annotator-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--rack-ui-muted);
+}
+
+.rack-annotator-field input,
+.rack-annotator-field select {
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--rack-ui-border);
+  border-radius: 5px;
+  background: var(--rack-ui-surface-alt);
+  color: var(--rack-ui-text);
+  font-size: 0.85rem;
+}
+
+.rack-annotator-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.rack-annotator-status {
+  margin-right: auto;
+  font-size: 0.82rem;
+  color: var(--rack-ui-muted);
+}
+
+.rack-annotator-canvas {
+  position: relative;
+  width: 100%;
+  min-height: 150px;
+  border: 2px dashed var(--rack-ui-border);
+  border-radius: 6px;
+  background: var(--rack-ui-surface-alt);
+  cursor: crosshair;
+  overflow: hidden;
+  user-select: none;
+}
+
+.rack-annotator-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 150px;
+  padding: 1.5rem;
+  text-align: center;
+  color: var(--rack-ui-muted);
+  font-size: 0.9rem;
+}
+
+.rack-annotator-img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.rack-annotator-markers {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.rack-annotator-dot {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #14b8a6;
+  border: 2px solid #0f172a;
+  transform: translate(-50%, -50%);
+}
+
+.rack-annotator-dot--pending {
+  background: #f59e0b;
+  width: 12px;
+  height: 12px;
+}
+
+.rack-annotator-output {
+  margin: 0;
+  max-height: 360px;
+  overflow: auto;
+  padding: 0.75rem;
+  border-radius: 6px;
+  border: 1px solid var(--rack-ui-border);
+  background: var(--rack-ui-surface-alt);
+  font-size: 0.8rem;
+}
