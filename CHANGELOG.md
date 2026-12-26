@@ -1,0 +1,28 @@
+## 1.0.0 (2026-12-26)
+
+### Features
+
+* **ci:** add zero-dependency semantic-release workflow ([704529c](https://github.com/benwart/rack-design/commit/704529ccf615edc4fb1dae9db07f78c66d6139be34ba5b6c53f8dde25987f521))
+* **core,docs:** add 2.5" and 3.5" server drive bay DSL, SVG rendering, and demos ([5a1b45b](https://github.com/benwart/rack-design/commit/5a1b45b526222141a3bc33db5c033577f1900c92095c71f30f8218602b2fda7e))
+* **core,docs:** size drive bays to physical mm with 2x5 1U SFF layout and side-grouped front ports ([c7e9c29](https://github.com/benwart/rack-design/commit/c7e9c2945e7e8c6a31c2b8803dceb39e4995822cfd017773b5bc684d01f698a7))
+* **core:** define frozen IR contracts and EIA-310 cable standards ([e41ca05](https://github.com/benwart/rack-design/commit/e41ca05ccd659cab7bfcdadc91d4c1c0a68c3d6d8e0eeaa502ff2531d2e2db30))
+* **core:** implement 2.5D bend-radius rack cable channel router ([41bfaff](https://github.com/benwart/rack-design/commit/41bfaff2baf892958d5eae5ea327b6a82e9cfa66a211ba177378e76159f4c7e2))
+* **core:** implement DSL parser, device/port registry, and SVG renderer ([1507dbf](https://github.com/benwart/rack-design/commit/1507dbf7468c7c63c32442cd9ba275170a8f75b4f58d6b86bd378980ccdd33d8))
+* **core:** wire renderRack end-to-end pipeline and integration tests ([38e27b0](https://github.com/benwart/rack-design/commit/38e27b0c4332fb2bb7f89b1f8b6b4416b52a2ab118e85cd53620bc9468214377))
+* **docs:** stand up Zensical docs site with interactive rack demos and annotator ([8c15cbe](https://github.com/benwart/rack-design/commit/8c15cbe98939b0bfc87c97287b5c6b803910167135d8d959ebae2594ff673561))
+* **render,zensical:** add port hover tooltips and instant floating tooltip overlay ([a032c54](https://github.com/benwart/rack-design/commit/a032c543a0c8b33426fe9eb2eb02a6ededb321866fb41fc8e113c10f6d697581))
+* **render,zensical:** add realistic connector port shapes and color-matched layer buttons ([8d6a9d8](https://github.com/benwart/rack-design/commit/8d6a9d80b8b3261497e86c4c354d031d415326d34c8204e03e0156d194ac55be))
+* **render,zensical:** rotate duct labels 90deg and add hover-fade device Labels overlay ([935a737](https://github.com/benwart/rack-design/commit/935a737f720e0b4a1ab52d615065c0a2801fe6a9a14839a7c33a4cacf68301f2))
+* **render:** add even-Lab theme palette and high-contrast passthrough badges ([b7e9322](https://github.com/benwart/rack-design/commit/b7e93226f0964250dd1d14cd7c1e836cdb1227dfd975977e92550366fd67a90e))
+* **render:** render U-position labels above cable management with high-contrast badges ([3d8f180](https://github.com/benwart/rack-design/commit/3d8f1806e63cb18c38cd2865242a9e1b01b16cb49e85ae77e192644d4e82ea61))
+* **zensical:** add browser ESM rack renderer, port-array annotator, and tests ([a5d133f](https://github.com/benwart/rack-design/commit/a5d133f7bce9fb5c60b8dfbee0ca35d8196b6247a543038681ae08637a69b739))
+
+### Bug Fixes
+
+* **ci:** build workspace packages before running tests ([21e8863](https://github.com/benwart/rack-design/commit/21e8863ec8a4ad23cfd39fca9abdd0facf2231ef9eec48a6c1c99c36c8a937a9))
+* **core:** fix router bend-radius clearance and rear port visibility ([373ef3f](https://github.com/benwart/rack-design/commit/373ef3f2d67e2b7e2ea2bc7b6b802d32573e3fb51aef29ff2c4435ba4027d121))
+* **docs:** fix overview U-overlap, clean examples, and enable full-width layout ([9b73c12](https://github.com/benwart/rack-design/commit/9b73c12bbe60ec483a5c4fc5b24e93606b1c8d8e37cf453216f4a63f2291c2f6))
+* **docs:** hide annotator preview image before file upload ([eb2b34a](https://github.com/benwart/rack-design/commit/eb2b34a06afc5b0ae2a11c987c759a8f766588b2f4186ef82b1113843a969333))
+* **render:** use Unicode arrows and punctuation in tooltips ([3079a94](https://github.com/benwart/rack-design/commit/3079a948e04ca4cb891359f4f745a3fdb0b65e7e2863cc40a2038cb860f0cfbb))
+* **zensical:** remove duplicate native tooltips and size floating tooltip in px ([3bd5bce](https://github.com/benwart/rack-design/commit/3bd5bce14d1ed11b82f14931ea21023bf9cf71121f6a43d810b2238a470d8deb))
+* **zensical:** remove root svg title tooltip on interactive mount ([752c239](https://github.com/benwart/rack-design/commit/752c239421cef8167a9d8b20135e6da6e2686355431c37bf056ba72bd378255b))
