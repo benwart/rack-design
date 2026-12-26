@@ -24,6 +24,8 @@ extra_javascript = [
 ]
 
 [project.theme]
+logo = "assets/logo.svg"
+favicon = "assets/favicon.svg"
 font = false
 features = [
   "navigation.tabs",
