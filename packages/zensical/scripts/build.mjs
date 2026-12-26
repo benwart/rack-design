@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
@@ -22,14 +22,17 @@ const forbiddenPatterns = [
   { name: "node: specifier", regex: /\bnode:[a-z0-9_-]+/i },
   { name: "process reference", regex: /\bprocess\.(?:env|argv|cwd|exit|versions)\b/ },
   { name: "Buffer reference", regex: /\bBuffer\.(?:from|alloc|isBuffer)\b/ },
+  { name: "innerHTML sink", regex: /\binnerHTML\b/ },
+  { name: "outerHTML sink", regex: /\bouterHTML\b/ },
+  { name: "insertAdjacentHTML sink", regex: /\binsertAdjacentHTML\b/ },
 ];
-
-let builtCount = 0;
 
 for (const entry of entrypoints) {
   if (!existsSync(entry.src)) {
-    continue;
+    throw new Error(`Missing browser entrypoint: ${entry.src}`);
   }
+  mkdirSync(dirname(entry.out), { recursive: true });
+
   await build({
     entryPoints: [entry.src],
     outfile: entry.out,
@@ -44,16 +47,9 @@ for (const entry of entrypoints) {
   const bundleText = readFileSync(entry.out, "utf8");
   for (const check of forbiddenPatterns) {
     if (check.regex.test(bundleText)) {
-      throw new Error(
-        `Browser bundle ${entry.out} contains forbidden Node reference (${check.name})`,
-      );
+      throw new Error(`Browser bundle ${entry.out} contains forbidden pattern (${check.name})`);
     }
   }
-  builtCount += 1;
 }
 
-if (builtCount === 0) {
-  console.log(
-    "@rack-design/zensical: no browser entrypoints present yet (lands in Round 3); skipping bundle.",
-  );
-}
+console.log(`@rack-design/zensical: built ${entrypoints.length} browser ESM bundles.`);

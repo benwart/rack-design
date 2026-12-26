@@ -1,0 +1,132 @@
+import { PANEL_WIDTH_MM, U_HEIGHT_MM } from "@rack-design/core";
+import { describe, expect, it } from "vitest";
+import {
+  buildPortOverlay,
+  formatOverlayJson,
+  formatOverlayYaml,
+  LAYER_TOGGLES,
+  normalizeScheme,
+  normalizeYamlText,
+  parseInitialView,
+  sanitizeSlug,
+  stampPortGrid,
+  VIEW_MODES,
+} from "../src/index.js";
+
+describe("@rack-design/zensical annotator helpers", () => {
+  it("stamps a 2x4 grid in odd-even numbering with accurate EIA-310 mm coordinates", () => {
+    const ports = stampPortGrid({
+      first: { nx: 0.1, ny: 0.25 },
+      last: { nx: 0.7, ny: 0.75 },
+      rows: 2,
+      cols: 4,
+      uHeight: 1,
+      prefix: "eth",
+      startIndex: 1,
+      numbering: "odd-even",
+      face: "front",
+      connector: "rj45",
+      category: "data",
+      exitDir: "out",
+    });
+
+    expect(ports).toHaveLength(8);
+    // Top row: eth1, eth3, eth5, eth7
+    expect(ports.slice(0, 4).map((p) => p.portId)).toEqual(["eth1", "eth3", "eth5", "eth7"]);
+    // Bottom row: eth2, eth4, eth6, eth8
+    expect(ports.slice(4, 8).map((p) => p.portId)).toEqual(["eth2", "eth4", "eth6", "eth8"]);
+
+    expect(ports[0]?.dxMm).toBeCloseTo(0.1 * PANEL_WIDTH_MM, 1);
+    expect(ports[0]?.dyMm).toBeCloseTo(0.25 * U_HEIGHT_MM, 1);
+    expect(ports[7]?.dxMm).toBeCloseTo(0.7 * PANEL_WIDTH_MM, 1);
+    expect(ports[7]?.dyMm).toBeCloseTo(0.75 * U_HEIGHT_MM, 1);
+  });
+
+  it("stamps a 2x3 grid in sequential row-major order and clamps out-of-range coordinates", () => {
+    const ports = stampPortGrid({
+      first: { nx: -0.5, ny: 0 },
+      last: { nx: 1.5, ny: 1 },
+      rows: 2,
+      cols: 3,
+      uHeight: 2,
+      prefix: "p",
+      startIndex: 1,
+      numbering: "sequential",
+      face: "rear",
+      connector: "lc",
+      category: "data",
+      exitDir: "down",
+    });
+
+    expect(ports.map((p) => p.portId)).toEqual(["p1", "p2", "p3", "p4", "p5", "p6"]);
+    expect(ports[0]?.nx).toBe(0);
+    expect(ports[5]?.nx).toBe(1);
+    expect(ports[5]?.dyMm).toBeCloseTo(2 * U_HEIGHT_MM, 1);
+  });
+
+  it("sanitizes slugs and formats clean-room YAML and JSON overlays", () => {
+    expect(sanitizeSlug("  My Switch 24P!! ")).toBe("my-switch-24p");
+    expect(sanitizeSlug("   ")).toBe("custom-device");
+
+    const ports = stampPortGrid({
+      first: { nx: 0.2, ny: 0.5 },
+      last: { nx: 0.4, ny: 0.5 },
+      rows: 1,
+      cols: 2,
+      uHeight: 1,
+      prefix: "sfp",
+      startIndex: 1,
+      numbering: "sequential",
+      face: "front",
+      connector: "sfp+",
+      category: "data",
+      exitDir: "out",
+    });
+
+    const overlay = buildPortOverlay("Core Switch", 1, ports);
+    const yaml = formatOverlayYaml(overlay);
+    expect(yaml).toContain("slug: core-switch");
+    expect(yaml).toContain("uHeight: 1");
+    expect(yaml).toContain("- portId: sfp1");
+    expect(yaml).toContain("- portId: sfp2");
+
+    const parsedJson = JSON.parse(formatOverlayJson(overlay)) as {
+      slug: string;
+      uHeight: number;
+      ports: unknown[];
+    };
+    expect(parsedJson.slug).toBe("core-switch");
+    expect(parsedJson.uHeight).toBe(1);
+    expect(parsedJson.ports).toHaveLength(2);
+  });
+});
+
+describe("@rack-design/zensical renderer helpers", () => {
+  it("normalizes color schemes, view modes, and YAML whitespace", () => {
+    expect(normalizeScheme("slate")).toBe("slate");
+    expect(normalizeScheme("default")).toBe("default");
+    expect(normalizeScheme(null)).toBe("default");
+
+    expect(parseInitialView("front")).toBe("front");
+    expect(parseInitialView("rear")).toBe("rear");
+    expect(parseInitialView("side-by-side")).toBe("side-by-side");
+    expect(parseInitialView("unknown")).toBe("side-by-side");
+
+    expect(normalizeYamlText("  uTotal: 12\r\n  widthMm: 800\r\n")).toBe(
+      "uTotal: 12\n  widthMm: 800",
+    );
+  });
+
+  it("exposes all 3 view modes and all 7 interactive layer toggles", () => {
+    expect(VIEW_MODES.map((v) => v.mode)).toEqual(["front", "rear", "side-by-side"]);
+    expect(LAYER_TOGGLES.map((l) => l.layer)).toEqual([
+      "cables-data",
+      "cables-power",
+      "cables-av",
+      "cable-management",
+      "rails-cma",
+      "accessories",
+      "diagnostics",
+    ]);
+  });
+});
