@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { renderRack } from "../src/index.js";
+import { renderRack, resolvePorts } from "../src/index.js";
+
+async function readDocFile(repoRelativePath: string): Promise<string> {
+  const fsModuleId = "node:fs";
+  const fsMod = (await import(fsModuleId)) as {
+    readFileSync: (filePath: string, encoding: string) => string;
+  };
+  return fsMod.readFileSync(repoRelativePath, "utf8");
+}
 
 const FULL_INTEGRATION_YAML = `
 name: Integration Lab 12U
@@ -217,5 +225,224 @@ describe("renderRack() end-to-end integration", () => {
     expect(result.ok).toBe(false);
     expect(result.svg).toBeUndefined();
     expect(result.diagnostics.length).toBeGreaterThan(0);
+  });
+
+  it("aligns every routed cable endpoint within 0.01 mm of rendered port centers on 1U/2U front & rear across 600mm and 800mm racks", () => {
+    function parseRenderedPortCenters(svg: string): Map<string, { x: number; y: number }> {
+      const centers = new Map<string, { x: number; y: number }>();
+      for (const m of svg.matchAll(
+        /<rect[^>]*data-port-id="([^"]+)"[^>]*x="([\d.+-]+)"[^>]*y="([\d.+-]+)"[^>]*width="([\d.+-]+)"[^>]*height="([\d.+-]+)"/g,
+      )) {
+        const id = m[1] as string;
+        centers.set(id, {
+          x: Number(m[2]) + Number(m[4]) / 2,
+          y: Number(m[3]) + Number(m[5]) / 2,
+        });
+      }
+      for (const m of svg.matchAll(
+        /<circle[^>]*data-port-id="([^"]+)"[^>]*cx="([\d.+-]+)"[^>]*cy="([\d.+-]+)"/g,
+      )) {
+        centers.set(m[1] as string, { x: Number(m[2]), y: Number(m[3]) });
+      }
+      return centers;
+    }
+
+    function parsePathEndpoints(d: string): { x0: number; y0: number; x1: number; y1: number } {
+      const start = d.match(/^M\s+([\d.+-]+)\s+([\d.+-]+)/);
+      const end = d.match(/([\d.+-]+)\s+([\d.+-]+)$/);
+      return {
+        x0: Number(start?.[1]),
+        y0: Number(start?.[2]),
+        x1: Number(end?.[1]),
+        y1: Number(end?.[2]),
+      };
+    }
+
+    for (const widthMm of [600, 800] as const) {
+      const yaml = `
+name: Alignment ${widthMm}mm
+uTotal: 10
+widthMm: ${widthMm}
+devices:
+  - id: patch-1
+    slug: generic-patch-panel-24p
+    uStart: 10
+    uHeight: 1
+    face: front
+  - id: sw-1
+    slug: generic-switch-24p-poe
+    uStart: 8
+    uHeight: 1
+    face: front
+    isFullDepth: true
+  - id: srv-2u
+    slug: generic-server-2u
+    uStart: 4
+    uHeight: 2
+    face: front
+    isFullDepth: true
+  - id: pdu-1
+    slug: generic-pdu-1u
+    uStart: 3
+    uHeight: 1
+    face: rear
+  - id: ups-2u
+    slug: generic-ups-2u
+    uStart: 1
+    uHeight: 2
+    face: front
+    isFullDepth: true
+hardware:
+  - id: brush-9
+    kind: brush-passthrough
+    face: both
+    uStart: 9
+    uHeight: 1
+cables:
+  - id: c-front
+    type: cat6
+    from: patch-1:p1
+    to: sw-1:eth1
+  - id: c-cross
+    type: fiber-om3-om4
+    from: sw-1:sfp1
+    to: srv-2u:sfp1
+    viaPassthroughId: brush-9
+  - id: c-rear-2u
+    type: power-ac
+    from: pdu-1:out1
+    to: srv-2u:psu1
+  - id: c-ups
+    type: power-ac
+    from: ups-2u:out1
+    to: pdu-1:inlet
+`;
+      const result = renderRack(yaml, { view: "side-by-side" });
+      expect(result.ok).toBe(true);
+      const svg = result.svg ?? "";
+      const spec = result.spec;
+      expect(spec).toBeDefined();
+      if (!spec) {
+        continue;
+      }
+      const ports = resolvePorts(spec);
+      const renderedCenters = parseRenderedPortCenters(svg);
+
+      for (const cable of spec.cables) {
+        const segs = result.routeResult?.segments.filter((s) => s.cableId === cable.id) ?? [];
+        expect(segs.length).toBeGreaterThanOrEqual(1);
+        const fromKey = `${cable.from.deviceId}:${cable.from.portId}`;
+        const toKey = `${cable.to.deviceId}:${cable.to.portId}`;
+        const fromPort = ports.get(fromKey);
+        const toPort = ports.get(toKey);
+        const fromRendered = renderedCenters.get(`rd-${cable.from.deviceId}_${cable.from.portId}`);
+        const toRendered = renderedCenters.get(`rd-${cable.to.deviceId}_${cable.to.portId}`);
+        const firstSeg = segs[0];
+        const lastSeg = segs[segs.length - 1];
+
+        expect(fromPort).toBeDefined();
+        expect(toPort).toBeDefined();
+        expect(fromRendered).toBeDefined();
+        expect(toRendered).toBeDefined();
+        expect(firstSeg).toBeDefined();
+        expect(lastSeg).toBeDefined();
+        if (!fromPort || !toPort || !fromRendered || !toRendered || !firstSeg || !lastSeg) {
+          continue;
+        }
+
+        const startPts = parsePathEndpoints(firstSeg.svgPathD);
+        const endPts = parsePathEndpoints(lastSeg.svgPathD);
+
+        expect(Math.abs(startPts.x0 - fromRendered.x)).toBeLessThanOrEqual(0.01);
+        expect(Math.abs(startPts.y0 - fromRendered.y)).toBeLessThanOrEqual(0.01);
+        expect(Math.abs(startPts.x0 - fromPort.xMm)).toBeLessThanOrEqual(0.01);
+        expect(Math.abs(startPts.y0 - fromPort.yMm)).toBeLessThanOrEqual(0.01);
+
+        expect(Math.abs(endPts.x1 - toRendered.x)).toBeLessThanOrEqual(0.01);
+        expect(Math.abs(endPts.y1 - toRendered.y)).toBeLessThanOrEqual(0.01);
+        expect(Math.abs(endPts.x1 - toPort.xMm)).toBeLessThanOrEqual(0.01);
+        expect(Math.abs(endPts.y1 - toPort.yMm)).toBeLessThanOrEqual(0.01);
+      }
+    }
+  });
+
+  it("renders docs/index.md Overview with zero diagnostics, no device U-overlaps, and aligned ports", async () => {
+    const indexMd = await readDocFile("docs/index.md");
+    const match = indexMd.match(/```rack\n([\s\S]*?)```/);
+    const yaml = match?.[1];
+    expect(yaml).toBeDefined();
+    if (!yaml) {
+      return;
+    }
+
+    const result = renderRack(yaml, { view: "side-by-side" });
+    expect(result.ok).toBe(true);
+    expect(result.diagnostics).toEqual([]);
+
+    const spec = result.spec;
+    expect(spec).toBeDefined();
+    if (!spec) {
+      return;
+    }
+
+    // Verify no two devices occupy the same U on the same face
+    const occupied = new Set<string>();
+    for (const dev of spec.devices) {
+      const faces = dev.isFullDepth ? (["front", "rear"] as const) : ([dev.face] as const);
+      for (const face of faces) {
+        for (let u = dev.uStart; u < dev.uStart + dev.uHeight; u++) {
+          const slot = `${face}:U${u}`;
+          expect(occupied.has(slot), `Duplicate device occupancy at ${slot}`).toBe(false);
+          occupied.add(slot);
+        }
+      }
+    }
+
+    // Verify every cable in the Overview aligns to its resolved port centers within 0.01 mm
+    const ports = resolvePorts(spec);
+    for (const cable of spec.cables) {
+      const segs = result.routeResult?.segments.filter((s) => s.cableId === cable.id) ?? [];
+      const firstSeg = segs[0];
+      const lastSeg = segs[segs.length - 1];
+      const fromPort = ports.get(`${cable.from.deviceId}:${cable.from.portId}`);
+      const toPort = ports.get(`${cable.to.deviceId}:${cable.to.portId}`);
+      expect(firstSeg).toBeDefined();
+      expect(lastSeg).toBeDefined();
+      expect(fromPort).toBeDefined();
+      expect(toPort).toBeDefined();
+      if (!firstSeg || !lastSeg || !fromPort || !toPort) {
+        continue;
+      }
+      const startMatch = firstSeg.svgPathD.match(/^M\s+([\d.+-]+)\s+([\d.+-]+)/);
+      const endMatch = lastSeg.svgPathD.match(/([\d.+-]+)\s+([\d.+-]+)$/);
+      expect(Math.abs(Number(startMatch?.[1]) - fromPort.xMm)).toBeLessThanOrEqual(0.01);
+      expect(Math.abs(Number(startMatch?.[2]) - fromPort.yMm)).toBeLessThanOrEqual(0.01);
+      expect(Math.abs(Number(endMatch?.[1]) - toPort.xMm)).toBeLessThanOrEqual(0.01);
+      expect(Math.abs(Number(endMatch?.[2]) - toPort.yMm)).toBeLessThanOrEqual(0.01);
+    }
+  });
+
+  it("keeps docs/examples.md clean showcase diagnostic-free while warning demo triggers fill and bend-radius diagnostics", async () => {
+    const examplesMd = await readDocFile("docs/examples.md");
+    const blocks = [...examplesMd.matchAll(/```rack\n([\s\S]*?)```/g)]
+      .map((m) => m[1])
+      .filter((b): b is string => b !== undefined);
+    expect(blocks.length).toBeGreaterThanOrEqual(2);
+
+    const [warningYaml, cleanYaml] = blocks;
+    expect(warningYaml).toBeDefined();
+    expect(cleanYaml).toBeDefined();
+    if (!warningYaml || !cleanYaml) {
+      return;
+    }
+
+    const warningDemo = renderRack(warningYaml, { view: "side-by-side" });
+    expect(warningDemo.ok).toBe(true);
+    expect(warningDemo.diagnostics.some((d) => d.code === "CHANNEL_FILL_EXCEEDED")).toBe(true);
+    expect(warningDemo.diagnostics.some((d) => d.code === "BEND_RADIUS_VIOLATION")).toBe(true);
+
+    const cleanDemo = renderRack(cleanYaml, { view: "side-by-side" });
+    expect(cleanDemo.ok).toBe(true);
+    expect(cleanDemo.diagnostics).toEqual([]);
   });
 });

@@ -1,6 +1,29 @@
 /* Full-width layout & clean documentation chrome */
 .md-grid {
-  max-width: initial;
+  max-width: none;
+  width: 100%;
+}
+
+.md-main__inner,
+.md-header__inner,
+.md-tabs__inner {
+  max-width: none;
+  width: 100%;
+}
+
+.md-content,
+.md-content__inner {
+  max-width: none;
+}
+
+.md-typeset__table {
+  display: block;
+  width: 100%;
+}
+
+.md-typeset table:not([class]) {
+  display: table;
+  width: 100%;
 }
 
 .md-footer {

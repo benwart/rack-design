@@ -2,12 +2,12 @@
 
 This page demonstrates TIA-569 channel fill diagnostics, bend-radius checks, and the routing difference between **600 mm** and **800 mm** wide cabinets.
 
-## 600 mm Cabinet with TIA-569 Fill Warning
+## 600 mm Cabinet with TIA-569 Fill & Bend-Radius Warnings
 
-Narrow 600 mm cabinets have limited side channel width. When several thick shielded Cat6A cables share a small vertical duct (`areaMm2: 120`), the router flags a **TIA-569 >40% fill warning** in both the `diagnostics` SVG layer and the diagnostics panel below the diagram.
+Narrow 600 mm cabinets have limited side channel width. When several thick shielded Cat6A cables share a small vertical duct (`areaMm2: 120`), the router flags both **TIA-569 >40% fill warnings** and **bend-radius violation warnings** in the `diagnostics` SVG layer and the diagnostics panel below the diagram.
 
 ```rack
-name: Compact 600mm Rack (Fill Warning Demo)
+name: Compact 600mm Rack (Fill & Bend-Radius Warning Demo)
 uTotal: 8
 widthMm: 600
 devices:

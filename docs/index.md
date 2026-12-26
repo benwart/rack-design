@@ -55,7 +55,7 @@ devices:
   - id: ups-1
     name: 2U Online UPS
     slug: generic-ups-2u
-    uStart: 2
+    uStart: 1
     uHeight: 2
     face: front
     isFullDepth: true
