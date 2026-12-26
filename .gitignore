@@ -221,3 +221,22 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Node / TypeScript / pnpm
+node_modules/
+*.tsbuildinfo
+.pnpm-store/
+
+# Test & coverage outputs
+coverage/
+.vitest/
+playwright-report/
+test-results/
+
+# Generated browser bundles (rebuilt by `make build`)
+docs/javascripts/rack-renderer.js*
+docs/javascripts/annotator.js*
+
+# OS
+.DS_Store
+
