@@ -90,6 +90,19 @@ devices:
 - `rails-cma` — Rear sliding rails with Cable Management Arm (applies dynamic bend-radius multiplier).
 - `lighting` — Rack interior LED lighting strip (`accessories` layer).
 
+## Render Options & Layer Visibility
+
+`renderRack(yamlSource, options)` and `composeRackSvg(rack, ports, options)` accept `RenderOptions`:
+
+| Option | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `view` | `"front" \| "rear" \| "side-by-side"` | `"front"` | Rendered rack face(s) |
+| `layers` | `LayerVisibility` | `{}` (all visible) | Per-layer visibility map (e.g. `{ labels: false }`) |
+| `hiddenLayers` | `SvgLayerName[]` | `[]` | Semantic SVG layers to hide (`labels`, `cables-data`, `cables-power`, `cables-av`, `cable-management`, `rails-cma`, `accessories`, `diagnostics`) |
+| `allowHttpsImages` | `boolean` | `false` | Opt in to external HTTPS raster device overlays |
+
+In the interactive Zensical viewer, device titles render in a dedicated `labels` overlay layer that smoothly fades when hovering or focusing a device or its ports, and can be toggled with the **Labels** toolbar button.
+
 ## Cable Types & Bend-Radius Defaults
 
 | Cable Type | Category | Nominal OD (mm) | Static Bend Multiplier | Min Bend Radius (mm) | Standard |

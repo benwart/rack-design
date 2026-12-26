@@ -44,6 +44,7 @@
   --rack-diag-warn: #d97706;
   --rack-diag-info: #0284c7;
   /* Even-Lab layer category tokens matching SVG cable/layer colors (WCAG >= 4.5:1) */
+  --rack-cat-labels: #0f766e;
   --rack-cat-data: #2e4fa2;
   --rack-cat-power: #932b2a;
   --rack-cat-av: #7a337f;
@@ -66,6 +67,7 @@
   --rack-diag-warn: #fbbf24;
   --rack-diag-info: #38bdf8;
   /* Even-Lab dark layer category tokens matching SVG cable/layer colors (WCAG >= 4.5:1) */
+  --rack-cat-labels: #2dd4bf;
   --rack-cat-data: #95b6ff;
   --rack-cat-power: #ff958d;
   --rack-cat-av: #e497e8;

@@ -598,6 +598,8 @@ export function renderPortHitTarget(port: ResolvedPort, tooltipText: string): st
     {
       "data-port-hit": portSvgId,
       "data-port-id": portSvgId,
+      "data-device-id": sanitizeSvgId(port.deviceId),
+      "data-device-key": sanitizeSvgId(`${port.deviceId}_${port.face}`),
       "data-tooltip": tooltipText,
       tabindex: "0",
       role: "img",

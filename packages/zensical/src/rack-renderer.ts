@@ -139,7 +139,33 @@ function mountRackWidget(sourceEl: HTMLElement, yamlSource: string): void {
     }
   };
 
+  let activeFadedDeviceKey: string | null = null;
+
+  const setFadedDeviceLabel = (nextKey: string | null): void => {
+    if (activeFadedDeviceKey === nextKey) {
+      return;
+    }
+    activeFadedDeviceKey = nextKey;
+    const svg = stage.querySelector("svg");
+    if (!svg) {
+      return;
+    }
+    for (const labelEl of svg.querySelectorAll<SVGGElement>(".rack-device-label")) {
+      const matches = nextKey !== null && labelEl.getAttribute("data-label-for") === nextKey;
+      labelEl.classList.toggle("is-faded", matches);
+    }
+  };
+
+  const resolveDeviceKey = (target: EventTarget | null): string | null => {
+    const el = (target as Element | null)?.closest?.("[data-device-key]");
+    if (!el || !stage.contains(el)) {
+      return null;
+    }
+    return el.getAttribute("data-device-key");
+  };
+
   stage.addEventListener("pointerover", (event) => {
+    setFadedDeviceLabel(resolveDeviceKey(event.target));
     const el = (event.target as Element | null)?.closest?.("[data-tooltip]");
     if (el && stage.contains(el)) {
       showTooltipForEl(el, event.clientX, event.clientY);
@@ -159,6 +185,10 @@ function mountRackWidget(sourceEl: HTMLElement, yamlSource: string): void {
   });
 
   stage.addEventListener("pointerout", (event) => {
+    const relatedDeviceKey = resolveDeviceKey(event.relatedTarget);
+    if (relatedDeviceKey !== activeFadedDeviceKey) {
+      setFadedDeviceLabel(relatedDeviceKey);
+    }
     const related = (event.relatedTarget as Element | null)?.closest?.("[data-tooltip]");
     if (!related || !stage.contains(related)) {
       hideTooltip();
@@ -166,13 +196,15 @@ function mountRackWidget(sourceEl: HTMLElement, yamlSource: string): void {
   });
 
   stage.addEventListener("focusin", (event) => {
+    setFadedDeviceLabel(resolveDeviceKey(event.target));
     const el = (event.target as Element | null)?.closest?.("[data-tooltip]");
     if (el && stage.contains(el)) {
       showTooltipForEl(el);
     }
   });
 
-  stage.addEventListener("focusout", () => {
+  stage.addEventListener("focusout", (event) => {
+    setFadedDeviceLabel(resolveDeviceKey(event.relatedTarget));
     hideTooltip();
   });
 
@@ -232,6 +264,7 @@ function mountRackWidget(sourceEl: HTMLElement, yamlSource: string): void {
 
     stripInteractiveSvgTitles(svgNode);
     stage.replaceChildren(svgNode, tooltip);
+    activeFadedDeviceKey = null;
     hideTooltip();
     applyLayerVisibility();
     renderDiagnosticsPanel(diagPanel, result.diagnostics);

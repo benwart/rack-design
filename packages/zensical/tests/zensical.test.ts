@@ -119,9 +119,10 @@ describe("@rack-design/zensical renderer helpers", () => {
     );
   });
 
-  it("exposes all 3 view modes and all 7 interactive layer toggles with category color variables", () => {
+  it("exposes all 3 view modes and all 8 interactive layer toggles including Labels with category color variables", () => {
     expect(VIEW_MODES.map((v) => v.mode)).toEqual(["front", "rear", "side-by-side"]);
     expect(LAYER_TOGGLES.map((l) => l.layer)).toEqual([
+      "labels",
       "cables-data",
       "cables-power",
       "cables-av",
@@ -130,6 +131,8 @@ describe("@rack-design/zensical renderer helpers", () => {
       "accessories",
       "diagnostics",
     ]);
+    expect(LAYER_TOGGLES.find((l) => l.layer === "labels")?.label).toBe("Labels");
+    expect(LAYER_TOGGLES.find((l) => l.layer === "labels")?.colorVar).toBe("--rack-cat-labels");
     expect(LAYER_TOGGLES.find((l) => l.layer === "cables-data")?.colorVar).toBe("--rack-cat-data");
     expect(LAYER_TOGGLES.find((l) => l.layer === "cables-power")?.colorVar).toBe(
       "--rack-cat-power",

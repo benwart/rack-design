@@ -13,6 +13,7 @@ export const VIEW_MODES: readonly { readonly mode: ViewMode; readonly label: str
 ];
 
 export const LAYER_TOGGLES: readonly LayerToggleDef[] = [
+  { layer: "labels", label: "Labels", colorVar: "--rack-cat-labels" },
   { layer: "cables-data", label: "Data", colorVar: "--rack-cat-data" },
   { layer: "cables-power", label: "Power", colorVar: "--rack-cat-power" },
   { layer: "cables-av", label: "AV", colorVar: "--rack-cat-av" },

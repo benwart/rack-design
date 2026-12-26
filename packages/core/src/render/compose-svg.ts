@@ -48,6 +48,7 @@ const ALL_LAYERS: readonly SvgLayerName[] = [
   "cable-management",
   "rails-cma",
   "accessories",
+  "labels",
   "cables-data",
   "cables-power",
   "cables-av",
@@ -212,11 +213,20 @@ function renderRackFrame(rack: RackSpec, offset: FaceOffset): string {
   );
 }
 
-function renderRackULabels(rack: RackSpec, offset: FaceOffset): string {
+function computeUBadgeGeometry(rack: RackSpec): {
+  readonly badgeX: number;
+  readonly badgeWidth: number;
+  readonly badgeHeight: number;
+} {
   const panelLeft = sideChannelWidthMm(rack.widthMm);
   const badgeHeight = 14;
   const badgeWidth = rack.uTotal >= 100 ? 28 : 22;
   const badgeX = panelLeft - 4 - badgeWidth;
+  return { badgeX, badgeWidth, badgeHeight };
+}
+
+function renderRackULabels(rack: RackSpec, offset: FaceOffset): string {
+  const { badgeX, badgeWidth, badgeHeight } = computeUBadgeGeometry(rack);
   const textX = badgeX + badgeWidth / 2;
   const parts: string[] = [];
 
@@ -314,21 +324,7 @@ function renderDeviceOnFace(
     }
   }
 
-  // Device label
   const label = device.name ?? device.id;
-  parts.push(
-    svgEl(
-      "text",
-      {
-        x: fmtNum(panelLeft + RAIL_WIDTH_MM + 6),
-        y: fmtNum(yTop + 12),
-        "font-size": 9,
-        "font-weight": "600",
-        fill: "var(--rack-device-text)",
-      },
-      escapeXml(label),
-    ),
-  );
 
   // Render server drive bays (non-overlapping with device title and rendered ports)
   if (resolvedDriveBays) {
@@ -355,11 +351,64 @@ function renderDeviceOnFace(
     parts.push(renderPortIcon(port, tooltip));
   }
 
+  const deviceKey = sanitizeSvgId(`${device.id}_${face}`);
   return svgEl(
     "g",
     {
-      id: sanitizeSvgId(`${device.id}_${face}`),
+      id: deviceKey,
       "data-device-id": sanitizeSvgId(device.id),
+      "data-device-key": deviceKey,
+    },
+    parts.join(""),
+  );
+}
+
+function renderDeviceLabelOverlay(rack: RackSpec, device: DevicePlacement, face: ViewFace): string {
+  const panelLeft = sideChannelWidthMm(rack.widthMm);
+  const yTop = uToTopYMm(rack.uTotal, device.uStart, device.uHeight);
+  const label = device.name ?? device.id;
+  const fontSize = 8.5;
+  const padX = 5;
+  const pillH = 12;
+  const maxPillW = CLEAR_OPENING_MM - 8;
+  const estTextW = Math.max(18, label.length * fontSize * 0.57);
+  const pillW = Math.min(maxPillW, Math.round((estTextW + padX * 2) * 10) / 10);
+  const pillX = panelLeft + RAIL_WIDTH_MM + 4;
+  const pillY = yTop + 2.2;
+  const labelKey = sanitizeSvgId(`${device.id}_${face}`);
+
+  const parts = [
+    svgEl("rect", {
+      x: fmtNum(pillX),
+      y: fmtNum(pillY),
+      width: fmtNum(pillW),
+      height: fmtNum(pillH),
+      rx: 2.5,
+      fill: "var(--rack-label-bg, #0f172a)",
+      stroke: "var(--rack-label-border, #64748b)",
+      "stroke-width": 0.75,
+    }),
+    svgEl(
+      "text",
+      {
+        x: fmtNum(pillX + padX),
+        y: fmtNum(pillY + pillH / 2),
+        "dominant-baseline": "central",
+        "font-size": fmtNum(fontSize),
+        "font-weight": "600",
+        fill: "var(--rack-label-text, #f8fafc)",
+      },
+      escapeXml(label),
+    ),
+  ];
+
+  return svgEl(
+    "g",
+    {
+      class: "rack-device-label",
+      "data-label-for": labelKey,
+      "data-device-id": sanitizeSvgId(device.id),
+      "pointer-events": "none",
     },
     parts.join(""),
   );
@@ -382,12 +431,14 @@ function renderHardwareItem(rack: RackSpec, item: CableManagementItem, face: Vie
     const side = item.side ?? "right";
     const x = side === "left" ? 8 : rack.widthMm - channelW + 8;
     const width = Math.max(12, channelW - 16);
+    const ductTopY = 8;
+    const ductHeight = rackH - 16;
     const parts = [
       svgEl("rect", {
         x: fmtNum(x),
-        y: 8,
+        y: ductTopY,
         width: fmtNum(width),
-        height: fmtNum(rackH - 16),
+        height: fmtNum(ductHeight),
         rx: 3,
         fill,
         stroke: "var(--rack-hw-stroke)",
@@ -395,19 +446,57 @@ function renderHardwareItem(rack: RackSpec, item: CableManagementItem, face: Vie
       }),
     ];
     if (item.label) {
-      parts.push(
-        svgEl(
-          "text",
-          {
-            x: fmtNum(x + width / 2),
-            y: 22,
-            "text-anchor": "middle",
-            "font-size": 8,
-            fill: "var(--rack-hw-text)",
-          },
-          escapeXml(item.label),
-        ),
-      );
+      const { badgeX } = computeUBadgeGeometry(rack);
+      let stripLeft = x;
+      let stripRight = x + width;
+      if (side === "left") {
+        // Center rotated label inside the unobstructed left strip clear of U-position badges
+        const clearRight = Math.min(x + width, badgeX - 2);
+        if (clearRight > x + 6) {
+          stripRight = clearRight;
+        } else {
+          stripLeft = Math.max(2, badgeX - 10);
+          stripRight = Math.max(stripLeft + 6, badgeX - 2);
+        }
+      }
+      const stripWidth = Math.max(6, stripRight - stripLeft);
+      const cx = (stripLeft + stripRight) / 2;
+      const cy = ductTopY + ductHeight / 2;
+      const maxLabelSpan = Math.max(0, ductHeight - 12);
+
+      if (maxLabelSpan >= 10) {
+        const approxCharW = (fs: number): number => fs * 0.56;
+        let fontSize = Math.min(9, Math.max(6, stripWidth * 0.65));
+        const trimmed = item.label.trim();
+        if (trimmed.length * approxCharW(fontSize) > maxLabelSpan) {
+          fontSize = Math.max(6, maxLabelSpan / Math.max(1, trimmed.length * 0.56));
+        }
+        const maxChars = Math.max(1, Math.floor(maxLabelSpan / approxCharW(fontSize)));
+        const displayLabel =
+          trimmed.length > maxChars
+            ? maxChars >= 2
+              ? `${trimmed.slice(0, maxChars - 1)}\u2026`
+              : trimmed.slice(0, 1)
+            : trimmed;
+
+        parts.push(
+          svgEl(
+            "text",
+            {
+              x: fmtNum(cx),
+              y: fmtNum(cy),
+              transform: `rotate(-90, ${fmtNum(cx)}, ${fmtNum(cy)})`,
+              "text-anchor": "middle",
+              "dominant-baseline": "central",
+              "font-size": fmtNum(fontSize),
+              "font-weight": "600",
+              fill: "var(--rack-hw-text)",
+              "pointer-events": "none",
+            },
+            escapeXml(displayLabel),
+          ),
+        );
+      }
     }
     return svgEl(
       "g",
@@ -669,6 +758,18 @@ export function composeRackSvg(
 ): string {
   const view: ViewMode = options.view ?? "front";
   const hiddenSet = new Set<SvgLayerName>(options.hiddenLayers ?? []);
+  if (options.layers) {
+    for (const [layer, visible] of Object.entries(options.layers) as [
+      SvgLayerName,
+      boolean | undefined,
+    ][]) {
+      if (visible === false) {
+        hiddenSet.add(layer);
+      } else if (visible === true) {
+        hiddenSet.delete(layer);
+      }
+    }
+  }
   const allowHttpsImages = options.allowHttpsImages ?? false;
   const routeResult = resolveRouteResult(rack, ports, options);
   const fallbackRegistry = options.resolveDeviceMetadata ? undefined : createDefaultRegistry();
@@ -804,6 +905,13 @@ export function composeRackSvg(
       layerContent.get(offset.face)?.push(wrap(devSvg));
     }
 
+    const labelsSvg = faceDevices
+      .map((d) => renderDeviceLabelOverlay(rack, d, offset.face))
+      .join("");
+    if (labelsSvg.length > 0) {
+      layerContent.get("labels")?.push(wrap(labelsSvg));
+    }
+
     // Transparent port hit-target overlay rendered above cable layers so connected ports stay hoverable
     const hitSvg = faceDevices
       .flatMap((d) => portsByDeviceFace.get(`${d.id}:${offset.face}`) ?? [])
@@ -906,7 +1014,9 @@ export function composeRackSvg(
       svgEl(
         "g",
         {
+          class: layer === "labels" ? "rack-layer-labels" : undefined,
           "data-layer": layer,
+          "pointer-events": layer === "labels" ? "none" : undefined,
           display: hiddenSet.has(layer) ? "none" : undefined,
         },
         content,

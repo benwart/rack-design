@@ -16,6 +16,9 @@ export interface RackThemeTokens {
   readonly deviceRearBg: string;
   readonly deviceStroke: string;
   readonly deviceText: string;
+  readonly labelBg: string;
+  readonly labelBorder: string;
+  readonly labelText: string;
   readonly portFill: string;
   readonly portStroke: string;
   readonly portPower: string;
@@ -68,6 +71,9 @@ export const THEME_PALETTE: Readonly<{
     deviceRearBg: "#334155",
     deviceStroke: "#475569",
     deviceText: "#f8fafc",
+    labelBg: "#f8fafc",
+    labelBorder: "#475569",
+    labelText: "#0f172a",
     portFill: "#0f172a",
     portStroke: "#94a3b8",
     portPower: "#ef4444",
@@ -123,6 +129,9 @@ export const THEME_PALETTE: Readonly<{
     deviceRearBg: "#273449",
     deviceStroke: "#64748b",
     deviceText: "#f1f5f9",
+    labelBg: "#020617",
+    labelBorder: "#64748b",
+    labelText: "#f8fafc",
     portFill: "#020617",
     portStroke: "#cbd5e1",
     portPower: "#ff958d",
@@ -192,6 +201,9 @@ function formatThemeVars(tokens: RackThemeTokens): string[] {
     `  --rack-device-rear-bg: ${tokens.deviceRearBg};`,
     `  --rack-device-stroke: ${tokens.deviceStroke};`,
     `  --rack-device-text: ${tokens.deviceText};`,
+    `  --rack-label-bg: ${tokens.labelBg};`,
+    `  --rack-label-border: ${tokens.labelBorder};`,
+    `  --rack-label-text: ${tokens.labelText};`,
     `  --rack-port-fill: ${tokens.portFill};`,
     `  --rack-port-stroke: ${tokens.portStroke};`,
     `  --rack-port-power: ${tokens.portPower};`,
@@ -231,6 +243,17 @@ export function buildThemeStyle(): string {
     "}",
     '[data-md-color-scheme="slate"] .rack-diagram {',
     ...formatThemeVars(THEME_PALETTE.dark),
+    "}",
+    ".rack-diagram .rack-device-label {",
+    "  transition: opacity 150ms ease;",
+    "}",
+    ".rack-diagram .rack-device-label.is-faded {",
+    "  opacity: 0.06;",
+    "}",
+    "@media (prefers-reduced-motion: reduce) {",
+    "  .rack-diagram .rack-device-label {",
+    "    transition: none;",
+    "  }",
     "}",
   ].join("\n");
 }

@@ -178,6 +178,7 @@ describe("composeRackSvg()", () => {
     const expectedLayers: readonly SvgLayerName[] = [
       "front",
       "rear",
+      "labels",
       "cables-data",
       "cables-power",
       "cables-av",
@@ -798,3 +799,149 @@ describe("Server drive bay rendering", () => {
     expect(rearSvg).toContain("rear");
   });
 });
+
+describe("Hybrid label readability (rotated duct labels & hover-fade device Labels overlay)", () => {
+  it("rotates vertical-duct and pdu-0u labels 90 degrees clear of left U-position badges across 600mm and 800mm racks", () => {
+    for (const widthMm of [600, 800] as const) {
+      const rack: RackSpec = {
+        name: "Duct Label Geometry",
+        uTotal: 8,
+        widthMm,
+        devices: [
+          {
+            id: "sw-1",
+            name: "Edge Switch",
+            slug: "generic-switch-24p-poe",
+            uStart: 8,
+            uHeight: 1,
+            face: "front",
+          },
+        ],
+        hardware: [
+          {
+            id: "duct-left",
+            kind: "vertical-duct",
+            face: "both",
+            side: "left",
+            label: "Undersized Duct",
+          },
+          {
+            id: "pdu-right",
+            kind: "pdu-0u",
+            face: "rear",
+            side: "right",
+            label: "0U Rear PDU",
+          },
+        ],
+        cables: [],
+      };
+
+      const ports = resolvePorts(rack);
+      const svg = composeRackSvg(rack, ports, { view: "side-by-side" });
+
+      // Extract U-badge left edge from u-labels group
+      const uBadgeMatch = svg.match(
+        /<g[^>]*data-u-labels-face="front"[^>]*><rect[^>]*\bx="([\d.]+)"[^>]*\bwidth="([\d.]+)"/,
+      );
+      expect(uBadgeMatch, `${widthMm}mm U-badge rect`).not.toBeNull();
+      const badgeLeftX = Number(uBadgeMatch?.[1]);
+
+      // Extract left vertical duct text transform & position
+      const leftDuctMatch = svg.match(
+        /<g id="rd-duct-left_front" data-hw-kind="vertical-duct">[\s\S]*?<text([^>]*)>([^<]+)<\/text>/,
+      );
+      expect(leftDuctMatch, `${widthMm}mm left duct text`).not.toBeNull();
+      const leftAttrs = leftDuctMatch?.[1] ?? "";
+      expect(leftAttrs).toMatch(/transform="rotate\(-90,\s*[\d.]+,\s*[\d.]+\)"/);
+
+      const leftCx = Number(leftAttrs.match(/\bx="([\d.]+)"/)?.[1]);
+      const leftFontSize = Number(leftAttrs.match(/font-size="([\d.]+)"/)?.[1]);
+      // Rotated text horizontal half-extent is ~fontSize / 2; must not overlap U-badge [badgeLeftX, ...]
+      expect(leftCx + leftFontSize / 2, `${widthMm}mm left duct label clears U-badge`).toBeLessThan(
+        badgeLeftX,
+      );
+
+      // Extract right 0U PDU text transform
+      const rightPduMatch = svg.match(
+        /<g id="rd-pdu-right_rear" data-hw-kind="pdu-0u">[\s\S]*?<text([^>]*)>([^<]+)<\/text>/,
+      );
+      expect(rightPduMatch, `${widthMm}mm right pdu-0u text`).not.toBeNull();
+      const rightAttrs = rightPduMatch?.[1] ?? "";
+      expect(rightAttrs).toMatch(/transform="rotate\(-90,\s*[\d.]+,\s*[\d.]+\)"/);
+      expect(rightDuctOrPduText(rightPduMatch?.[2])).toBe("0U Rear PDU");
+    }
+  });
+
+  it("renders device titles in a dedicated pointer-events=none labels layer with pill rect, text, and data-label-for linkage", () => {
+    const ports = resolvePorts(SAMPLE_RACK);
+    const svg = composeRackSvg(SAMPLE_RACK, ports, { view: "side-by-side" });
+
+    const labelsLayerMatch = svg.match(
+      /<g[^>]*class="rack-layer-labels"[^>]*data-layer="labels"[^>]*>([\s\S]*?)<\/g>(?=<g class="rack-u-labels"|<g data-layer=)/,
+    );
+    expect(labelsLayerMatch).not.toBeNull();
+    const labelsLayerTag = labelsLayerMatch?.[0] ?? "";
+    expect(labelsLayerTag).toContain('pointer-events="none"');
+    expect(labelsLayerTag).toContain('data-label-for="rd-sw-1_front"');
+    expect(labelsLayerTag).toContain('data-label-for="rd-srv-1_front"');
+    expect(labelsLayerTag).toContain('data-label-for="rd-pdu-1_rear"');
+    expect(labelsLayerTag).toContain('fill="var(--rack-label-bg');
+    expect(labelsLayerTag).toContain('fill="var(--rack-label-text');
+    expect(labelsLayerTag).toContain("App Server 1U");
+
+    // Labels layer appears after device layers (front/rear)
+    expect(svg.indexOf('data-layer="labels"')).toBeGreaterThan(svg.indexOf('data-layer="rear"'));
+
+    // Device label pills achieve >= 4.5:1 WCAG contrast in both light and dark themes
+    for (const mode of ["light", "dark"] as const) {
+      const theme = THEME_PALETTE[mode];
+      expect(
+        wcagContrast(theme.labelText, theme.labelBg),
+        `${mode} label pill text vs bg`,
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("hides the labels layer when layers: { labels: false } is passed", () => {
+    const ports = resolvePorts(SAMPLE_RACK);
+    const svg = composeRackSvg(SAMPLE_RACK, ports, {
+      view: "front",
+      layers: { labels: false },
+    });
+
+    expect(svg).toMatch(
+      /<g[^>]*class="rack-layer-labels"[^>]*data-layer="labels"[^>]*display="none"/,
+    );
+  });
+
+  it("truncates long vertical-duct labels cleanly on short racks without vertical overflow", () => {
+    const shortRack: RackSpec = {
+      name: "Short 1U Rack",
+      uTotal: 1,
+      widthMm: 600,
+      devices: [],
+      hardware: [
+        {
+          id: "vduct-short",
+          kind: "vertical-duct",
+          face: "front",
+          side: "left",
+          label: "Very Long Undersized Vertical Cable Duct Label",
+        },
+      ],
+      cables: [],
+    };
+    const svg = composeRackSvg(shortRack, new Map(), { view: "front" });
+    const match = svg.match(
+      /<g id="rd-vduct-short_front" data-hw-kind="vertical-duct">[\s\S]*?<text([^>]*)>([^<]+)<\/text>/,
+    );
+    expect(match).not.toBeNull();
+    expect(match?.[1] ?? "").toMatch(/transform="rotate\(-90,\s*[\d.]+,\s*[\d.]+\)"/);
+    expect((match?.[2] ?? "").length).toBeLessThan(15);
+    expect(match?.[2] ?? "").toContain("\u2026");
+  });
+});
+
+function rightDuctOrPduText(raw: string | undefined): string {
+  return (raw ?? "").trim();
+}

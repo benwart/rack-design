@@ -278,6 +278,7 @@ export type RouterFn = (input: RouteInput) => RouteResult;
 export type SvgLayerName =
   | "front"
   | "rear"
+  | "labels"
   | "cables-data"
   | "cables-power"
   | "cables-av"
@@ -286,9 +287,23 @@ export type SvgLayerName =
   | "accessories"
   | "diagnostics";
 
+export interface LayerVisibility {
+  readonly front?: boolean;
+  readonly rear?: boolean;
+  readonly labels?: boolean;
+  readonly "cables-data"?: boolean;
+  readonly "cables-power"?: boolean;
+  readonly "cables-av"?: boolean;
+  readonly "cable-management"?: boolean;
+  readonly "rails-cma"?: boolean;
+  readonly accessories?: boolean;
+  readonly diagnostics?: boolean;
+}
+
 export interface RenderOptions {
   readonly view?: ViewMode;
   readonly hiddenLayers?: readonly SvgLayerName[];
+  readonly layers?: LayerVisibility;
   readonly allowHttpsImages?: boolean;
   readonly routeResult?: RouteResult;
   readonly router?: RouterFn;
