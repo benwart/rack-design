@@ -1,3 +1,9 @@
+## [1.4.0](https://github.com/benwart/rack-design/compare/v1.3.0...v1.4.0) (2026-12-26)
+
+### Features
+
+* add rack shelves with bottom mount support and upper clearance ([983453f](https://github.com/benwart/rack-design/commit/983453ffc65aa6017629d558e63e454eb33a900dc7aef9b762f43cdad62b8d71))
+
 ## [1.3.0](https://github.com/benwart/rack-design/compare/v1.2.0...v1.3.0) (2026-12-26)
 
 ### Features
