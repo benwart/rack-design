@@ -254,21 +254,21 @@ function buildPatchPanel24(): BuiltinDeviceEntry {
 function buildServer1U(): BuiltinDeviceEntry {
   const ports: PortCoord[] = [
     {
-      portId: "usb-front",
-      face: "front",
-      connector: "usb-a",
-      category: "av",
-      dxMm: 420,
-      dyMm: 22,
-      exitDir: "out",
-    },
-    {
       portId: "vga-front",
       face: "front",
       connector: "vga",
       category: "av",
-      dxMm: 392,
-      dyMm: 22,
+      dxMm: 448,
+      dyMm: 14,
+      exitDir: "out",
+    },
+    {
+      portId: "usb-front",
+      face: "front",
+      connector: "usb-a",
+      category: "av",
+      dxMm: 448,
+      dyMm: 30,
       exitDir: "out",
     },
     {
@@ -367,8 +367,8 @@ function buildServer1U(): BuiltinDeviceEntry {
       driveBays: {
         formFactor: "2.5",
         count: 10,
-        rows: 1,
-        cols: 10,
+        rows: 2,
+        cols: 5,
         orientation: "horizontal",
         face: "front",
         media: "nvme",
@@ -385,21 +385,21 @@ function buildServer1U(): BuiltinDeviceEntry {
 function buildServer2U(): BuiltinDeviceEntry {
   const ports: PortCoord[] = [
     {
-      portId: "usb-front",
-      face: "front",
-      connector: "usb-a",
-      category: "av",
-      dxMm: 424,
-      dyMm: 44,
-      exitDir: "out",
-    },
-    {
       portId: "vga-front",
       face: "front",
       connector: "vga",
       category: "av",
-      dxMm: 394,
-      dyMm: 44,
+      dxMm: 448,
+      dyMm: 30,
+      exitDir: "out",
+    },
+    {
+      portId: "usb-front",
+      face: "front",
+      connector: "usb-a",
+      category: "av",
+      dxMm: 448,
+      dyMm: 58,
       exitDir: "out",
     },
     {

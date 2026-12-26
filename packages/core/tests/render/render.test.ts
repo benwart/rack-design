@@ -1,14 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { resolvePorts } from "../../src/registry/index.js";
+import { parseRackYaml } from "../../src/dsl/index.js";
+import { BUILTIN_DEVICES, resolvePorts } from "../../src/registry/index.js";
 import {
   composeRackSvg,
   escapeXml,
+  resolveDriveBayGrid,
   sanitizeSvgId,
   stripControlChars,
   svgEl,
   THEME_PALETTE,
 } from "../../src/render/index.js";
-import { formatPortTooltip } from "../../src/render/port-icons.js";
+import { formatPortTooltip, portHitBox } from "../../src/render/port-icons.js";
 import { CABLE_DEFAULTS, CABLE_TYPES } from "../../src/standards.js";
 import type { RackSpec, RouteResult, RouterFn, SvgLayerName } from "../../src/types.js";
 
@@ -673,7 +675,7 @@ describe("Server drive bay rendering", () => {
     expect(tip9).toContain("App Server 01 (1U) \u2014 Bay 9");
     expect(tip9).toContain("Empty, front");
 
-    // Verify bays stay below title baseline and strictly to the left of front ports (vga-front at dx=392)
+    // Verify 2x5 physical layout, realistic 2.5" SFF sizing (~70-76mm x 16-19mm), and zero port overlap
     const bayRects = [
       ...svg.matchAll(
         /<g[^>]*data-drive-bay="[^"]+"[^>]*>[\s\S]*?<rect[^>]*x="([\d.]+)"[^>]*y="([\d.]+)"[^>]*width="([\d.]+)"[^>]*height="([\d.]+)"/g,
@@ -681,22 +683,98 @@ describe("Server drive bay rendering", () => {
     ];
     expect(bayRects.length).toBe(10);
 
+    const uniqueRows = new Set(bayRects.map((m) => Number(m[2]).toFixed(1)));
+    const uniqueCols = new Set(bayRects.map((m) => Number(m[1]).toFixed(1)));
+    expect(uniqueRows.size).toBe(2);
+    expect(uniqueCols.size).toBe(5);
+
     const vgaPort = ports.get("srv-app:vga-front");
+    const usbPort = ports.get("srv-app:usb-front");
     expect(vgaPort).toBeDefined();
-    if (vgaPort) {
-      const vgaLeftEdge = vgaPort.xMm - 10; // VGA hitBox width = 20
+    expect(usbPort).toBeDefined();
+    if (vgaPort && usbPort) {
+      const vgaHit = portHitBox(vgaPort.connector ?? "vga");
+      const usbHit = portHitBox(usbPort.connector ?? "usb-a");
+      const frontLeftEdge = Math.min(
+        vgaPort.xMm - vgaHit.width / 2,
+        usbPort.xMm - usbHit.width / 2,
+      );
+      // Side-grouped vertically on right edge of clear opening
+      expect(Math.abs(vgaPort.xMm - usbPort.xMm)).toBeLessThanOrEqual(4);
+      expect(Math.abs(vgaPort.yMm - usbPort.yMm)).toBeGreaterThanOrEqual(12);
+
+      // 1U device at uStart=3 in 4U rack has yTop = 44.45, yBottom = 88.9
       for (const m of bayRects) {
         const bx = Number(m[1]);
         const by = Number(m[2]);
         const bw = Number(m[3]);
-        expect(bx + bw).toBeLessThanOrEqual(vgaLeftEdge);
-        // 1U device at uStart=3 in 4U rack has yTop = 44.45; title is at yTop+12 = 56.45
-        expect(by).toBeGreaterThanOrEqual(44.45 + 14);
+        const bh = Number(m[4]);
+        expect(bw).toBeGreaterThanOrEqual(70);
+        expect(bw).toBeLessThanOrEqual(76);
+        expect(bh).toBeGreaterThanOrEqual(16);
+        expect(bh).toBeLessThanOrEqual(19);
+        expect(bx + bw).toBeLessThanOrEqual(frontLeftEdge);
+        expect(by).toBeGreaterThanOrEqual(44.45);
+        expect(by + bh).toBeLessThanOrEqual(44.45 * 2);
       }
     }
   });
 
-  it('renders 4x 3.5" on 1U and 12x 3.5" (3x4) + 24x 2.5" vertical on 2U servers', () => {
+  it('resolves realistic auto-grid layouts for 2.5" SFF and 3.5" LFF bays and honors overrides', () => {
+    expect(resolveDriveBayGrid({ formFactor: "2.5", count: 10 }, 1)).toEqual({
+      rows: 2,
+      cols: 5,
+      orientation: "horizontal",
+    });
+    expect(resolveDriveBayGrid({ formFactor: "2.5", count: 8 }, 1)).toEqual({
+      rows: 2,
+      cols: 4,
+      orientation: "horizontal",
+    });
+    expect(resolveDriveBayGrid({ formFactor: "2.5", count: 6 }, 1)).toEqual({
+      rows: 2,
+      cols: 3,
+      orientation: "horizontal",
+    });
+    expect(resolveDriveBayGrid({ formFactor: "2.5", count: 5 }, 1)).toEqual({
+      rows: 1,
+      cols: 5,
+      orientation: "horizontal",
+    });
+    expect(resolveDriveBayGrid({ formFactor: "2.5", count: 24 }, 2)).toEqual({
+      rows: 1,
+      cols: 24,
+      orientation: "vertical",
+    });
+    expect(resolveDriveBayGrid({ formFactor: "3.5", count: 4 }, 1)).toEqual({
+      rows: 1,
+      cols: 4,
+      orientation: "horizontal",
+    });
+    expect(resolveDriveBayGrid({ formFactor: "3.5", count: 12 }, 2)).toEqual({
+      rows: 3,
+      cols: 4,
+      orientation: "horizontal",
+    });
+    expect(resolveDriveBayGrid({ formFactor: "3.5", count: 16 }, 3)).toEqual({
+      rows: 4,
+      cols: 4,
+      orientation: "horizontal",
+    });
+    // Explicit user overrides
+    expect(
+      resolveDriveBayGrid(
+        { formFactor: "2.5", count: 8, rows: 1, cols: 8, orientation: "horizontal" },
+        1,
+      ),
+    ).toEqual({
+      rows: 1,
+      cols: 8,
+      orientation: "horizontal",
+    });
+  });
+
+  it('renders 4x 3.5" on 1U and 12x 3.5" (3x4) + 24x 2.5" vertical on 2U servers at realistic physical scale', () => {
     const rack: RackSpec = {
       name: "Mixed Storage Rack",
       uTotal: 6,
@@ -753,19 +831,55 @@ describe("Server drive bay rendering", () => {
     const ports = resolvePorts(rack);
     const svg = composeRackSvg(rack, ports, { view: "front" });
 
-    const countFor = (prefix: string): number =>
-      [...svg.matchAll(new RegExp(`data-drive-bay="rd-${prefix}_bay_\\d+"`, "g"))].length;
+    const rectsFor = (prefix: string): Array<{ x: number; y: number; w: number; h: number }> =>
+      [
+        ...svg.matchAll(
+          new RegExp(
+            `<g[^>]*data-drive-bay="rd-${prefix}_bay_\\d+"[^>]*>[\\s\\S]*?<rect[^>]*x="([\\d.]+)"[^>]*y="([\\d.]+)"[^>]*width="([\\d.]+)"[^>]*height="([\\d.]+)"`,
+            "g",
+          ),
+        ),
+      ].map((m) => ({
+        x: Number(m[1]),
+        y: Number(m[2]),
+        w: Number(m[3]),
+        h: Number(m[4]),
+      }));
 
-    expect(countFor("srv-1u-lff")).toBe(4);
-    expect(countFor("srv-2u-lff")).toBe(12);
-    expect(countFor("srv-2u-sff")).toBe(24);
+    const lff1u = rectsFor("srv-1u-lff");
+    const lff2u = rectsFor("srv-2u-lff");
+    const sff2u = rectsFor("srv-2u-sff");
+
+    expect(lff1u.length).toBe(4);
+    expect(lff2u.length).toBe(12);
+    expect(sff2u.length).toBe(24);
     expect(svg).toContain('data-form-factor="3.5"');
     expect(svg).toContain('data-form-factor="2.5"');
     expect(svg).not.toContain("NaN");
     expect(svg).not.toContain("Infinity");
+
+    // 12x 3.5" on 2U: 3x4 horizontal, ~100-106mm x 25-28mm
+    expect(new Set(lff2u.map((r) => r.y.toFixed(1))).size).toBe(3);
+    expect(new Set(lff2u.map((r) => r.x.toFixed(1))).size).toBe(4);
+    for (const r of lff2u) {
+      expect(r.w).toBeGreaterThanOrEqual(100);
+      expect(r.w).toBeLessThanOrEqual(106);
+      expect(r.h).toBeGreaterThanOrEqual(25);
+      expect(r.h).toBeLessThanOrEqual(28);
+    }
+
+    // 24x 2.5" on 2U: 1x24 vertical, ~16-18.5mm x 70-76mm
+    expect(new Set(sff2u.map((r) => r.y.toFixed(1))).size).toBe(1);
+    expect(new Set(sff2u.map((r) => r.x.toFixed(1))).size).toBe(24);
+    for (const r of sff2u) {
+      expect(r.w).toBeGreaterThanOrEqual(16);
+      expect(r.w).toBeLessThanOrEqual(18.5);
+      expect(r.h).toBeGreaterThanOrEqual(70);
+      expect(r.h).toBeLessThanOrEqual(76);
+    }
   });
 
-  it("renders optional rear drive bays on the rear face only", () => {
+  it("renders optional rear drive bays on the rear face only without stretching few bays", () => {
     const rack: RackSpec = {
       name: "Rear Boot Bay Server",
       uTotal: 4,
@@ -795,8 +909,108 @@ describe("Server drive bay rendering", () => {
     const rearSvg = composeRackSvg(rack, ports, { view: "rear" });
 
     expect(frontSvg).not.toContain("data-drive-bay=");
-    expect([...rearSvg.matchAll(/data-drive-bay=/g)].length).toBe(2);
+    const rearBayRects = [
+      ...rearSvg.matchAll(
+        /<g[^>]*data-drive-bay="[^"]+"[^>]*>[\s\S]*?<rect[^>]*x="([\d.]+)"[^>]*y="([\d.]+)"[^>]*width="([\d.]+)"[^>]*height="([\d.]+)"/g,
+      ),
+    ];
+    expect(rearBayRects.length).toBe(2);
+    for (const m of rearBayRects) {
+      const bw = Number(m[3]);
+      const bh = Number(m[4]);
+      expect(bw).toBeGreaterThanOrEqual(70);
+      expect(bw).toBeLessThanOrEqual(76);
+      expect(bh).toBeGreaterThanOrEqual(16);
+      expect(bh).toBeLessThanOrEqual(19);
+    }
     expect(rearSvg).toContain("rear");
+  });
+
+  it("has zero drive-bay/port overlaps across all built-in server presets and docs rack examples", async () => {
+    const readDocFile = async (repoRelativePath: string): Promise<string> => {
+      const fsModuleId = "node:fs";
+      const fsMod = (await import(fsModuleId)) as {
+        readFileSync: (filePath: string, encoding: string) => string;
+      };
+      return fsMod.readFileSync(repoRelativePath, "utf8");
+    };
+    const assertNoBayPortOverlap = (rack: RackSpec, contextLabel: string): void => {
+      const ports = resolvePorts(rack);
+      const svg = composeRackSvg(rack, ports, { view: "front" });
+      for (const dev of rack.devices) {
+        const bayRects = [
+          ...svg.matchAll(
+            new RegExp(
+              `<g[^>]*data-drive-bay="rd-${sanitizeSvgId(dev.id).replace(/^rd-/, "")}_bay_\\d+"[^>]*>[\\s\\S]*?<rect[^>]*x="([\\d.]+)"[^>]*y="([\\d.]+)"[^>]*width="([\\d.]+)"[^>]*height="([\\d.]+)"`,
+              "g",
+            ),
+          ),
+        ].map((m) => ({
+          x1: Number(m[1]),
+          y1: Number(m[2]),
+          x2: Number(m[1]) + Number(m[3]),
+          y2: Number(m[2]) + Number(m[4]),
+        }));
+        if (bayRects.length === 0) {
+          continue;
+        }
+        const devFrontPorts = [...ports.values()].filter(
+          (p) => p.deviceId === dev.id && p.face === "front",
+        );
+        for (const bay of bayRects) {
+          for (const port of devFrontPorts) {
+            const hit = portHitBox(port.connector ?? "rj45");
+            const px1 = port.xMm - hit.width / 2;
+            const py1 = port.yMm - hit.height / 2;
+            const px2 = port.xMm + hit.width / 2;
+            const py2 = port.yMm + hit.height / 2;
+            const overlaps = bay.x1 < px2 && bay.x2 > px1 && bay.y1 < py2 && bay.y2 > py1;
+            expect(overlaps, `${contextLabel} ${dev.id} bay overlaps port ${port.portId}`).toBe(
+              false,
+            );
+          }
+        }
+      }
+    };
+
+    // Built-in server presets
+    const serverBuiltins = BUILTIN_DEVICES.filter((d) => d.metadata.driveBays !== undefined);
+    expect(serverBuiltins.length).toBeGreaterThanOrEqual(2);
+    for (const entry of serverBuiltins) {
+      assertNoBayPortOverlap(
+        {
+          name: `Builtin ${entry.metadata.slug}`,
+          uTotal: Math.max(4, entry.metadata.uHeight + 1),
+          widthMm: 800,
+          devices: [
+            {
+              id: "srv",
+              slug: entry.metadata.slug,
+              uStart: 1,
+              uHeight: entry.metadata.uHeight,
+              face: "front",
+            },
+          ],
+          hardware: [],
+          cables: [],
+        },
+        entry.metadata.slug,
+      );
+    }
+
+    // Docs YAML examples
+    for (const relDoc of ["docs/index.md", "docs/examples.md"]) {
+      const md = await readDocFile(relDoc);
+      const blocks = [...md.matchAll(/```rack\n([\s\S]*?)```/g)];
+      expect(blocks.length, `${relDoc} rack blocks`).toBeGreaterThan(0);
+      for (const [idx, match] of blocks.entries()) {
+        const parsed = parseRackYaml(match[1] ?? "");
+        expect(parsed.ok, `${relDoc} block #${idx + 1}`).toBe(true);
+        if (parsed.ok && parsed.spec) {
+          assertNoBayPortOverlap(parsed.spec, `${relDoc}#${idx + 1}`);
+        }
+      }
+    }
   });
 });
 

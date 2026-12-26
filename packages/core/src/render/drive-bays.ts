@@ -19,10 +19,28 @@ const MEDIA_LABELS: Readonly<Record<DriveMediaType, string>> = {
   empty: "Empty",
 };
 
-const TITLE_CLEARANCE_MM = 15;
-const BOTTOM_PADDING_MM = 3;
-const SIDE_PADDING_MM = 5;
-const PORT_MARGIN_MM = 5;
+const VERTICAL_PADDING_MM = 2;
+const SIDE_PADDING_MM = 4;
+const PORT_MARGIN_MM = 4;
+
+interface PhysicalBaySize {
+  readonly widthMm: number;
+  readonly heightMm: number;
+}
+
+function physicalBaySize(
+  formFactor: DriveBayFormFactor,
+  orientation: DriveBayOrientation,
+): PhysicalBaySize {
+  if (formFactor === "2.5") {
+    return orientation === "vertical"
+      ? { widthMm: 18, heightMm: 74 }
+      : { widthMm: 74, heightMm: 18 };
+  }
+  return orientation === "vertical"
+    ? { widthMm: 27, heightMm: 105 }
+    : { widthMm: 105, heightMm: 27 };
+}
 
 export interface DriveBayGrid {
   readonly rows: number;
@@ -69,7 +87,8 @@ export function resolveDriveBayGrid(spec: DriveBayArraySpec, uHeight: number): D
   }
 
   if (orientation === "vertical") {
-    const rows = uHeight <= 2 ? 1 : Math.max(1, Math.floor(uHeight / 2));
+    const uPerRow = spec.formFactor === "3.5" ? 3 : 2;
+    const rows = Math.max(1, Math.floor(uHeight / uPerRow));
     return { rows, cols: Math.ceil(spec.count / rows), orientation };
   }
 
@@ -78,12 +97,11 @@ export function resolveDriveBayGrid(spec: DriveBayArraySpec, uHeight: number): D
     return { rows: Math.ceil(spec.count / cols), cols, orientation };
   }
 
-  // Horizontal 2.5" SFF: up to 10 across in 1U; multi-row for dense 2U+ layouts
-  if (spec.count <= 10 || uHeight <= 1) {
-    return { rows: 1, cols: spec.count, orientation };
-  }
-  const rows = Math.min(uHeight * 2, Math.ceil(spec.count / 8));
-  return { rows, cols: Math.ceil(spec.count / rows), orientation };
+  // Horizontal 2.5" SFF: max 5 columns across a 19" rack so front ports fit to one side
+  const maxCols = 5;
+  const rows = Math.ceil(spec.count / maxCols);
+  const cols = Math.min(maxCols, Math.ceil(spec.count / rows));
+  return { rows, cols, orientation };
 }
 
 interface Interval {
@@ -385,8 +403,8 @@ export function renderDriveBayArray(params: RenderDriveBaysParams): string {
     return "";
   }
 
-  const bayTopY = params.deviceTopY + TITLE_CLEARANCE_MM;
-  const bayBottomY = params.deviceTopY + params.deviceHeightMm - BOTTOM_PADDING_MM;
+  const bayTopY = params.deviceTopY + VERTICAL_PADDING_MM;
+  const bayBottomY = params.deviceTopY + params.deviceHeightMm - VERTICAL_PADDING_MM;
   const availH = bayBottomY - bayTopY;
   if (availH < 8) {
     return "";
@@ -405,14 +423,20 @@ export function renderDriveBayArray(params: RenderDriveBaysParams): string {
   }
 
   const grid = resolveDriveBayGrid(params.driveBays, params.uHeight);
-  const gapX = grid.cols >= 16 ? 1.2 : grid.cols >= 8 ? 2.2 : 3.0;
-  const gapY = grid.rows >= 3 ? 2.0 : 2.4;
+  const gapX = grid.cols >= 16 ? 1.0 : 2.0;
+  const gapY = grid.rows >= 3 ? 1.8 : 2.0;
 
-  const cellW = (availW - gapX * (grid.cols - 1)) / grid.cols;
-  const cellH = (availH - gapY * (grid.rows - 1)) / grid.rows;
+  const target = physicalBaySize(params.driveBays.formFactor, grid.orientation);
+  const maxCellW = (availW - gapX * (grid.cols - 1)) / grid.cols;
+  const maxCellH = (availH - gapY * (grid.rows - 1)) / grid.rows;
+  const cellW = Math.min(target.widthMm, maxCellW);
+  const cellH = Math.min(target.heightMm, maxCellH);
   if (cellW < 4 || cellH < 6) {
     return "";
   }
+
+  const totalH = grid.rows * cellH + gapY * (grid.rows - 1);
+  const startY = bayTopY + (availH - totalH) / 2;
 
   const slotByBay = new Map<number, DriveBaySlotSpec>();
   for (const slot of params.driveBays.slots ?? []) {
@@ -427,7 +451,7 @@ export function renderDriveBayArray(params: RenderDriveBaysParams): string {
     const row = Math.floor(i / grid.cols);
     const col = i % grid.cols;
     const x = span.start + col * (cellW + gapX);
-    const y = bayTopY + row * (cellH + gapY);
+    const y = startY + row * (cellH + gapY);
 
     const slot = slotByBay.get(bayNum);
     const media: DriveMediaType | undefined = slot?.media ?? defaultMedia;
