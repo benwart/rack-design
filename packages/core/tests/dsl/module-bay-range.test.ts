@@ -344,4 +344,25 @@ devices:
       true,
     );
   });
+
+  it("rejects oversized adversarial bay range strings in linear time without ReDoS", () => {
+    const adversarial = `${"a".repeat(50_000)}..1`;
+    const yaml = `
+uTotal: 4
+devices:
+  - id: pp-1
+    uStart: 1
+    uHeight: 1
+    modules:
+      - bays: "${adversarial}"
+        slug: keystone-blank
+`;
+    const startedAt = Date.now();
+    const res = parseRackYaml(yaml);
+    const elapsedMs = Date.now() - startedAt;
+
+    expect(res.ok).toBe(false);
+    expect(res.diagnostics.some((d) => d.code === "INVALID_MODULE_BAY_RANGE")).toBe(true);
+    expect(elapsedMs).toBeLessThan(100);
+  });
 });

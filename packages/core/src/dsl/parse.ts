@@ -1746,8 +1746,8 @@ function parseModuleBays(
   return bays;
 }
 
-const MODULE_BAY_RANGE_SAME_PREFIX = /^([a-zA-Z0-9_-]*?)(\d+)\.\.\1(\d+)$/;
-const MODULE_BAY_RANGE_SHORT_END = /^([a-zA-Z0-9_-]*?)(\d+)\.\.(\d+)$/;
+const MAX_MODULE_BAY_RANGE_LEN = 130;
+const MODULE_BAY_PREFIX_PATTERN = /^[a-zA-Z0-9_-]*$/;
 
 interface ParsedModuleBayRange {
   readonly prefix: string;
@@ -1757,16 +1757,45 @@ interface ParsedModuleBayRange {
   readonly count: number;
 }
 
-function parseModuleBayRange(raw: string): ParsedModuleBayRange | undefined {
-  const match = MODULE_BAY_RANGE_SAME_PREFIX.exec(raw) ?? MODULE_BAY_RANGE_SHORT_END.exec(raw);
-  if (!match) {
+function splitBayRangePart(
+  part: string,
+): { readonly prefix: string; readonly digits: string } | undefined {
+  let digitStart = part.length;
+  while (digitStart > 0) {
+    const code = part.charCodeAt(digitStart - 1);
+    if (code < 48 || code > 57) {
+      break;
+    }
+    digitStart--;
+  }
+  if (digitStart === part.length) {
     return undefined;
   }
-  const prefix = match[1] ?? "";
-  const startStr = match[2] ?? "";
-  const endStr = match[3] ?? "";
-  const start = Number(startStr);
-  const end = Number(endStr);
+  const prefix = part.slice(0, digitStart);
+  if (!MODULE_BAY_PREFIX_PATTERN.test(prefix)) {
+    return undefined;
+  }
+  return { prefix, digits: part.slice(digitStart) };
+}
+
+function parseModuleBayRange(raw: string): ParsedModuleBayRange | undefined {
+  if (raw.length > MAX_MODULE_BAY_RANGE_LEN) {
+    return undefined;
+  }
+  const sep = raw.indexOf("..");
+  if (sep === -1 || raw.indexOf("..", sep + 2) !== -1) {
+    return undefined;
+  }
+  const left = splitBayRangePart(raw.slice(0, sep));
+  const right = splitBayRangePart(raw.slice(sep + 2));
+  if (!left || !right) {
+    return undefined;
+  }
+  if (right.prefix !== "" && right.prefix !== left.prefix) {
+    return undefined;
+  }
+  const start = Number(left.digits);
+  const end = Number(right.digits);
   if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end)) {
     return undefined;
   }
@@ -1774,8 +1803,8 @@ function parseModuleBayRange(raw: string): ParsedModuleBayRange | undefined {
   if (!Number.isSafeInteger(count) || count <= 0) {
     return undefined;
   }
-  const padWidth = startStr.length > 1 && startStr.startsWith("0") ? startStr.length : 0;
-  return { prefix, start, end, padWidth, count };
+  const padWidth = left.digits.length > 1 && left.digits.startsWith("0") ? left.digits.length : 0;
+  return { prefix: left.prefix, start, end, padWidth, count };
 }
 
 function parseInstalledModules(
