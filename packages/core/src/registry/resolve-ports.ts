@@ -57,6 +57,11 @@ function synthesizeCoordsFromMetadata(
         face,
         ...(spec.connector !== undefined ? { connector: spec.connector } : {}),
         ...(spec.category !== undefined ? { category: spec.category } : {}),
+        ...(spec.supportedCables !== undefined ? { supportedCables: spec.supportedCables } : {}),
+        ...(spec.maxSpeedGbps !== undefined ? { maxSpeedGbps: spec.maxSpeedGbps } : {}),
+        ...(spec.maxPowerWatts !== undefined ? { maxPowerWatts: spec.maxPowerWatts } : {}),
+        ...(spec.poeWatts !== undefined ? { poeWatts: spec.poeWatts } : {}),
+        ...(spec.maxBandwidthGbps !== undefined ? { maxBandwidthGbps: spec.maxBandwidthGbps } : {}),
         dxMm: Number(dxMm.toFixed(2)),
         ny: 0.5,
         exitDir: "out",
@@ -128,6 +133,11 @@ function resolveCoord(
     exitDir: coord.exitDir ?? "out",
     ...(coord.connector !== undefined ? { connector: coord.connector } : {}),
     ...(coord.category !== undefined ? { category: coord.category } : {}),
+    ...(coord.supportedCables !== undefined ? { supportedCables: coord.supportedCables } : {}),
+    ...(coord.maxSpeedGbps !== undefined ? { maxSpeedGbps: coord.maxSpeedGbps } : {}),
+    ...(coord.maxPowerWatts !== undefined ? { maxPowerWatts: coord.maxPowerWatts } : {}),
+    ...(coord.poeWatts !== undefined ? { poeWatts: coord.poeWatts } : {}),
+    ...(coord.maxBandwidthGbps !== undefined ? { maxBandwidthGbps: coord.maxBandwidthGbps } : {}),
   };
 }
 

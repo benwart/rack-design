@@ -383,9 +383,11 @@ describe("composeRackSvg()", () => {
     });
 
     // Connected front port sw-1:eth1 -> srv-1:nic1 via c1
-    expect(svg).toContain("eth1 (RJ45, front) \u2022 Connected: c1 \u2192 App Server 1U:nic1");
+    expect(svg).toContain(
+      "eth1 (RJ45, front) \u2022 1 Gbps, PoE 30W \u2022 Connected: c1 \u2192 App Server 1U:nic1",
+    );
     // Unconnected rear power port pdu-1:out2
-    expect(svg).toContain("Rear PDU \u2014 out2 (IEC C13, rear)");
+    expect(svg).toContain("Rear PDU \u2014 out2 (IEC C13, rear) \u2022 1800W");
     // Tooltips use proper Unicode arrows and punctuation, never ASCII combos
     const tooltips = [...svg.matchAll(/data-tooltip="([^"]*)"/g)].map((m) => m[1] ?? "");
     expect(tooltips.length).toBeGreaterThan(0);
@@ -418,26 +420,141 @@ describe("composeRackSvg()", () => {
     }
 
     const unconnected = formatPortTooltip({ deviceLabel: "Rear PDU", port });
-    expect(unconnected).toBe("Rear PDU \u2014 out2 (IEC C13, rear)");
+    expect(unconnected).toBe("Rear PDU \u2014 out2 (IEC C13, rear) \u2022 1800W");
     expect(unconnected).not.toContain("--");
     expect(unconnected).not.toContain("->");
 
     const connected = formatPortTooltip({
       deviceLabel: "Storage Node 01 (2U)",
-      port: { ...port, portId: "sfp1", connector: "sfp+", face: "rear" },
+      port: {
+        key: "srv:sfp1",
+        deviceId: "srv",
+        portId: "sfp1",
+        connector: "sfp+",
+        face: "rear",
+        xMm: 100,
+        yMm: 20,
+        exitDir: "out",
+        maxSpeedGbps: 10,
+      },
       connection: {
         cableId: "c-storage-sfp1",
         cableLabel: "10G OM4",
         remoteDeviceLabel: "Core 24P PoE Switch",
         remotePortId: "sfp1",
+        adapter: { from: "sfp+", to: "rj45" },
       },
     });
     expect(connected).toBe(
-      "Storage Node 01 (2U) \u2014 sfp1 (SFP+, rear) \u2022 Connected: c-storage-sfp1 (10G OM4) \u2192 Core 24P PoE Switch:sfp1",
+      "Storage Node 01 (2U) \u2014 sfp1 (SFP+, rear) \u2022 10 Gbps \u2022 Connected: c-storage-sfp1 (10G OM4) \u2192 Core 24P PoE Switch:sfp1 \u2022 Adapter: sfp+ \u2192 rj45",
     );
     expect(connected).not.toContain("--");
     expect(connected).not.toContain("->");
     expect(connected).not.toContain(" - Connected:");
+  });
+
+  it("renders inline SVG adapter badges with no native <title>, high contrast, and Unicode arrow tooltips", () => {
+    const rack: RackSpec = {
+      name: "Adapter Badge Rack",
+      uTotal: 4,
+      widthMm: 800,
+      devices: [
+        {
+          id: "laptop-dock",
+          name: "USB-C Dock",
+          uStart: 4,
+          uHeight: 1,
+          face: "front",
+          ports: [
+            {
+              portId: "usbc1",
+              face: "front",
+              connector: "usb-c",
+              category: "av",
+              dxMm: 120,
+              dyMm: 22,
+              maxSpeedGbps: 10,
+            },
+          ],
+        },
+        {
+          id: "kvm-1",
+          name: "1U KVM",
+          slug: "generic-kvm-1u",
+          uStart: 2,
+          uHeight: 1,
+          face: "front",
+          isFullDepth: true,
+        },
+      ],
+      hardware: [],
+      cables: [
+        {
+          id: "c-hdmi-adp",
+          type: "hdmi",
+          from: { deviceId: "laptop-dock", portId: "usbc1" },
+          to: { deviceId: "kvm-1", portId: "hdmi1" },
+          fromAdapter: {
+            from: "usb-c",
+            to: "hdmi",
+            label: "USB-C HDMI Dongle",
+            maxBandwidthGbps: 18,
+          },
+          label: "Dock Display",
+        },
+      ],
+    };
+
+    const ports = resolvePorts(rack);
+    const svg = composeRackSvg(rack, ports, {
+      view: "side-by-side",
+      routeResult: {
+        segments: [
+          {
+            cableId: "c-hdmi-adp",
+            category: "av",
+            face: "front",
+            color: "#7a337f",
+            odMm: 6.5,
+            svgPathD: "M 278.7 22 L 278.7 66",
+            portalMarkers: [],
+            label: "Dock Display",
+          },
+        ],
+        diagnostics: [],
+        channelFills: [],
+      },
+    });
+
+    // Inline adapter badge present with required attributes and NO native <title>
+    const badgeMatch = svg.match(/<g[^>]*class="rack-adapter-badge"[^>]*>([\s\S]*?)<\/g>/);
+    expect(badgeMatch).not.toBeNull();
+    const badgeFull = badgeMatch?.[0] ?? "";
+    expect(badgeFull).toContain('data-adapter-end="from"');
+    expect(badgeFull).toContain('data-adapter-from="usb-c"');
+    expect(badgeFull).toContain('data-adapter-to="hdmi"');
+    expect(badgeFull).toContain("Adapter: USB-C HDMI Dongle (usb-c \u2192 hdmi) (18 Gbps)");
+    expect(badgeFull).not.toContain("<title>");
+    expect(badgeFull).toContain("var(--rack-adapter-bg)");
+    expect(badgeFull).toContain("var(--rack-adapter-stroke)");
+    expect(badgeFull).toContain("var(--rack-adapter-text)");
+
+    // Cable & port tooltips include adapter info with Unicode arrow
+    expect(svg).toContain(
+      "Dock Display \u2022 Adapter: USB-C HDMI Dongle (usb-c \u2192 hdmi) (18 Gbps)",
+    );
+    expect(svg).toContain(
+      "USB-C Dock \u2014 usbc1 (USB-C, front) \u2022 10 Gbps \u2022 Connected: c-hdmi-adp (Dock Display) \u2192 1U KVM:hdmi1 \u2022 Adapter: USB-C HDMI Dongle (usb-c \u2192 hdmi) (18 Gbps)",
+    );
+
+    // Theme tokens achieve >= 4.5:1 WCAG contrast in both dark and light modes
+    for (const mode of ["light", "dark"] as const) {
+      const theme = THEME_PALETTE[mode];
+      expect(
+        wcagContrast(theme.adapterText, theme.adapterBg),
+        `${mode} adapter text vs bg`,
+      ).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   it("renders U-position labels in a dedicated badge group above cable-management and below hit-targets/diagnostics across views and rack widths", () => {

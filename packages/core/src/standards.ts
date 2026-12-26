@@ -86,6 +86,9 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     minBendRadiusMm: 24,
     bootClearanceMm: 20,
     defaultColor: "#2e4fa2",
+    supportedConnectors: ["rj45", "console"],
+    maxSpeedGbps: 1,
+    poeWatts: 90,
   },
   "cat6a-utp": {
     type: "cat6a-utp",
@@ -99,6 +102,9 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     minBendRadiusMm: 32,
     bootClearanceMm: 25,
     defaultColor: "#005d82",
+    supportedConnectors: ["rj45"],
+    maxSpeedGbps: 10,
+    poeWatts: 90,
   },
   "cat6a-shielded": {
     type: "cat6a-shielded",
@@ -112,6 +118,9 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     minBendRadiusMm: 64,
     bootClearanceMm: 30,
     defaultColor: "#006453",
+    supportedConnectors: ["rj45"],
+    maxSpeedGbps: 10,
+    poeWatts: 90,
   },
   "cat6-slim": {
     type: "cat6-slim",
@@ -125,6 +134,9 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     minBendRadiusMm: 17,
     bootClearanceMm: 15,
     defaultColor: "#545b00",
+    supportedConnectors: ["rj45", "console"],
+    maxSpeedGbps: 1,
+    poeWatts: 30,
   },
   "fiber-om3-om4": {
     type: "fiber-om3-om4",
@@ -138,6 +150,8 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     minBendRadiusMm: 30,
     bootClearanceMm: 25,
     defaultColor: "#006169",
+    supportedConnectors: ["sfp", "sfp+", "qsfp", "lc", "sc"],
+    maxSpeedGbps: 100,
   },
   "fiber-os2": {
     type: "fiber-os2",
@@ -151,6 +165,8 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     minBendRadiusMm: 30,
     bootClearanceMm: 25,
     defaultColor: "#6d5000",
+    supportedConnectors: ["sfp", "sfp+", "qsfp", "lc", "sc"],
+    maxSpeedGbps: 100,
   },
   hdmi: {
     type: "hdmi",
@@ -164,6 +180,8 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     minBendRadiusMm: 50,
     bootClearanceMm: 30,
     defaultColor: "#7a337f",
+    supportedConnectors: ["hdmi"],
+    maxBandwidthGbps: 48,
   },
   vga: {
     type: "vga",
@@ -177,6 +195,8 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     minBendRadiusMm: 75,
     bootClearanceMm: 40,
     defaultColor: "#5d4099",
+    supportedConnectors: ["vga"],
+    maxBandwidthGbps: 1.5,
   },
   usb: {
     type: "usb",
@@ -190,6 +210,9 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     minBendRadiusMm: 27,
     bootClearanceMm: 20,
     defaultColor: "#8d2a59",
+    supportedConnectors: ["usb-a", "usb-c", "console"],
+    maxSpeedGbps: 10,
+    maxPowerWatts: 100,
   },
   "sata-sas": {
     type: "sata-sas",
@@ -203,6 +226,8 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     minBendRadiusMm: 33,
     bootClearanceMm: 25,
     defaultColor: "#834100",
+    supportedConnectors: ["sata", "mini-sas"],
+    maxSpeedGbps: 12,
   },
   "dac-twinax": {
     type: "dac-twinax",
@@ -216,6 +241,8 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     minBendRadiusMm: 30,
     bootClearanceMm: 40,
     defaultColor: "#036819",
+    supportedConnectors: ["sfp", "sfp+", "qsfp"],
+    maxSpeedGbps: 100,
   },
   "power-ac": {
     type: "power-ac",
@@ -229,6 +256,8 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     minBendRadiusMm: 48,
     bootClearanceMm: 35,
     defaultColor: "#932b2a",
+    supportedConnectors: ["c13", "c14", "c19", "c20", "nema-5-15"],
+    maxPowerWatts: 2400,
   },
 };
 

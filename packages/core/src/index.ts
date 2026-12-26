@@ -10,6 +10,7 @@ export * from "./render/index.js";
 export * from "./router/index.js";
 export * from "./standards.js";
 export * from "./types.js";
+export * from "./validate/index.js";
 
 export interface RenderRackOptions extends RenderOptions {
   readonly registry?: DeviceRegistry;

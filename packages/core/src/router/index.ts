@@ -8,6 +8,7 @@ import type {
   RouteResult,
   ViewFace,
 } from "../types.js";
+import { validateCableCompatibility } from "../validate/index.js";
 import {
   buildPortIndex,
   computePortExitStub,
@@ -349,6 +350,8 @@ export function routeCables(input: RouteInput): RouteResult {
       });
       continue;
     }
+
+    diagnostics.push(...validateCableCompatibility(cable, fromPort, toPort));
 
     const physics = resolveCablePhysics(cable, fromPort, toPort, layout);
     const preferredSide = preferredVerticalSide(physics.category, layout);

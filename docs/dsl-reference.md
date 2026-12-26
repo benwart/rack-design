@@ -79,6 +79,71 @@ devices:
       media: hdd
 ```
 
+## Port Performance & Cable Specs
+
+Custom device ports (`devices[].ports[]`) and built-in device templates support optional cable-compatibility and performance fields:
+
+| Field | YAML Alias | Type | Description |
+| :--- | :--- | :--- | :--- |
+| `supportedCables` | `supported_cables` | `CableType[]` | Explicit allow-list of compatible cable types for this port |
+| `maxSpeedGbps` | `max_speed_gbps` | `number` | Maximum data link speed in Gbps (e.g. `1`, `10`, `100`) |
+| `maxPowerWatts` | `max_power_watts` | `number` | Maximum electrical power rating in Watts (e.g. `750`, `1800`) |
+| `poeWatts` | `poe_watts` | `number` | PoE power budget in Watts (e.g. `30` for PoE+, `90` for PoE++) |
+| `maxBandwidthGbps` | `max_bandwidth_gbps` | `number` | Maximum AV signal bandwidth in Gbps (e.g. `18`, `48` for HDMI) |
+
+Cables (`cables[]`) also accept optional per-run performance overrides (`speedGbps`, `powerWatts`, `bandwidthGbps`, `poeWatts` and their `snake_case` equivalents).
+
+## Cable Adapters (`fromAdapter` / `toAdapter`)
+
+When bridging a port connector to a different cable type (for example, a `usb-c` port to an `hdmi` cable, or an `sfp+` cage to a Cat6A RJ45 run via a 10GBASE-T transceiver), declare `fromAdapter` / `toAdapter` (or `from_adapter` / `to_adapter`) on the cable.
+
+**Shorthand string form** (`<from>-to-<to>`):
+
+```yaml
+cables:
+  - id: c-display
+    type: hdmi
+    from: dock-1:usbc1
+    to: kvm-1:hdmi1
+    fromAdapter: usb-c-to-hdmi
+    label: Dock Display
+  - id: c-uplink
+    type: cat6a-utp
+    from: sw-core:sfp1
+    to: patch-1:p1
+    fromAdapter: "sfp+-to-rj45"
+    label: 10G Copper Uplink
+```
+
+**Structured object form** (with optional label and performance limits):
+
+```yaml
+cables:
+  - id: c-uplink
+    type: cat6a-utp
+    from: sw-core:sfp1
+    to: patch-1:p1
+    fromAdapter:
+      from: "sfp+"
+      to: rj45
+      label: 10GBASE-T SFP+ Module
+      maxSpeedGbps: 10
+```
+
+Common shorthand adapters include `usb-c-to-hdmi`, `usb-a-to-hdmi`, `sfp+-to-rj45`, `sfp-to-rj45`, `c14-to-nema-5-15`, and `hdmi-to-vga`. Adapted cable ends render an inline **ADP** coupler badge near the port and show full adapter details in hover tooltips.
+
+## Compatibility & Performance Diagnostics
+
+The router validates every cable automatically and surfaces diagnostics in both the SVG `diagnostics` layer and the diagnostics panel:
+
+| Code | Severity | Trigger |
+| :--- | :--- | :--- |
+| `PORT_CABLE_INCOMPATIBLE` | `error` | Cable type or category does not match the port's connector or `supportedCables` without a valid adapter |
+| `ADAPTER_INCOMPATIBLE` | `error` | Adapter `from` does not match the port's connector, or adapter `to` is incompatible with the cable type |
+| `CABLE_SPEED_MISMATCH` | `warning` | Cable speed/bandwidth rating is lower than both endpoints, or explicit cable speed exceeds cable/port rating |
+| `CABLE_POWER_MISMATCH` | `warning` | Requested `powerWatts` or `poeWatts` exceeds the port or cable rating |
+| `ADAPTER_PERFORMANCE_LIMIT` | `warning` | Adapter `maxSpeedGbps`, `maxBandwidthGbps`, or `maxPowerWatts` caps the link below port or cable capability |
+
 ## Cable-Management Hardware Kinds
 
 - `brush-passthrough` — 1U front-to-rear cable passthrough portal (generates matched portal markers on both faces).

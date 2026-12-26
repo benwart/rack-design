@@ -1,6 +1,7 @@
 import { isValidColor, validateImageHref } from "../dsl/validators.js";
 import { createDefaultRegistry } from "../registry/registry.js";
 import {
+  CABLE_DEFAULTS,
   CLEAR_OPENING_MM,
   MOUNTING_PITCH_MM,
   PANEL_WIDTH_MM,
@@ -11,7 +12,9 @@ import {
   VERTICAL_HOLE_PITCH_MM,
 } from "../standards.js";
 import type {
+  CableAdapterSpec,
   CableManagementItem,
+  CableSpec,
   DeviceMetadata,
   DevicePlacement,
   Diagnostic,
@@ -28,6 +31,7 @@ import type {
 } from "../types.js";
 import { renderDriveBayArray } from "./drive-bays.js";
 import {
+  formatAdapterSummary,
   formatPortTooltip,
   type PortConnectionInfo,
   renderPortHitTarget,
@@ -637,7 +641,92 @@ function renderPortalMarker(marker: PortalMarker, cableStroke: string): string {
   );
 }
 
-function renderCableSegment(segment: RoutedSegment): string {
+function formatCableTooltip(segment: RoutedSegment, cable?: CableSpec): string {
+  const base = segment.label ?? segment.cableId;
+  if (!cable) {
+    return base;
+  }
+  const adapters: string[] = [];
+  if (cable.fromAdapter) {
+    adapters.push(`Adapter: ${formatAdapterSummary(cable.fromAdapter)}`);
+  }
+  if (cable.toAdapter) {
+    adapters.push(`Adapter: ${formatAdapterSummary(cable.toAdapter)}`);
+  }
+  return adapters.length > 0 ? `${base} \u2022 ${adapters.join(" \u2022 ")}` : base;
+}
+
+function renderAdapterBadge(params: {
+  readonly cable: CableSpec;
+  readonly port: ResolvedPort;
+  readonly adapter: CableAdapterSpec;
+  readonly end: "from" | "to";
+}): string {
+  const pillWidth = 22;
+  const pillHeight = 10;
+  const offsetY = params.port.yMm >= 16 ? -11 : 11;
+  const cx = params.port.xMm;
+  const cy = params.port.yMm + offsetY;
+  const x = cx - pillWidth / 2;
+  const y = cy - pillHeight / 2;
+  const tooltipText = `Adapter: ${formatAdapterSummary(params.adapter)}`;
+
+  const parts = [
+    svgEl("rect", {
+      x: fmtNum(x),
+      y: fmtNum(y),
+      width: fmtNum(pillWidth),
+      height: fmtNum(pillHeight),
+      rx: 3,
+      fill: "none",
+      stroke: "var(--rack-cable-halo)",
+      "stroke-width": 2.4,
+    }),
+    svgEl("rect", {
+      x: fmtNum(x),
+      y: fmtNum(y),
+      width: fmtNum(pillWidth),
+      height: fmtNum(pillHeight),
+      rx: 3,
+      fill: "var(--rack-adapter-bg)",
+      stroke: "var(--rack-adapter-stroke)",
+      "stroke-width": 1.1,
+    }),
+    svgEl(
+      "text",
+      {
+        x: fmtNum(cx),
+        y: fmtNum(cy),
+        "text-anchor": "middle",
+        "dominant-baseline": "central",
+        "font-size": 6.2,
+        "font-weight": "700",
+        fill: "var(--rack-adapter-text)",
+        "pointer-events": "none",
+      },
+      "ADP",
+    ),
+  ];
+
+  return svgEl(
+    "g",
+    {
+      class: "rack-adapter-badge",
+      "data-adapter-end": params.end,
+      "data-cable-id": sanitizeSvgId(params.cable.id),
+      "data-adapter-from": params.adapter.from,
+      "data-adapter-to": params.adapter.to,
+      "data-tooltip": tooltipText,
+      role: "img",
+      "aria-label": tooltipText,
+      tabindex: "0",
+      "pointer-events": "all",
+    },
+    parts.join(""),
+  );
+}
+
+function renderCableSegment(segment: RoutedSegment, cable?: CableSpec): string {
   if (!isSafeSvgPathD(segment.svgPathD)) {
     return "";
   }
@@ -666,9 +755,9 @@ function renderCableSegment(segment: RoutedSegment): string {
     }),
   ];
 
-  const tooltipText = segment.label ?? segment.cableId;
+  const tooltipText = formatCableTooltip(segment, cable);
   if (segment.label) {
-    parts.push(svgEl("title", {}, escapeXml(segment.label)));
+    parts.push(svgEl("title", {}, escapeXml(tooltipText)));
   }
 
   for (const marker of segment.portalMarkers) {
@@ -799,6 +888,7 @@ export function composeRackSvg(
 
   // Build port-to-cable connection index & formatted tooltip strings
   const deviceLabels = new Map<string, string>(rack.devices.map((d) => [d.id, d.name ?? d.id]));
+  const cablesById = new Map<string, CableSpec>(rack.cables.map((c) => [c.id, c]));
   const portConnections = new Map<string, PortConnectionInfo>();
   for (const cable of rack.cables) {
     const fromKey = `${cable.from.deviceId}:${cable.from.portId}`;
@@ -811,6 +901,7 @@ export function composeRackSvg(
         ...(cable.label !== undefined ? { cableLabel: cable.label } : {}),
         remoteDeviceLabel: toDevLabel,
         remotePortId: cable.to.portId,
+        ...(cable.fromAdapter !== undefined ? { adapter: cable.fromAdapter } : {}),
       });
     }
     if (!portConnections.has(toKey)) {
@@ -819,6 +910,7 @@ export function composeRackSvg(
         ...(cable.label !== undefined ? { cableLabel: cable.label } : {}),
         remoteDeviceLabel: fromDevLabel,
         remotePortId: cable.from.portId,
+        ...(cable.toAdapter !== undefined ? { adapter: cable.toAdapter } : {}),
       });
     }
   }
@@ -946,22 +1038,60 @@ export function composeRackSvg(
       layerContent.get(layer)?.push(wrap(items.join("")));
     }
 
-    // Routed cable segments on this face
+    // Routed cable segments & inline adapter badges on this face
+    const segByLayer = new Map<SvgLayerName, string[]>();
     if (routeResult) {
-      const segByLayer = new Map<SvgLayerName, string[]>();
       for (const seg of routeResult.segments) {
         if (seg.face !== offset.face) {
           continue;
         }
         const targetLayer = layerForCableCategory(seg.category);
         const bucket = segByLayer.get(targetLayer) ?? [];
-        bucket.push(renderCableSegment(seg));
+        bucket.push(renderCableSegment(seg, cablesById.get(seg.cableId)));
         segByLayer.set(targetLayer, bucket);
       }
-      for (const [layer, items] of segByLayer.entries()) {
-        layerContent.get(layer)?.push(wrap(items.join("")));
-      }
+    }
 
+    for (const cable of rack.cables) {
+      const category = cable.category ?? CABLE_DEFAULTS[cable.type].category;
+      const targetLayer = layerForCableCategory(category);
+      if (cable.fromAdapter) {
+        const fromPort = ports.get(`${cable.from.deviceId}:${cable.from.portId}`);
+        if (fromPort && fromPort.face === offset.face) {
+          const bucket = segByLayer.get(targetLayer) ?? [];
+          bucket.push(
+            renderAdapterBadge({
+              cable,
+              port: fromPort,
+              adapter: cable.fromAdapter,
+              end: "from",
+            }),
+          );
+          segByLayer.set(targetLayer, bucket);
+        }
+      }
+      if (cable.toAdapter) {
+        const toPort = ports.get(`${cable.to.deviceId}:${cable.to.portId}`);
+        if (toPort && toPort.face === offset.face) {
+          const bucket = segByLayer.get(targetLayer) ?? [];
+          bucket.push(
+            renderAdapterBadge({
+              cable,
+              port: toPort,
+              adapter: cable.toAdapter,
+              end: "to",
+            }),
+          );
+          segByLayer.set(targetLayer, bucket);
+        }
+      }
+    }
+
+    for (const [layer, items] of segByLayer.entries()) {
+      layerContent.get(layer)?.push(wrap(items.join("")));
+    }
+
+    if (routeResult) {
       // Diagnostics located on this face
       const diagItems = routeResult.diagnostics
         .filter((d) => d.location && (d.location.face ?? "front") === offset.face)

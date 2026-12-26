@@ -12,6 +12,7 @@ import {
 } from "yaml";
 import { CABLE_TYPES } from "../standards.js";
 import type {
+  CableAdapterSpec,
   CableCategory,
   CableManagementItem,
   CableManagementKind,
@@ -35,13 +36,19 @@ import type {
 } from "../types.js";
 import {
   FORBIDDEN_KEYS,
+  isPositiveFiniteInRange,
   isValidColor,
   isValidDriveBayText,
   isValidId,
+  isValidSafeLabel,
+  MAX_ADAPTER_LABEL_LEN,
+  MAX_BANDWIDTH_GBPS,
   MAX_CABLES,
   MAX_DEVICES,
   MAX_DRIVE_BAYS,
   MAX_HARDWARE,
+  MAX_POWER_WATTS,
+  MAX_SPEED_GBPS,
   MAX_YAML_ALIAS_COUNT,
   MAX_YAML_BYTES,
   utf8ByteLength,
@@ -293,6 +300,201 @@ function readViewFace(ctx: ParseContext, map: YAMLMap, label: string): ViewFace 
   return "front";
 }
 
+function readBoundedPositiveNumber(
+  ctx: ParseContext,
+  map: YAMLMap,
+  keys: readonly string[],
+  max: number,
+  errorCode: string,
+): number | undefined {
+  const field = readNumber(ctx, map, keys);
+  if (field.value === undefined) {
+    return undefined;
+  }
+  if (!isPositiveFiniteInRange(field.value, max)) {
+    addError(
+      ctx,
+      errorCode,
+      `Field '${keys[0]}' must be a finite number in (0, ${max}], got ${field.value}`,
+      field.node,
+    );
+    return undefined;
+  }
+  return field.value;
+}
+
+function parseSupportedCables(
+  ctx: ParseContext,
+  seqNode: Node | undefined,
+): CableType[] | undefined {
+  if (!seqNode) {
+    return undefined;
+  }
+  if (!isSeq(seqNode)) {
+    addError(ctx, "INVALID_TYPE", "Field 'supportedCables' must be a sequence", seqNode);
+    return undefined;
+  }
+  if (seqNode.items.length > CABLE_TYPES.length) {
+    addError(
+      ctx,
+      "INVALID_SUPPORTED_CABLES",
+      `Field 'supportedCables' exceeds maximum of ${CABLE_TYPES.length} entries`,
+      seqNode,
+    );
+    return undefined;
+  }
+  const cables: CableType[] = [];
+  const seen = new Set<string>();
+  for (const item of seqNode.items) {
+    if (!isScalar(item) || typeof item.value !== "string") {
+      addError(ctx, "INVALID_CABLE_TYPE", "Each 'supportedCables' entry must be a string", item);
+      continue;
+    }
+    if (!VALID_CABLE_TYPES.has(item.value)) {
+      addError(ctx, "INVALID_CABLE_TYPE", `Invalid cable type '${item.value}'`, item);
+      continue;
+    }
+    if (!seen.has(item.value)) {
+      seen.add(item.value);
+      cables.push(item.value as CableType);
+    }
+  }
+  return cables;
+}
+
+function parseCableAdapter(
+  ctx: ParseContext,
+  node: Node | undefined,
+  fieldName: string,
+): CableAdapterSpec | undefined {
+  if (!node) {
+    return undefined;
+  }
+  if (isScalar(node) && typeof node.value === "string") {
+    const raw = node.value.trim();
+    if (!isValidSafeLabel(raw, MAX_ADAPTER_LABEL_LEN)) {
+      addError(
+        ctx,
+        "INVALID_ADAPTER",
+        `Field '${fieldName}' must be 1..${MAX_ADAPTER_LABEL_LEN} safe characters`,
+        node,
+      );
+      return undefined;
+    }
+    const parts = raw.toLowerCase().split("-to-");
+    if (parts.length !== 2 || !parts[0] || !parts[1]) {
+      addError(
+        ctx,
+        "INVALID_ADAPTER",
+        `Invalid adapter shorthand '${raw}'; expected '<from>-to-<to>' (e.g. 'usb-c-to-hdmi')`,
+        node,
+      );
+      return undefined;
+    }
+    const [fromRaw, toRaw] = parts;
+    if (!VALID_CONNECTORS.has(fromRaw) || !VALID_CONNECTORS.has(toRaw)) {
+      addError(
+        ctx,
+        "INVALID_ADAPTER",
+        `Invalid adapter connectors '${fromRaw}' -> '${toRaw}' in '${raw}'`,
+        node,
+      );
+      return undefined;
+    }
+    return {
+      from: fromRaw as PortConnector,
+      to: toRaw as PortConnector,
+    };
+  }
+  if (isMap(node)) {
+    const fromField = readString(ctx, node, ["from"], true);
+    const toField = readString(ctx, node, ["to"], true);
+    let from: PortConnector | undefined;
+    let to: PortConnector | undefined;
+    if (fromField.value !== undefined) {
+      if (VALID_CONNECTORS.has(fromField.value)) {
+        from = fromField.value as PortConnector;
+      } else {
+        addError(
+          ctx,
+          "INVALID_CONNECTOR",
+          `Invalid adapter 'from' connector '${fromField.value}'`,
+          fromField.node,
+        );
+      }
+    }
+    if (toField.value !== undefined) {
+      if (VALID_CONNECTORS.has(toField.value)) {
+        to = toField.value as PortConnector;
+      } else {
+        addError(
+          ctx,
+          "INVALID_CONNECTOR",
+          `Invalid adapter 'to' connector '${toField.value}'`,
+          toField.node,
+        );
+      }
+    }
+
+    const labelField = readString(ctx, node, ["label"]);
+    let label: string | undefined;
+    if (labelField.value !== undefined) {
+      if (isValidSafeLabel(labelField.value, MAX_ADAPTER_LABEL_LEN)) {
+        label = labelField.value.trim();
+      } else {
+        addError(
+          ctx,
+          "INVALID_ADAPTER_LABEL",
+          `Adapter label must be 1..${MAX_ADAPTER_LABEL_LEN} XML-safe characters without '<', '>', or control characters`,
+          labelField.node,
+        );
+      }
+    }
+
+    const maxSpeedGbps = readBoundedPositiveNumber(
+      ctx,
+      node,
+      ["maxSpeedGbps", "max_speed_gbps"],
+      MAX_SPEED_GBPS,
+      "INVALID_PERF_SPEC",
+    );
+    const maxBandwidthGbps = readBoundedPositiveNumber(
+      ctx,
+      node,
+      ["maxBandwidthGbps", "max_bandwidth_gbps"],
+      MAX_BANDWIDTH_GBPS,
+      "INVALID_PERF_SPEC",
+    );
+    const maxPowerWatts = readBoundedPositiveNumber(
+      ctx,
+      node,
+      ["maxPowerWatts", "max_power_watts"],
+      MAX_POWER_WATTS,
+      "INVALID_PERF_SPEC",
+    );
+
+    if (from !== undefined && to !== undefined) {
+      return {
+        from,
+        to,
+        ...(label !== undefined ? { label } : {}),
+        ...(maxSpeedGbps !== undefined ? { maxSpeedGbps } : {}),
+        ...(maxBandwidthGbps !== undefined ? { maxBandwidthGbps } : {}),
+        ...(maxPowerWatts !== undefined ? { maxPowerWatts } : {}),
+      };
+    }
+    return undefined;
+  }
+
+  addError(
+    ctx,
+    "INVALID_ADAPTER",
+    `Field '${fieldName}' must be a '<from>-to-<to>' string or mapping`,
+    node,
+  );
+  return undefined;
+}
+
 function parsePortCoords(ctx: ParseContext, seqNode: Node | undefined): PortCoord[] | undefined {
   if (!seqNode) {
     return undefined;
@@ -353,6 +555,38 @@ function parsePortCoords(ctx: ParseContext, seqNode: Node | undefined): PortCoor
     const dyMm = readNumber(ctx, item, ["dyMm", "dy_mm"]).value;
     const nx = readNumber(ctx, item, ["nx"]).value;
     const ny = readNumber(ctx, item, ["ny"]).value;
+    const supportedCables = parseSupportedCables(
+      ctx,
+      getFieldNode(item, ["supportedCables", "supported_cables"]),
+    );
+    const maxSpeedGbps = readBoundedPositiveNumber(
+      ctx,
+      item,
+      ["maxSpeedGbps", "max_speed_gbps"],
+      MAX_SPEED_GBPS,
+      "INVALID_PERF_SPEC",
+    );
+    const maxPowerWatts = readBoundedPositiveNumber(
+      ctx,
+      item,
+      ["maxPowerWatts", "max_power_watts"],
+      MAX_POWER_WATTS,
+      "INVALID_PERF_SPEC",
+    );
+    const poeWatts = readBoundedPositiveNumber(
+      ctx,
+      item,
+      ["poeWatts", "poe_watts"],
+      MAX_POWER_WATTS,
+      "INVALID_PERF_SPEC",
+    );
+    const maxBandwidthGbps = readBoundedPositiveNumber(
+      ctx,
+      item,
+      ["maxBandwidthGbps", "max_bandwidth_gbps"],
+      MAX_BANDWIDTH_GBPS,
+      "INVALID_PERF_SPEC",
+    );
 
     if (portIdField.value !== undefined) {
       ports.push({
@@ -360,6 +594,11 @@ function parsePortCoords(ctx: ParseContext, seqNode: Node | undefined): PortCoor
         face,
         ...(connector !== undefined ? { connector } : {}),
         ...(category !== undefined ? { category } : {}),
+        ...(supportedCables !== undefined ? { supportedCables } : {}),
+        ...(maxSpeedGbps !== undefined ? { maxSpeedGbps } : {}),
+        ...(maxPowerWatts !== undefined ? { maxPowerWatts } : {}),
+        ...(poeWatts !== undefined ? { poeWatts } : {}),
+        ...(maxBandwidthGbps !== undefined ? { maxBandwidthGbps } : {}),
         ...(dxMm !== undefined ? { dxMm } : {}),
         ...(dyMm !== undefined ? { dyMm } : {}),
         ...(nx !== undefined ? { nx } : {}),
@@ -976,6 +1215,44 @@ function parseCables(ctx: ParseContext, seqNode: Node | undefined): CableSpec[] 
     const odMm = readNumber(ctx, item, ["odMm", "od_mm"]).value;
     const minBendRadiusMm = readNumber(ctx, item, ["minBendRadiusMm", "min_bend_radius_mm"]).value;
     const gaugeAwg = readNumber(ctx, item, ["gaugeAwg", "gauge_awg"]).value;
+    const speedGbps = readBoundedPositiveNumber(
+      ctx,
+      item,
+      ["speedGbps", "speed_gbps"],
+      MAX_SPEED_GBPS,
+      "INVALID_PERF_SPEC",
+    );
+    const powerWatts = readBoundedPositiveNumber(
+      ctx,
+      item,
+      ["powerWatts", "power_watts"],
+      MAX_POWER_WATTS,
+      "INVALID_PERF_SPEC",
+    );
+    const bandwidthGbps = readBoundedPositiveNumber(
+      ctx,
+      item,
+      ["bandwidthGbps", "bandwidth_gbps"],
+      MAX_BANDWIDTH_GBPS,
+      "INVALID_PERF_SPEC",
+    );
+    const poeWatts = readBoundedPositiveNumber(
+      ctx,
+      item,
+      ["poeWatts", "poe_watts"],
+      MAX_POWER_WATTS,
+      "INVALID_PERF_SPEC",
+    );
+    const fromAdapter = parseCableAdapter(
+      ctx,
+      getFieldNode(item, ["fromAdapter", "from_adapter"]),
+      "fromAdapter",
+    );
+    const toAdapter = parseCableAdapter(
+      ctx,
+      getFieldNode(item, ["toAdapter", "to_adapter"]),
+      "toAdapter",
+    );
     const label = readString(ctx, item, ["label"]).value;
     const viaField = readString(ctx, item, ["viaPassthroughId", "via_passthrough_id", "via"]);
     if (viaField.value !== undefined && !isValidId(viaField.value)) {
@@ -994,6 +1271,12 @@ function parseCables(ctx: ParseContext, seqNode: Node | undefined): CableSpec[] 
         ...(odMm !== undefined ? { odMm } : {}),
         ...(minBendRadiusMm !== undefined ? { minBendRadiusMm } : {}),
         ...(gaugeAwg !== undefined ? { gaugeAwg } : {}),
+        ...(speedGbps !== undefined ? { speedGbps } : {}),
+        ...(powerWatts !== undefined ? { powerWatts } : {}),
+        ...(bandwidthGbps !== undefined ? { bandwidthGbps } : {}),
+        ...(poeWatts !== undefined ? { poeWatts } : {}),
+        ...(fromAdapter !== undefined ? { fromAdapter } : {}),
+        ...(toAdapter !== undefined ? { toAdapter } : {}),
         ...(label !== undefined ? { label } : {}),
         ...(viaField.value !== undefined ? { viaPassthroughId: viaField.value } : {}),
         ...(onCma !== undefined ? { onCma } : {}),

@@ -36,6 +36,11 @@ export interface CablePhysicalDefaults {
   readonly minBendRadiusMm: number;
   readonly bootClearanceMm: number;
   readonly defaultColor: string;
+  readonly supportedConnectors: readonly PortConnector[];
+  readonly maxSpeedGbps?: number;
+  readonly maxPowerWatts?: number;
+  readonly maxBandwidthGbps?: number;
+  readonly poeWatts?: number;
 }
 
 export type PortConnector =
@@ -64,6 +69,11 @@ export interface DevicePortSpec {
   readonly connector?: PortConnector;
   readonly category?: CableCategory;
   readonly face?: ViewFace;
+  readonly supportedCables?: readonly CableType[];
+  readonly maxSpeedGbps?: number;
+  readonly maxPowerWatts?: number;
+  readonly poeWatts?: number;
+  readonly maxBandwidthGbps?: number;
 }
 
 export type DriveBayFormFactor = "2.5" | "3.5";
@@ -110,6 +120,11 @@ export interface PortCoord {
   readonly face: ViewFace;
   readonly connector?: PortConnector;
   readonly category?: CableCategory;
+  readonly supportedCables?: readonly CableType[];
+  readonly maxSpeedGbps?: number;
+  readonly maxPowerWatts?: number;
+  readonly poeWatts?: number;
+  readonly maxBandwidthGbps?: number;
   readonly dxMm?: number;
   readonly dyMm?: number;
   readonly nx?: number;
@@ -133,6 +148,11 @@ export interface ResolvedPort {
   readonly exitDir: ExitDirection;
   readonly connector?: PortConnector;
   readonly category?: CableCategory;
+  readonly supportedCables?: readonly CableType[];
+  readonly maxSpeedGbps?: number;
+  readonly maxPowerWatts?: number;
+  readonly poeWatts?: number;
+  readonly maxBandwidthGbps?: number;
 }
 
 export interface DevicePlacement {
@@ -182,6 +202,15 @@ export interface PortRef {
   readonly portId: string;
 }
 
+export interface CableAdapterSpec {
+  readonly from: PortConnector;
+  readonly to: PortConnector;
+  readonly label?: string;
+  readonly maxSpeedGbps?: number;
+  readonly maxBandwidthGbps?: number;
+  readonly maxPowerWatts?: number;
+}
+
 export interface CableSpec {
   readonly id: string;
   readonly type: CableType;
@@ -192,6 +221,12 @@ export interface CableSpec {
   readonly odMm?: number;
   readonly minBendRadiusMm?: number;
   readonly gaugeAwg?: number;
+  readonly speedGbps?: number;
+  readonly powerWatts?: number;
+  readonly bandwidthGbps?: number;
+  readonly poeWatts?: number;
+  readonly fromAdapter?: CableAdapterSpec;
+  readonly toAdapter?: CableAdapterSpec;
   readonly label?: string;
   readonly viaPassthroughId?: string;
   readonly onCma?: boolean;

@@ -40,6 +40,9 @@ export interface RackThemeTokens {
   readonly portalBg: string;
   readonly portalText: string;
   readonly portalHalo: string;
+  readonly adapterBg: string;
+  readonly adapterStroke: string;
+  readonly adapterText: string;
   readonly diagError: string;
   readonly diagWarn: string;
   readonly diagInfo: string;
@@ -95,6 +98,9 @@ export const THEME_PALETTE: Readonly<{
     portalBg: "#0f172a",
     portalText: "#f8fafc",
     portalHalo: "#f8fafc",
+    adapterBg: "#fef3c7",
+    adapterStroke: "#b45309",
+    adapterText: "#78350f",
     diagError: "#dc2626",
     diagWarn: "#d97706",
     diagInfo: "#0284c7",
@@ -153,6 +159,9 @@ export const THEME_PALETTE: Readonly<{
     portalBg: "#f8fafc",
     portalText: "#0f172a",
     portalHalo: "#0f172a",
+    adapterBg: "#451a03",
+    adapterStroke: "#fbbf24",
+    adapterText: "#fef3c7",
     diagError: "#dc2626",
     diagWarn: "#d97706",
     diagInfo: "#0284c7",
@@ -225,6 +234,9 @@ function formatThemeVars(tokens: RackThemeTokens): string[] {
     `  --rack-portal-bg: ${tokens.portalBg};`,
     `  --rack-portal-text: ${tokens.portalText};`,
     `  --rack-portal-halo: ${tokens.portalHalo};`,
+    `  --rack-adapter-bg: ${tokens.adapterBg};`,
+    `  --rack-adapter-stroke: ${tokens.adapterStroke};`,
+    `  --rack-adapter-text: ${tokens.adapterText};`,
     `  --rack-diag-error: ${tokens.diagError};`,
     `  --rack-diag-warn: ${tokens.diagWarn};`,
     `  --rack-diag-info: ${tokens.diagInfo};`,

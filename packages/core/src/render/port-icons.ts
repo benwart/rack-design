@@ -1,4 +1,4 @@
-import type { PortConnector, ResolvedPort } from "../types.js";
+import type { CableAdapterSpec, PortConnector, ResolvedPort } from "../types.js";
 import { escapeXml, fmtNum, sanitizeSvgId, svgEl } from "./svg-escape.js";
 
 export interface PortConnectionInfo {
@@ -6,6 +6,7 @@ export interface PortConnectionInfo {
   readonly cableLabel?: string;
   readonly remoteDeviceLabel: string;
   readonly remotePortId: string;
+  readonly adapter?: CableAdapterSpec;
 }
 
 const CONNECTOR_LABELS: Readonly<Record<PortConnector, string>> = {
@@ -34,20 +35,64 @@ export function formatConnectorLabel(connector: PortConnector): string {
   return CONNECTOR_LABELS[connector];
 }
 
+export function formatPortSpecs(port: ResolvedPort): string | undefined {
+  const parts: string[] = [];
+  if (port.maxSpeedGbps !== undefined) {
+    parts.push(`${port.maxSpeedGbps} Gbps`);
+  }
+  if (port.maxBandwidthGbps !== undefined) {
+    parts.push(`${port.maxBandwidthGbps} Gbps`);
+  }
+  if (port.poeWatts !== undefined) {
+    parts.push(`PoE ${port.poeWatts}W`);
+  }
+  if (port.maxPowerWatts !== undefined) {
+    parts.push(`${port.maxPowerWatts}W`);
+  }
+  return parts.length > 0 ? parts.join(", ") : undefined;
+}
+
+export function formatAdapterSummary(adapter: CableAdapterSpec): string {
+  const bridge = `${adapter.from} \u2192 ${adapter.to}`;
+  const head = adapter.label ? `${adapter.label} (${bridge})` : bridge;
+  const caps: string[] = [];
+  if (adapter.maxSpeedGbps !== undefined) {
+    caps.push(`${adapter.maxSpeedGbps} Gbps`);
+  }
+  if (adapter.maxBandwidthGbps !== undefined) {
+    caps.push(`${adapter.maxBandwidthGbps} Gbps`);
+  }
+  if (adapter.maxPowerWatts !== undefined) {
+    caps.push(`${adapter.maxPowerWatts}W`);
+  }
+  return caps.length > 0 ? `${head} (${caps.join(", ")})` : head;
+}
+
 export function formatPortTooltip(params: {
   readonly deviceLabel: string;
   readonly port: ResolvedPort;
   readonly connection?: PortConnectionInfo;
 }): string {
   const connector: PortConnector = params.port.connector ?? "rj45";
-  const base = `${params.deviceLabel} \u2014 ${params.port.portId} (${formatConnectorLabel(connector)}, ${params.port.face})`;
-  if (!params.connection) {
-    return base;
+  const parts: string[] = [
+    `${params.deviceLabel} \u2014 ${params.port.portId} (${formatConnectorLabel(connector)}, ${params.port.face})`,
+  ];
+  const specs = formatPortSpecs(params.port);
+  if (specs) {
+    parts.push(specs);
   }
-  const cableDesc = params.connection.cableLabel
-    ? `${params.connection.cableId} (${params.connection.cableLabel})`
-    : params.connection.cableId;
-  return `${base} \u2022 Connected: ${cableDesc} \u2192 ${params.connection.remoteDeviceLabel}:${params.connection.remotePortId}`;
+  if (params.connection) {
+    const cableDesc = params.connection.cableLabel
+      ? `${params.connection.cableId} (${params.connection.cableLabel})`
+      : params.connection.cableId;
+    parts.push(
+      `Connected: ${cableDesc} \u2192 ${params.connection.remoteDeviceLabel}:${params.connection.remotePortId}`,
+    );
+    if (params.connection.adapter) {
+      parts.push(`Adapter: ${formatAdapterSummary(params.connection.adapter)}`);
+    }
+  }
+  return parts.join(" \u2022 ");
 }
 
 export function portHitBox(connector: PortConnector): { width: number; height: number } {

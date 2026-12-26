@@ -1,0 +1,542 @@
+import { describe, expect, it } from "vitest";
+import {
+  CABLE_DEFAULTS,
+  CABLE_TYPES,
+  CONNECTOR_COMPATIBLE_CABLES,
+  isConnectorCompatibleWithCable,
+  parseRackYaml,
+  renderRack,
+  resolvePorts,
+  validateCableCompatibility,
+} from "../../src/index.js";
+import type { CableSpec, ResolvedPort } from "../../src/types.js";
+
+function makePort(
+  overrides: Partial<ResolvedPort> & { deviceId: string; portId: string },
+): ResolvedPort {
+  return {
+    key: `${overrides.deviceId}:${overrides.portId}`,
+    face: "front",
+    xMm: 100,
+    yMm: 22,
+    exitDir: "out",
+    ...overrides,
+  };
+}
+
+describe("standards & cable defaults", () => {
+  it("defines non-empty supportedConnectors aligned with CONNECTOR_COMPATIBLE_CABLES for every cable type", () => {
+    for (const type of CABLE_TYPES) {
+      const def = CABLE_DEFAULTS[type];
+      expect(def.supportedConnectors.length).toBeGreaterThan(0);
+      for (const conn of def.supportedConnectors) {
+        expect(isConnectorCompatibleWithCable(conn, type)).toBe(true);
+        expect(CONNECTOR_COMPATIBLE_CABLES[conn]).toContain(type);
+      }
+    }
+  });
+});
+
+describe("DSL parsing & security validation for port specs, cable overrides, and adapters", () => {
+  it("parses port performance specs, supportedCables, cable overrides, and shorthand/object adapters", () => {
+    const yaml = `
+name: Spec & Adapter Parse Test
+uTotal: 6
+widthMm: 800
+devices:
+  - id: host-1
+    uStart: 6
+    uHeight: 1
+    face: front
+    ports:
+      - portId: usbc1
+        face: front
+        connector: usb-c
+        category: av
+        supportedCables: [usb]
+        maxSpeedGbps: 10
+        maxPowerWatts: 100
+      - portId: nic1
+        face: front
+        connector: rj45
+        category: data
+        max_speed_gbps: 10
+        poe_watts: 30
+  - id: disp-1
+    uStart: 4
+    uHeight: 1
+    face: front
+    ports:
+      - portId: hdmi1
+        face: front
+        connector: hdmi
+        category: av
+        maxBandwidthGbps: 48
+      - portId: sfp1
+        face: front
+        connector: "sfp+"
+        category: data
+        maxSpeedGbps: 10
+cables:
+  - id: c-av
+    type: hdmi
+    from: host-1:usbc1
+    to: disp-1:hdmi1
+    bandwidthGbps: 18
+    fromAdapter: usb-c-to-hdmi
+  - id: c-net
+    type: cat6a-utp
+    from: host-1:nic1
+    to: disp-1:sfp1
+    speed_gbps: 10
+    poe_watts: 15
+    to_adapter:
+      from: "sfp+"
+      to: rj45
+      label: 10GBASE-T Transceiver
+      maxSpeedGbps: 10
+`;
+    const parsed = parseRackYaml(yaml);
+    expect(parsed.ok).toBe(true);
+    expect(parsed.diagnostics).toEqual([]);
+    const spec = parsed.spec;
+    expect(spec).toBeDefined();
+    if (!spec) {
+      return;
+    }
+
+    const ports = resolvePorts(spec);
+    const usbc1 = ports.get("host-1:usbc1");
+    expect(usbc1?.supportedCables).toEqual(["usb"]);
+    expect(usbc1?.maxSpeedGbps).toBe(10);
+    expect(usbc1?.maxPowerWatts).toBe(100);
+
+    const nic1 = ports.get("host-1:nic1");
+    expect(nic1?.maxSpeedGbps).toBe(10);
+    expect(nic1?.poeWatts).toBe(30);
+
+    const hdmi1 = ports.get("disp-1:hdmi1");
+    expect(hdmi1?.maxBandwidthGbps).toBe(48);
+
+    const cAv = spec.cables[0];
+    expect(cAv?.bandwidthGbps).toBe(18);
+    expect(cAv?.fromAdapter).toEqual({ from: "usb-c", to: "hdmi" });
+
+    const cNet = spec.cables[1];
+    expect(cNet?.speedGbps).toBe(10);
+    expect(cNet?.poeWatts).toBe(15);
+    expect(cNet?.toAdapter).toEqual({
+      from: "sfp+",
+      to: "rj45",
+      label: "10GBASE-T Transceiver",
+      maxSpeedGbps: 10,
+    });
+  });
+
+  it("parses multi-hyphen connector adapter shorthands like c14-to-nema-5-15 and hdmi-to-vga", () => {
+    const yaml = `
+uTotal: 4
+widthMm: 600
+devices:
+  - id: d1
+    uStart: 4
+    uHeight: 1
+    face: front
+    ports:
+      - portId: p1
+        connector: c14
+        category: power
+      - portId: p2
+        connector: hdmi
+        category: av
+  - id: d2
+    uStart: 2
+    uHeight: 1
+    face: front
+    ports:
+      - portId: p1
+        connector: nema-5-15
+        category: power
+      - portId: p2
+        connector: vga
+        category: av
+cables:
+  - id: c-pwr
+    type: power-ac
+    from: d1:p1
+    to: d2:p1
+    fromAdapter: c14-to-nema-5-15
+  - id: c-vid
+    type: vga
+    from: d1:p2
+    to: d2:p2
+    fromAdapter: hdmi-to-vga
+`;
+    const parsed = parseRackYaml(yaml);
+    expect(parsed.ok).toBe(true);
+    expect(parsed.spec?.cables[0]?.fromAdapter).toEqual({ from: "c14", to: "nema-5-15" });
+    expect(parsed.spec?.cables[1]?.fromAdapter).toEqual({ from: "hdmi", to: "vga" });
+  });
+
+  it("rejects negative/zero/overflow performance specs, invalid adapter strings, XSS labels, and prototype pollution", () => {
+    const badPerf = parseRackYaml(`
+uTotal: 4
+widthMm: 600
+devices:
+  - id: d1
+    uStart: 4
+    uHeight: 1
+    ports:
+      - portId: p1
+        connector: rj45
+        maxSpeedGbps: -10
+        poeWatts: 0
+        maxPowerWatts: 9999999
+        supportedCables: [not-a-cable]
+cables:
+  - id: c1
+    type: cat6
+    from: d1:p1
+    to: d1:p1
+    speedGbps: -1
+    fromAdapter: invalid-adapter
+    toAdapter:
+      from: rj45
+      to: hdmi
+      label: "<script>alert(1)</script>"
+`);
+    expect(badPerf.ok).toBe(false);
+    const codes = new Set(badPerf.diagnostics.map((d) => d.code));
+    expect(codes.has("INVALID_PERF_SPEC")).toBe(true);
+    expect(codes.has("INVALID_CABLE_TYPE")).toBe(true);
+    expect(codes.has("INVALID_ADAPTER")).toBe(true);
+    expect(codes.has("INVALID_ADAPTER_LABEL")).toBe(true);
+
+    const protoPollute = parseRackYaml(`
+uTotal: 4
+widthMm: 600
+devices:
+  - id: d1
+    uStart: 4
+    uHeight: 1
+    ports:
+      - portId: p1
+        connector: rj45
+cables:
+  - id: c1
+    type: cat6
+    from: d1:p1
+    to: d1:p1
+    fromAdapter:
+      __proto__:
+        polluted: true
+      from: rj45
+      to: rj45
+`);
+    expect(protoPollute.ok).toBe(false);
+    expect(protoPollute.diagnostics.some((d) => d.code === "FORBIDDEN_KEY")).toBe(true);
+  });
+});
+
+describe("validateCableCompatibility()", () => {
+  it("emits PORT_CABLE_INCOMPATIBLE errors for power-ac into rj45 and hdmi into usb-c", () => {
+    const rj45 = makePort({
+      deviceId: "sw-1",
+      portId: "eth1",
+      connector: "rj45",
+      category: "data",
+    });
+    const psu = makePort({
+      deviceId: "pdu-1",
+      portId: "out1",
+      connector: "c13",
+      category: "power",
+    });
+    const powerCable: CableSpec = {
+      id: "c-bad-pwr",
+      type: "power-ac",
+      from: { deviceId: "pdu-1", portId: "out1" },
+      to: { deviceId: "sw-1", portId: "eth1" },
+    };
+    const pwrDiags = validateCableCompatibility(powerCable, psu, rj45);
+    expect(pwrDiags.length).toBe(1);
+    expect(pwrDiags[0]?.severity).toBe("error");
+    expect(pwrDiags[0]?.code).toBe("PORT_CABLE_INCOMPATIBLE");
+    expect(pwrDiags[0]?.message).toContain("sw-1:eth1");
+    expect(pwrDiags[0]?.message).toContain("rj45");
+    expect(pwrDiags[0]?.message).toContain("power-ac");
+    expect(pwrDiags[0]?.message).not.toContain("Use toAdapter");
+
+    const usbc = makePort({
+      deviceId: "srv-1",
+      portId: "usbc1",
+      connector: "usb-c",
+      category: "av",
+    });
+    const hdmi = makePort({
+      deviceId: "kvm-1",
+      portId: "hdmi1",
+      connector: "hdmi",
+      category: "av",
+    });
+    const hdmiCable: CableSpec = {
+      id: "c-bad-hdmi",
+      type: "hdmi",
+      from: { deviceId: "srv-1", portId: "usbc1" },
+      to: { deviceId: "kvm-1", portId: "hdmi1" },
+    };
+    const avDiags = validateCableCompatibility(hdmiCable, usbc, hdmi);
+    expect(avDiags.length).toBe(1);
+    expect(avDiags[0]?.severity).toBe("error");
+    expect(avDiags[0]?.code).toBe("PORT_CABLE_INCOMPATIBLE");
+    expect(avDiags[0]?.message).toContain("srv-1:usbc1");
+    expect(avDiags[0]?.message).toContain("usb-c");
+    expect(avDiags[0]?.message).toContain("fromAdapter");
+  });
+
+  it("enforces explicit supportedCables on a port when present", () => {
+    const strictPort = makePort({
+      deviceId: "sw-1",
+      portId: "eth1",
+      connector: "rj45",
+      category: "data",
+      supportedCables: ["cat6a-shielded"],
+    });
+    const peer = makePort({
+      deviceId: "sw-2",
+      portId: "eth1",
+      connector: "rj45",
+      category: "data",
+    });
+    const cat6Cable: CableSpec = {
+      id: "c-cat6",
+      type: "cat6",
+      from: { deviceId: "sw-1", portId: "eth1" },
+      to: { deviceId: "sw-2", portId: "eth1" },
+    };
+    const diags = validateCableCompatibility(cat6Cable, strictPort, peer);
+    expect(diags.some((d) => d.code === "PORT_CABLE_INCOMPATIBLE")).toBe(true);
+
+    const shieldedCable: CableSpec = { ...cat6Cable, type: "cat6a-shielded" };
+    expect(validateCableCompatibility(shieldedCable, strictPort, peer)).toEqual([]);
+  });
+
+  it("allows console port with usb cable despite data vs av category", () => {
+    const consolePort = makePort({
+      deviceId: "sw-1",
+      portId: "console",
+      connector: "console",
+      category: "data",
+    });
+    const usbPort = makePort({
+      deviceId: "srv-1",
+      portId: "usb-front",
+      connector: "usb-a",
+      category: "av",
+    });
+    const usbCable: CableSpec = {
+      id: "c-console",
+      type: "usb",
+      from: { deviceId: "srv-1", portId: "usb-front" },
+      to: { deviceId: "sw-1", portId: "console" },
+    };
+    expect(validateCableCompatibility(usbCable, usbPort, consolePort)).toEqual([]);
+  });
+
+  it("clears PORT_CABLE_INCOMPATIBLE with a valid adapter and emits ADAPTER_INCOMPATIBLE for mismatched adapters", () => {
+    const usbc = makePort({
+      deviceId: "srv-1",
+      portId: "usbc1",
+      connector: "usb-c",
+      category: "av",
+    });
+    const hdmi = makePort({
+      deviceId: "kvm-1",
+      portId: "hdmi1",
+      connector: "hdmi",
+      category: "av",
+    });
+
+    const validAdapted: CableSpec = {
+      id: "c-adapted",
+      type: "hdmi",
+      from: { deviceId: "srv-1", portId: "usbc1" },
+      to: { deviceId: "kvm-1", portId: "hdmi1" },
+      fromAdapter: { from: "usb-c", to: "hdmi" },
+    };
+    expect(validateCableCompatibility(validAdapted, usbc, hdmi)).toEqual([]);
+
+    const wrongFrom: CableSpec = {
+      ...validAdapted,
+      fromAdapter: { from: "usb-a", to: "hdmi" },
+    };
+    const wrongFromDiags = validateCableCompatibility(wrongFrom, usbc, hdmi);
+    expect(
+      wrongFromDiags.some((d) => d.code === "ADAPTER_INCOMPATIBLE" && d.severity === "error"),
+    ).toBe(true);
+
+    const wrongTo: CableSpec = {
+      ...validAdapted,
+      fromAdapter: { from: "usb-c", to: "vga" },
+    };
+    const wrongToDiags = validateCableCompatibility(wrongTo, usbc, hdmi);
+    expect(
+      wrongToDiags.some((d) => d.code === "ADAPTER_INCOMPATIBLE" && d.severity === "error"),
+    ).toBe(true);
+  });
+
+  it("emits CABLE_SPEED_MISMATCH, CABLE_POWER_MISMATCH, and ADAPTER_PERFORMANCE_LIMIT warnings", () => {
+    const nicA = makePort({
+      deviceId: "sw-1",
+      portId: "eth1",
+      connector: "rj45",
+      category: "data",
+      maxSpeedGbps: 10,
+      poeWatts: 30,
+    });
+    const nicB = makePort({
+      deviceId: "srv-1",
+      portId: "nic1",
+      connector: "rj45",
+      category: "data",
+      maxSpeedGbps: 10,
+    });
+
+    // Cat6 (1 Gbps default) between two 10G ports -> CABLE_SPEED_MISMATCH
+    const slowCable: CableSpec = {
+      id: "c-slow",
+      type: "cat6",
+      from: { deviceId: "sw-1", portId: "eth1" },
+      to: { deviceId: "srv-1", portId: "nic1" },
+    };
+    const speedDiags = validateCableCompatibility(slowCable, nicA, nicB);
+    expect(
+      speedDiags.some((d) => d.code === "CABLE_SPEED_MISMATCH" && d.severity === "warning"),
+    ).toBe(true);
+
+    // Explicit PoE 60W exceeds sw-1:eth1 30W budget and cat6-slim 30W budget -> CABLE_POWER_MISMATCH
+    const poeCable: CableSpec = {
+      id: "c-poe",
+      type: "cat6-slim",
+      from: { deviceId: "sw-1", portId: "eth1" },
+      to: { deviceId: "srv-1", portId: "nic1" },
+      poeWatts: 60,
+    };
+    const poeDiags = validateCableCompatibility(poeCable, nicA, nicB);
+    expect(poeDiags.filter((d) => d.code === "CABLE_POWER_MISMATCH").length).toBeGreaterThanOrEqual(
+      2,
+    );
+
+    // Adapter capping 10G SFP+ to 1G -> ADAPTER_PERFORMANCE_LIMIT
+    const sfpPort = makePort({
+      deviceId: "sw-1",
+      portId: "sfp1",
+      connector: "sfp+",
+      category: "data",
+      maxSpeedGbps: 10,
+    });
+    const adaptedSfp: CableSpec = {
+      id: "c-sfp-adp",
+      type: "cat6a-utp",
+      from: { deviceId: "sw-1", portId: "sfp1" },
+      to: { deviceId: "srv-1", portId: "nic1" },
+      fromAdapter: { from: "sfp+", to: "rj45", maxSpeedGbps: 1 },
+    };
+    const adpDiags = validateCableCompatibility(adaptedSfp, sfpPort, nicB);
+    expect(
+      adpDiags.some((d) => d.code === "ADAPTER_PERFORMANCE_LIMIT" && d.severity === "warning"),
+    ).toBe(true);
+    // Ensure diagnostic message uses Unicode arrow, never ASCII ->
+    for (const diag of adpDiags) {
+      expect(diag.message).not.toContain("->");
+      expect(diag.message).toContain("\u2192");
+    }
+  });
+});
+
+describe("renderRack() compatibility & adapter integration", () => {
+  it("surfaces PORT_CABLE_INCOMPATIBLE errors in diagnostics and clears them when adapters are added", () => {
+    const brokenYaml = `
+name: Incompatible Plugs
+uTotal: 6
+widthMm: 800
+devices:
+  - id: sw-1
+    slug: generic-switch-24p-poe
+    uStart: 6
+    uHeight: 1
+    face: front
+    isFullDepth: true
+  - id: kvm-1
+    slug: generic-kvm-1u
+    uStart: 4
+    uHeight: 1
+    face: front
+    isFullDepth: true
+  - id: pdu-1
+    slug: generic-pdu-1u
+    uStart: 2
+    uHeight: 1
+    face: rear
+cables:
+  - id: c-pwr-eth
+    type: power-ac
+    from: pdu-1:out1
+    to: sw-1:eth1
+  - id: c-usb-hdmi
+    type: hdmi
+    from: kvm-1:usb1
+    to: kvm-1:hdmi1
+`;
+    const broken = renderRack(brokenYaml, { view: "side-by-side" });
+    expect(broken.ok).toBe(true);
+    const incompat = broken.diagnostics.filter((d) => d.code === "PORT_CABLE_INCOMPATIBLE");
+    expect(incompat.length).toBeGreaterThanOrEqual(2);
+    expect(broken.svg).toContain('data-diagnostic-code="rd-PORT_CABLE_INCOMPATIBLE"');
+
+    const fixedYaml = `
+name: Adapted Plugs
+uTotal: 6
+widthMm: 800
+devices:
+  - id: sw-1
+    slug: generic-switch-24p-poe
+    uStart: 6
+    uHeight: 1
+    face: front
+    isFullDepth: true
+  - id: patch-1
+    slug: generic-patch-panel-24p
+    uStart: 4
+    uHeight: 1
+    face: front
+  - id: kvm-1
+    slug: generic-kvm-1u
+    uStart: 2
+    uHeight: 1
+    face: front
+    isFullDepth: true
+cables:
+  - id: c-sfp-rj45
+    type: cat6a-utp
+    from: sw-1:sfp1
+    to: patch-1:p1
+    fromAdapter: "sfp+-to-rj45"
+    label: 10G Copper Uplink
+  - id: c-usb-hdmi
+    type: hdmi
+    from: kvm-1:usb1
+    to: kvm-1:hdmi1
+    fromAdapter: usb-a-to-hdmi
+    label: KVM USB-to-HDMI
+`;
+    const fixed = renderRack(fixedYaml, { view: "side-by-side" });
+    expect(fixed.ok).toBe(true);
+    expect(fixed.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    expect(fixed.svg).toContain('class="rack-adapter-badge"');
+    expect(fixed.svg).toContain('data-adapter-from="sfp+"');
+    expect(fixed.svg).toContain('data-adapter-to="rj45"');
+    expect(fixed.svg).toContain('data-adapter-from="usb-a"');
+    expect(fixed.svg).toContain('data-adapter-to="hdmi"');
+  });
+});

@@ -5,6 +5,10 @@ export const MAX_HARDWARE = 200;
 export const MAX_CABLES = 1000;
 export const MAX_DRIVE_BAYS = 64;
 export const MAX_DRIVE_BAY_TEXT_LEN = 64;
+export const MAX_ADAPTER_LABEL_LEN = 64;
+export const MAX_SPEED_GBPS = 10_000;
+export const MAX_BANDWIDTH_GBPS = 10_000;
+export const MAX_POWER_WATTS = 100_000;
 
 export const ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
 export const HEX_COLOR_PATTERN = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
@@ -128,6 +132,18 @@ export function isValidDriveBayText(value: string): boolean {
     return false;
   }
   return !UNSAFE_DRIVE_TEXT_PATTERN.test(value);
+}
+
+export function isValidSafeLabel(value: string, maxLen = MAX_ADAPTER_LABEL_LEN): boolean {
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || trimmed.length > maxLen) {
+    return false;
+  }
+  return !UNSAFE_DRIVE_TEXT_PATTERN.test(value);
+}
+
+export function isPositiveFiniteInRange(value: number, max: number): boolean {
+  return Number.isFinite(value) && value > 0 && value <= max;
 }
 
 export function isValidColor(value: string): boolean {

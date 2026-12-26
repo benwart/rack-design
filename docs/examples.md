@@ -134,3 +134,132 @@ cables:
     from: pdu-edge:out1
     to: srv-edge:psu1
 ```
+
+## Connector Compatibility Validation Errors
+
+Plugging incompatible cable types into ports without a valid adapter — such as an AC power cord (`power-ac`) into an `rj45` Ethernet port, or an `hdmi` cable into a `usb-c` port — emits `PORT_CABLE_INCOMPATIBLE` error diagnostics in both the SVG `diagnostics` layer and the panel below.
+
+```rack
+name: Connector Compatibility Error Demo
+uTotal: 6
+widthMm: 800
+devices:
+  - id: sw-edge
+    name: Edge 24P Switch
+    slug: generic-switch-24p-poe
+    uStart: 6
+    uHeight: 1
+    face: front
+    isFullDepth: true
+  - id: dock-1
+    name: USB-C Admin Dock
+    uStart: 4
+    uHeight: 1
+    face: front
+    ports:
+      - portId: usbc1
+        face: front
+        connector: usb-c
+        category: av
+        dxMm: 120
+        dyMm: 22
+        maxSpeedGbps: 10
+  - id: kvm-1
+    name: 1U Console KVM
+    slug: generic-kvm-1u
+    uStart: 2
+    uHeight: 1
+    face: front
+    isFullDepth: true
+  - id: pdu-1
+    name: Rear 1U PDU
+    slug: generic-pdu-1u
+    uStart: 1
+    uHeight: 1
+    face: rear
+hardware:
+  - id: brush-5
+    kind: brush-passthrough
+    face: both
+    uStart: 5
+    uHeight: 1
+    areaMm2: 1800
+cables:
+  - id: c-bad-power
+    type: power-ac
+    from: pdu-1:out1
+    to: sw-edge:eth1
+    viaPassthroughId: brush-5
+    label: Wrong Power Plug
+  - id: c-bad-hdmi
+    type: hdmi
+    from: dock-1:usbc1
+    to: kvm-1:hdmi1
+    viaPassthroughId: brush-5
+    label: Unadapted USB-C to HDMI
+```
+
+## Cable Adapters Resolving Connector Mismatches
+
+Adding `fromAdapter: usb-c-to-hdmi` and `fromAdapter: "sfp+-to-rj45"` bridges the port connectors to the cables, clearing `PORT_CABLE_INCOMPATIBLE` errors and rendering inline **ADP** coupler badges with hover tooltips.
+
+```rack
+name: Cable Adapters Demo (Zero Errors)
+uTotal: 8
+widthMm: 800
+devices:
+  - id: sw-edge
+    name: Edge 24P Switch
+    slug: generic-switch-24p-poe
+    uStart: 8
+    uHeight: 1
+    face: front
+    isFullDepth: true
+  - id: patch-1
+    name: 24P Patch Panel
+    slug: generic-patch-panel-24p
+    uStart: 7
+    uHeight: 1
+    face: front
+  - id: dock-1
+    name: USB-C Admin Dock
+    uStart: 4
+    uHeight: 1
+    face: front
+    ports:
+      - portId: usbc1
+        face: front
+        connector: usb-c
+        category: av
+        dxMm: 120
+        dyMm: 22
+        maxSpeedGbps: 10
+  - id: kvm-1
+    name: 1U Console KVM
+    slug: generic-kvm-1u
+    uStart: 1
+    uHeight: 1
+    face: front
+    isFullDepth: true
+hardware:
+  - id: brush-6
+    kind: brush-passthrough
+    face: both
+    uStart: 6
+    uHeight: 1
+    areaMm2: 1800
+cables:
+  - id: c-sfp-copper
+    type: cat6a-utp
+    from: sw-edge:sfp1
+    to: patch-1:p1
+    fromAdapter: "sfp+-to-rj45"
+    label: 10G Copper Uplink
+  - id: c-usbc-hdmi
+    type: hdmi
+    from: dock-1:usbc1
+    to: kvm-1:hdmi1
+    viaPassthroughId: brush-6
+    fromAdapter: usb-c-to-hdmi
+    label: Dock Display
+```

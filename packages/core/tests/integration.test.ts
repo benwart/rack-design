@@ -421,17 +421,19 @@ cables:
     }
   });
 
-  it("keeps docs/examples.md clean showcase diagnostic-free while warning demo triggers fill and bend-radius diagnostics", async () => {
+  it("keeps docs/examples.md clean and adapter showcases diagnostic-free while warning and validation demos trigger expected diagnostics", async () => {
     const examplesMd = await readDocFile("docs/examples.md");
     const blocks = [...examplesMd.matchAll(/```rack\n([\s\S]*?)```/g)]
       .map((m) => m[1])
       .filter((b): b is string => b !== undefined);
-    expect(blocks.length).toBeGreaterThanOrEqual(2);
+    expect(blocks.length).toBeGreaterThanOrEqual(4);
 
-    const [warningYaml, cleanYaml] = blocks;
+    const [warningYaml, cleanYaml, incompatYaml, adaptersYaml] = blocks;
     expect(warningYaml).toBeDefined();
     expect(cleanYaml).toBeDefined();
-    if (!warningYaml || !cleanYaml) {
+    expect(incompatYaml).toBeDefined();
+    expect(adaptersYaml).toBeDefined();
+    if (!warningYaml || !cleanYaml || !incompatYaml || !adaptersYaml) {
       return;
     }
 
@@ -443,5 +445,18 @@ cables:
     const cleanDemo = renderRack(cleanYaml, { view: "side-by-side" });
     expect(cleanDemo.ok).toBe(true);
     expect(cleanDemo.diagnostics).toEqual([]);
+
+    const incompatDemo = renderRack(incompatYaml, { view: "side-by-side" });
+    expect(incompatDemo.ok).toBe(true);
+    expect(
+      incompatDemo.diagnostics.filter((d) => d.code === "PORT_CABLE_INCOMPATIBLE").length,
+    ).toBeGreaterThanOrEqual(2);
+
+    const adaptersDemo = renderRack(adaptersYaml, { view: "side-by-side" });
+    expect(adaptersDemo.ok).toBe(true);
+    expect(adaptersDemo.diagnostics).toEqual([]);
+    expect(adaptersDemo.svg).toContain('class="rack-adapter-badge"');
+    expect(adaptersDemo.svg).toContain('data-adapter-from="usb-c"');
+    expect(adaptersDemo.svg).toContain('data-adapter-from="sfp+"');
   });
 });
