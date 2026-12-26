@@ -1,6 +1,9 @@
 [project]
 site_name = "Rack Design"
 site_description = "Declarative EIA-310 19-inch rack diagrams with physical cable routing"
+site_url = "https://benwart.github.io/rack-design/"
+repo_url = "https://github.com/benwart/rack-design"
+repo_name = "benwart/rack-design"
 docs_dir = "docs"
 site_dir = "site"
 
