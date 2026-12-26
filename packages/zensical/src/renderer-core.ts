@@ -36,3 +36,8 @@ export function parseInitialView(raw: string | null | undefined): ViewMode {
 export function normalizeYamlText(raw: string | null | undefined): string {
   return (raw ?? "").replace(/\r\n/g, "\n").trim();
 }
+
+export function resolveTooltipText(raw: string | null | undefined): string | null {
+  const trimmed = (raw ?? "").trim();
+  return trimmed.length > 0 ? trimmed : null;
+}

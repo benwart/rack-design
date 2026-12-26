@@ -370,6 +370,31 @@ describe("composeRackSvg()", () => {
     const lcGroup = svg.match(/<g[^>]*data-connector="lc"[^>]*>([\s\S]*?)<\/g>/)?.[1] ?? "";
     expect((lcGroup.match(/<rect /g) ?? []).length).toBeGreaterThanOrEqual(3);
   });
+
+  it("emits port <title>, data-tooltip, connection info, and transparent hit targets above cable layers", () => {
+    const ports = resolvePorts(SAMPLE_RACK);
+    const svg = composeRackSvg(SAMPLE_RACK, ports, {
+      view: "side-by-side",
+      routeResult: FIXTURE_ROUTE_RESULT,
+    });
+
+    // Connected front port sw-1:eth1 -> srv-1:nic1 via c1
+    expect(svg).toContain("eth1 (RJ45, front)");
+    expect(svg).toContain("Connected: c1 -&gt; App Server 1U:nic1");
+    // Unconnected rear power port pdu-1:out2
+    expect(svg).toContain("Rear PDU -- out2 (IEC C13, rear)");
+    // Transparent hit targets present and rendered after cable layers
+    expect(svg).toContain('pointer-events="all"');
+    expect(svg).toContain('data-layer="port-hit-targets"');
+    expect(svg.indexOf('data-layer="port-hit-targets"')).toBeGreaterThan(
+      svg.indexOf('data-layer="cables-av"'),
+    );
+    // Cable segment also carries data-tooltip
+    expect(svg).toContain('data-tooltip="Uplink 1"');
+    // XSS payload in sw-1 name is strictly escaped in port tooltips
+    expect(svg).not.toContain("<script>");
+    expect(svg).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+  });
 });
 
 function relativeLuminance(hex: string): number {

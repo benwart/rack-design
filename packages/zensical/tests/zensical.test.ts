@@ -8,6 +8,7 @@ import {
   normalizeScheme,
   normalizeYamlText,
   parseInitialView,
+  resolveTooltipText,
   sanitizeSlug,
   stampPortGrid,
   VIEW_MODES,
@@ -136,5 +137,14 @@ describe("@rack-design/zensical renderer helpers", () => {
     for (const toggle of LAYER_TOGGLES) {
       expect(toggle.colorVar).toMatch(/^--rack-/);
     }
+  });
+
+  it("normalizes tooltip text safely without empty strings", () => {
+    expect(resolveTooltipText("  Switch -- eth1 (RJ45, front)  ")).toBe(
+      "Switch -- eth1 (RJ45, front)",
+    );
+    expect(resolveTooltipText("   ")).toBeNull();
+    expect(resolveTooltipText(null)).toBeNull();
+    expect(resolveTooltipText(undefined)).toBeNull();
   });
 });

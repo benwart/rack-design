@@ -4,6 +4,7 @@ import {
   normalizeScheme,
   normalizeYamlText,
   parseInitialView,
+  resolveTooltipText,
   VIEW_MODES,
 } from "./renderer-core.js";
 
@@ -98,6 +99,82 @@ function mountRackWidget(sourceEl: HTMLElement, yamlSource: string): void {
   const stage = document.createElement("div");
   stage.className = "rack-stage";
 
+  const tooltip = document.createElement("div");
+  tooltip.className = "rack-tooltip";
+  tooltip.setAttribute("role", "tooltip");
+  tooltip.hidden = true;
+
+  const hideTooltip = (): void => {
+    tooltip.hidden = true;
+    tooltip.textContent = "";
+  };
+
+  const positionTooltip = (clientX: number, clientY: number): void => {
+    const rect = stage.getBoundingClientRect();
+    const relX = clientX - rect.left + stage.scrollLeft;
+    const relY = clientY - rect.top + stage.scrollTop;
+    const tipWidth = tooltip.offsetWidth || 160;
+    const tipHeight = tooltip.offsetHeight || 28;
+    const maxX = Math.max(8, stage.scrollWidth - tipWidth - 8);
+    const x = Math.min(Math.max(8, relX + 12), maxX);
+    const y = relY - tipHeight - 10 >= 4 ? relY - tipHeight - 10 : relY + 14;
+    tooltip.style.left = `${x}px`;
+    tooltip.style.top = `${y}px`;
+  };
+
+  const showTooltipForEl = (targetEl: Element, clientX?: number, clientY?: number): void => {
+    const text = resolveTooltipText(targetEl.getAttribute("data-tooltip"));
+    if (!text) {
+      hideTooltip();
+      return;
+    }
+    tooltip.textContent = text;
+    tooltip.hidden = false;
+    if (clientX !== undefined && clientY !== undefined) {
+      positionTooltip(clientX, clientY);
+    } else {
+      const targetRect = targetEl.getBoundingClientRect();
+      positionTooltip(targetRect.left + targetRect.width / 2, targetRect.top);
+    }
+  };
+
+  stage.addEventListener("pointerover", (event) => {
+    const el = (event.target as Element | null)?.closest?.("[data-tooltip]");
+    if (el && stage.contains(el)) {
+      showTooltipForEl(el, event.clientX, event.clientY);
+    }
+  });
+
+  stage.addEventListener("pointermove", (event) => {
+    if (tooltip.hidden) {
+      return;
+    }
+    const el = (event.target as Element | null)?.closest?.("[data-tooltip]");
+    if (el && stage.contains(el)) {
+      showTooltipForEl(el, event.clientX, event.clientY);
+    } else {
+      hideTooltip();
+    }
+  });
+
+  stage.addEventListener("pointerout", (event) => {
+    const related = (event.relatedTarget as Element | null)?.closest?.("[data-tooltip]");
+    if (!related || !stage.contains(related)) {
+      hideTooltip();
+    }
+  });
+
+  stage.addEventListener("focusin", (event) => {
+    const el = (event.target as Element | null)?.closest?.("[data-tooltip]");
+    if (el && stage.contains(el)) {
+      showTooltipForEl(el);
+    }
+  });
+
+  stage.addEventListener("focusout", () => {
+    hideTooltip();
+  });
+
   const diagPanel = document.createElement("div");
   diagPanel.className = "rack-diagnostics";
   diagPanel.hidden = true;
@@ -152,7 +229,8 @@ function mountRackWidget(sourceEl: HTMLElement, yamlSource: string): void {
       return;
     }
 
-    stage.replaceChildren(svgNode);
+    stage.replaceChildren(svgNode, tooltip);
+    hideTooltip();
     applyLayerVisibility();
     renderDiagnosticsPanel(diagPanel, result.diagnostics);
   };

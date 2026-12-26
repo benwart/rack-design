@@ -158,8 +158,30 @@
 }
 
 .rack-stage {
+  position: relative;
   padding: 0.75rem;
   overflow-x: auto;
+}
+
+.rack-stage [data-port-hit] {
+  cursor: pointer;
+}
+
+.rack-tooltip {
+  position: absolute;
+  z-index: 20;
+  pointer-events: none;
+  max-width: 24rem;
+  padding: 0.35rem 0.6rem;
+  border-radius: 6px;
+  border: 1px solid var(--rack-ui-border);
+  background: var(--rack-ui-surface);
+  color: var(--rack-ui-text);
+  font-size: 0.76rem;
+  font-weight: 600;
+  line-height: 1.35;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.25);
+  white-space: normal;
 }
 
 .rack-stage svg.rack-diagram {

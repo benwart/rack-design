@@ -23,7 +23,12 @@ import type {
   ViewFace,
   ViewMode,
 } from "../types.js";
-import { renderPortIcon } from "./port-icons.js";
+import {
+  formatPortTooltip,
+  type PortConnectionInfo,
+  renderPortHitTarget,
+  renderPortIcon,
+} from "./port-icons.js";
 import { escapeXml, fmtNum, isSafeSvgPathD, sanitizeSvgId, svgEl } from "./svg-escape.js";
 import { buildThemeStyle, resolveCableColorCss } from "./theme.js";
 
@@ -223,6 +228,7 @@ function renderDeviceOnFace(
   device: DevicePlacement,
   face: ViewFace,
   devicePorts: readonly ResolvedPort[],
+  portTooltips: ReadonlyMap<string, string>,
   allowHttpsImages: boolean,
 ): string {
   const panelLeft = sideChannelWidthMm(rack.widthMm);
@@ -287,7 +293,8 @@ function renderDeviceOnFace(
 
   // Render ports on this face
   for (const port of devicePorts) {
-    parts.push(renderPortIcon(port));
+    const tooltip = portTooltips.get(port.key) ?? formatPortTooltip({ deviceLabel: label, port });
+    parts.push(renderPortIcon(port, tooltip));
   }
 
   return svgEl(
@@ -512,6 +519,7 @@ function renderCableSegment(segment: RoutedSegment): string {
     }),
   ];
 
+  const tooltipText = segment.label ?? segment.cableId;
   if (segment.label) {
     parts.push(svgEl("title", {}, escapeXml(segment.label)));
   }
@@ -525,6 +533,7 @@ function renderCableSegment(segment: RoutedSegment): string {
     {
       "data-cable-id": sanitizeSvgId(segment.cableId),
       "data-cable-category": segment.category,
+      "data-tooltip": tooltipText,
     },
     parts.join(""),
   );
@@ -541,6 +550,7 @@ function renderDiagnosticMarker(diag: Diagnostic): string {
         ? "var(--rack-diag-warn)"
         : "var(--rack-diag-info)";
   const badgeText = diag.severity === "error" ? "!" : diag.severity === "warning" ? "W" : "i";
+  const diagTooltip = `[${diag.code}] ${diag.message}`;
   const parts = [
     svgEl("circle", {
       cx: fmtNum(diag.location.xMm),
@@ -562,9 +572,16 @@ function renderDiagnosticMarker(diag: Diagnostic): string {
       },
       badgeText,
     ),
-    svgEl("title", {}, escapeXml(`[${diag.code}] ${diag.message}`)),
+    svgEl("title", {}, escapeXml(diagTooltip)),
   ];
-  return svgEl("g", { "data-diagnostic-code": sanitizeSvgId(diag.code) }, parts.join(""));
+  return svgEl(
+    "g",
+    {
+      "data-diagnostic-code": sanitizeSvgId(diag.code),
+      "data-tooltip": diagTooltip,
+    },
+    parts.join(""),
+  );
 }
 
 function layerForHardware(kind: CableManagementItem["kind"]): SvgLayerName {
@@ -616,6 +633,46 @@ export function composeRackSvg(
       : MARGIN_X_MM * 2 + rack.widthMm;
   const totalHeight = HEADER_HEIGHT_MM + rackH + FOOTER_MARGIN_MM;
 
+  // Build port-to-cable connection index & formatted tooltip strings
+  const deviceLabels = new Map<string, string>(rack.devices.map((d) => [d.id, d.name ?? d.id]));
+  const portConnections = new Map<string, PortConnectionInfo>();
+  for (const cable of rack.cables) {
+    const fromKey = `${cable.from.deviceId}:${cable.from.portId}`;
+    const toKey = `${cable.to.deviceId}:${cable.to.portId}`;
+    const fromDevLabel = deviceLabels.get(cable.from.deviceId) ?? cable.from.deviceId;
+    const toDevLabel = deviceLabels.get(cable.to.deviceId) ?? cable.to.deviceId;
+    if (!portConnections.has(fromKey)) {
+      portConnections.set(fromKey, {
+        cableId: cable.id,
+        ...(cable.label !== undefined ? { cableLabel: cable.label } : {}),
+        remoteDeviceLabel: toDevLabel,
+        remotePortId: cable.to.portId,
+      });
+    }
+    if (!portConnections.has(toKey)) {
+      portConnections.set(toKey, {
+        cableId: cable.id,
+        ...(cable.label !== undefined ? { cableLabel: cable.label } : {}),
+        remoteDeviceLabel: fromDevLabel,
+        remotePortId: cable.from.portId,
+      });
+    }
+  }
+
+  const portTooltips = new Map<string, string>();
+  for (const port of ports.values()) {
+    const deviceLabel = deviceLabels.get(port.deviceId) ?? port.deviceId;
+    const connection = portConnections.get(port.key);
+    portTooltips.set(
+      port.key,
+      formatPortTooltip({
+        deviceLabel,
+        port,
+        ...(connection !== undefined ? { connection } : {}),
+      }),
+    );
+  }
+
   // Group ports by deviceId + face for deterministic rendering
   const portsByDeviceFace = new Map<string, ResolvedPort[]>();
   for (const port of ports.values()) {
@@ -633,6 +690,7 @@ export function composeRackSvg(
   for (const layer of ALL_LAYERS) {
     layerContent.set(layer, []);
   }
+  const portHitTargetsMarkup: string[] = [];
 
   const framesMarkup: string[] = [];
   for (const offset of faces) {
@@ -670,12 +728,31 @@ export function composeRackSvg(
           d,
           offset.face,
           portsByDeviceFace.get(`${d.id}:${offset.face}`) ?? [],
+          portTooltips,
           allowHttpsImages,
         ),
       )
       .join("");
     if (devSvg.length > 0) {
       layerContent.get(offset.face)?.push(wrap(devSvg));
+    }
+
+    // Transparent port hit-target overlay rendered above cable layers so connected ports stay hoverable
+    const hitSvg = faceDevices
+      .flatMap((d) => portsByDeviceFace.get(`${d.id}:${offset.face}`) ?? [])
+      .map((port) =>
+        renderPortHitTarget(
+          port,
+          portTooltips.get(port.key) ??
+            formatPortTooltip({
+              deviceLabel: deviceLabels.get(port.deviceId) ?? port.deviceId,
+              port,
+            }),
+        ),
+      )
+      .join("");
+    if (hitSvg.length > 0) {
+      portHitTargetsMarkup.push(wrap(hitSvg));
     }
 
     // Hardware items on this face
@@ -739,6 +816,11 @@ export function composeRackSvg(
   rootChildren.push(framesMarkup.join(""));
 
   for (const layer of ALL_LAYERS) {
+    if (layer === "diagnostics") {
+      rootChildren.push(
+        svgEl("g", { "data-layer": "port-hit-targets" }, portHitTargetsMarkup.join("")),
+      );
+    }
     const content = (layerContent.get(layer) ?? []).join("");
     rootChildren.push(
       svgEl(

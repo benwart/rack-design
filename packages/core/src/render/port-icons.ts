@@ -1,5 +1,77 @@
 import type { PortConnector, ResolvedPort } from "../types.js";
-import { fmtNum, sanitizeSvgId, svgEl } from "./svg-escape.js";
+import { escapeXml, fmtNum, sanitizeSvgId, svgEl } from "./svg-escape.js";
+
+export interface PortConnectionInfo {
+  readonly cableId: string;
+  readonly cableLabel?: string;
+  readonly remoteDeviceLabel: string;
+  readonly remotePortId: string;
+}
+
+const CONNECTOR_LABELS: Readonly<Record<PortConnector, string>> = {
+  rj45: "RJ45",
+  console: "Console",
+  sfp: "SFP",
+  "sfp+": "SFP+",
+  qsfp: "QSFP",
+  lc: "LC Fiber",
+  sc: "SC Fiber",
+  hdmi: "HDMI",
+  vga: "VGA",
+  "usb-a": "USB-A",
+  "usb-c": "USB-C",
+  sata: "SATA",
+  "mini-sas": "Mini-SAS",
+  c13: "IEC C13",
+  c14: "IEC C14",
+  c19: "IEC C19",
+  c20: "IEC C20",
+  "nema-5-15": "NEMA 5-15",
+  other: "Port",
+};
+
+export function formatConnectorLabel(connector: PortConnector): string {
+  return CONNECTOR_LABELS[connector];
+}
+
+export function formatPortTooltip(params: {
+  readonly deviceLabel: string;
+  readonly port: ResolvedPort;
+  readonly connection?: PortConnectionInfo;
+}): string {
+  const connector: PortConnector = params.port.connector ?? "rj45";
+  const base = `${params.deviceLabel} -- ${params.port.portId} (${formatConnectorLabel(connector)}, ${params.port.face})`;
+  if (!params.connection) {
+    return base;
+  }
+  const cableDesc = params.connection.cableLabel
+    ? `${params.connection.cableId} (${params.connection.cableLabel})`
+    : params.connection.cableId;
+  return `${base} - Connected: ${cableDesc} -> ${params.connection.remoteDeviceLabel}:${params.connection.remotePortId}`;
+}
+
+export function portHitBox(connector: PortConnector): { width: number; height: number } {
+  switch (connector) {
+    case "vga":
+      return { width: 20, height: 10 };
+    case "qsfp":
+      return { width: 17, height: 10 };
+    case "c13":
+    case "c14":
+    case "c19":
+    case "c20":
+    case "nema-5-15":
+      return { width: 16, height: 12 };
+    case "sfp":
+    case "sfp+":
+    case "hdmi":
+    case "sata":
+    case "usb-a":
+      return { width: 14, height: 10 };
+    default:
+      return { width: 12, height: 10 };
+  }
+}
 
 function portStrokeColor(port: ResolvedPort): string {
   if (port.category === "power") {
@@ -482,9 +554,19 @@ function renderConnectorGeometry(
   }
 }
 
-export function renderPortIcon(port: ResolvedPort): string {
+export function renderPortIcon(port: ResolvedPort, tooltipText: string): string {
   const connector: PortConnector = port.connector ?? "rj45";
   const stroke = portStrokeColor(port);
+  const hit = portHitBox(connector);
+  const hitRect = svgEl("rect", {
+    x: fmtNum(port.xMm - hit.width / 2),
+    y: fmtNum(port.yMm - hit.height / 2),
+    width: fmtNum(hit.width),
+    height: fmtNum(hit.height),
+    fill: "transparent",
+    stroke: "none",
+    "pointer-events": "all",
+  });
   return svgEl(
     "g",
     {
@@ -492,7 +574,35 @@ export function renderPortIcon(port: ResolvedPort): string {
       "data-connector": connector,
       "data-port-cx": fmtNum(port.xMm),
       "data-port-cy": fmtNum(port.yMm),
+      "data-tooltip": tooltipText,
     },
-    renderConnectorGeometry(connector, port.xMm, port.yMm, stroke),
+    `${renderConnectorGeometry(connector, port.xMm, port.yMm, stroke)}${hitRect}${svgEl("title", {}, escapeXml(tooltipText))}`,
+  );
+}
+
+export function renderPortHitTarget(port: ResolvedPort, tooltipText: string): string {
+  const connector: PortConnector = port.connector ?? "rj45";
+  const hit = portHitBox(connector);
+  const portSvgId = sanitizeSvgId(`${port.deviceId}_${port.portId}`);
+  const hitRect = svgEl("rect", {
+    x: fmtNum(port.xMm - hit.width / 2),
+    y: fmtNum(port.yMm - hit.height / 2),
+    width: fmtNum(hit.width),
+    height: fmtNum(hit.height),
+    fill: "transparent",
+    stroke: "none",
+    "pointer-events": "all",
+  });
+  return svgEl(
+    "g",
+    {
+      "data-port-hit": portSvgId,
+      "data-port-id": portSvgId,
+      "data-tooltip": tooltipText,
+      tabindex: "0",
+      role: "img",
+      "aria-label": tooltipText,
+    },
+    `${hitRect}${svgEl("title", {}, escapeXml(tooltipText))}`,
   );
 }
