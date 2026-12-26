@@ -47,6 +47,8 @@ widthMm: 800
 | `generic-switch-24p-poe` | 1U | Front: `eth1`–`eth24`, `sfp1`–`sfp4`, `console`; Rear: `psu1` |
 | `generic-switch-48p` | 1U | Front: `eth1`–`eth48`, `sfp1`–`sfp4`; Rear: `psu1`, `psu2` |
 | `generic-patch-panel-24p` | 1U | Front: `p1`–`p24`; Rear: `rear-p1`–`rear-p24` |
+| `generic-keystone-patch-panel-24` | 1U | 24 dual-face (`face: "both"`) keystone bays `ks-1`–`ks-24` |
+| `ubiquiti-uacc-rack-panel-patch-blank-24` | 1U | Ubiquiti 24-bay blank keystone panel (`ks-1`–`ks-24`, `face: "both"`) |
 | `generic-server-1u` | 1U | Front: 10x 2.5" (2x5) NVMe bays, `vga-front`, `usb-front`; Rear: `ipmi`, `nic1`–`nic2`, `sfp1`–`sfp2`, `vga-rear`, `usb-rear`, `psu1`–`psu2`, 2x LP PCIe (`slot-1`–`slot-2`) |
 | `generic-server-2u` | 2U | Front: 12x 3.5" (3x4) HDD bays, `vga-front`, `usb-front`; Rear: `ipmi`, `nic1`–`nic4`, `sfp1`–`sfp2`, `sas1`–`sas2`, `vga-rear`, `usb-rear`, `psu1`–`psu2`, 3x PCIe (`slot-1`–`slot-2` FH, `slot-3` LP) |
 | `generic-server-4u` | 4U | Front: 16x 3.5" (4x4) HDD bays, `vga-front`, `usb-front`; Rear: `ipmi`, `nic1`–`nic2`, `psu1`–`psu2`, 6x vertical FH PCIe (`slot-1`–`slot-6`) |
@@ -231,6 +233,8 @@ The router validates every cable automatically and surfaces diagnostics in both 
 | `MODULE_FORM_FACTOR_INCOMPATIBLE` | `error` | Module `formFactor` is not listed in the bay's `acceptedFormFactors` |
 | `MODULE_SIZE_OVERFLOW` | `error` | Module `widthMm`/`heightMm` exceeds bay capacity, or `baySpan` exceeds `maxBaySpan` or contiguous bays |
 | `MODULE_BAY_COLLISION` | `error` | Two modules occupy the same bay or overlapping bay spans |
+| `INVALID_MODULE_BAY_RANGE` | `error` | Malformed bay range syntax, reversed bounds, both `bay` and `bays` specified, or range combined with `baySpan > 1` |
+| `MAX_INSTALLED_MODULES_EXCEEDED` | `error` | Total installed modules (after range expansion) exceeds the per-device cap (`48`) |
 
 ## Sub-Width Devices, Mount Kits & Shared-U Placement
 
@@ -271,12 +275,26 @@ devices:
 - **Port alignment**: Ports on sub-width devices resolve relative to the chassis's rendered `(bodyXMm, widthMm)` so cable endpoints land accurately on the sub-width faceplate.
 - **Graceful progressive fallback**: Omitting `widthMm` and `mountKit` preserves full 19" width behavior identically to earlier versions.
 
-## Rack-Mount Carrier Trays (`moduleBays` & `modules`)
+## Rack-Mount Carrier Trays & Modular Keystone Panels (`moduleBays` & `modules`)
 
-Carrier trays declare horizontal `moduleBays` and populate them with `modules[]`. Installed module ports are addressable as `<deviceId>:<bayId>/<portId>` (for example, `kvm-tray:bay-1/hdmi0`) and participate in full cable compatibility checks and 2.5D routing:
+Carrier trays and modular keystone patch panels declare up to **48** `moduleBays` per device and populate up to **48** installed `modules[]`. Installed module ports are addressable as `<deviceId>:<bayId>/<portId>` (for example, `kvm-tray:bay-1/hdmi0` or `pp-1:ks-1/front`) and participate in full cable compatibility checks and 2.5D routing.
+
+- **Dual-face module bays (`face: "both"`)**: A module bay can set `face: "front"`, `face: "rear"`, or `face: "both"`. Dual-face bays (such as keystone patch panels) render on both front and rear views and expose both front and rear module ports (for example, `pp-1:ks-1/front` and `pp-1:ks-1/rear`) without requiring a separate brush passthrough.
+- **Bay range shorthand (`bay` / `bays`)**: Installed module entries accept either a single bay ID (`bay: ks-1`) or an inclusive range string on `bay` or `bays` using full-prefix (`"ks-1..ks-12"`) or short-end (`"ks-1..12"`) syntax, including zero-padded IDs (`"bay-01..bay-04"`). `bay` and `bays` are mutually exclusive on the same entry, and ranges cannot be combined with `baySpan > 1`.
 
 ```yaml
 devices:
+  - id: pp-1
+    name: 24-Bay Blank Keystone Patch Panel
+    slug: ubiquiti-uacc-rack-panel-patch-blank-24
+    uStart: 5
+    uHeight: 1
+    face: front
+    modules:
+      - bays: "ks-1..ks-12"
+        slug: keystone-cat6-rj45
+      - bays: "ks-13..16"
+        slug: keystone-blank
   - id: kvm-tray
     name: 1U 4-Bay KVM Carrier Tray
     slug: generic-1u-module-tray-4bay
@@ -291,19 +309,28 @@ devices:
         slug: generic-mini-compute
         name: Edge-01
 cables:
+  - id: c-patch-front
+    type: cat6
+    from: pp-1:ks-1/front
+    to: sw-compact:eth1
   - id: c-kvm-net
     type: cat6
     from: kvm-tray:bay-1/eth0
-    to: sw-compact:eth1
+    to: sw-compact:eth2
 ```
 
-### Built-In Generic Sub-Width, Carrier Tray & Datacenter Catalog
+### Built-In Generic Sub-Width, Carrier Tray, Keystone & Datacenter Catalog
 
 | Slug | Kind | Details |
 | :--- | :--- | :--- |
 | `generic-switch-16p-compact` | Device (1U, `325 mm`) | 16x RJ45 PoE + 2x SFP+ 10G; pairs with `mountKit: extended-ear` |
 | `generic-switch-8p-halfwidth` | Device (1U, `210 mm`) | 8x RJ45 1G; two fit side-by-side in 1U with `mountKit: rack-ears` or `shelf` |
 | `generic-1u-module-tray-4bay` | Carrier Tray (1U) | 4 bays (`bay-1`..`bay-4`, `108 mm` each), accepts `compact-kvm` and `mini-module` |
+| `generic-keystone-patch-panel-24` | Keystone Panel (1U) | 24 dual-face (`face: "both"`) keystone bays (`ks-1`..`ks-24`, `15 × 22 mm` each) |
+| `ubiquiti-uacc-rack-panel-patch-blank-24` | Keystone Panel (1U) | Ubiquiti 24-Port Blank Keystone Patch Panel (`ks-1`..`ks-24`, `face: "both"`) |
+| `keystone-cat6-rj45` | Module (`15 × 22 mm`) | `formFactor: keystone`; dual-face RJ45 `front` & `rear` (1 Gbps, 90W PoE++) |
+| `keystone-cat6a-rj45` | Module (`15 × 22 mm`) | `formFactor: keystone`; dual-face RJ45 `front` & `rear` (10 Gbps, 90W PoE++) |
+| `keystone-blank` | Module (`15 × 22 mm`) | `formFactor: keystone`; blank dust cover insert (0 ports) |
 | `generic-mini-kvm` | Module (`100 mm`) | `formFactor: compact-kvm`; ports `hdmi0`, `usb0` (USB-C), `eth0` (RJ45) |
 | `generic-mini-compute` | Module (`100 mm`) | `formFactor: mini-module`; ports `eth0` (2.5G RJ45), `hdmi0`, `usb0` (USB-A) |
 | `generic-router-1u` | Device (1U) | 2x WAN SFP+, 8x LAN RJ45, 2x SFP+, console, dual C14 PSUs |

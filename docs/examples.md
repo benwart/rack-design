@@ -1127,3 +1127,72 @@ devices:
     uHeight: 1
     face: front
 ```
+
+## Modular Keystone Patch Panel
+
+A 1U **24-bay blank keystone patch panel** (`ubiquiti-uacc-rack-panel-patch-blank-24`) uses dual-face (`face: "both"`) module bays so installed jacks appear on both the front and rear views. Using bay range shorthand, bays `ks-1`–`ks-12` are populated with a 12-pack of Cat6 RJ45 keystones (`keystone-cat6-rj45`), bays `ks-13`–`ks-16` hold blank inserts (`keystone-blank`), and bays `ks-17`–`ks-24` remain empty for future expansion — with clean front patch cords and rear structured runs and **0 errors, 0 warnings**.
+
+```rack
+schemaVersion: "1.0.0"
+name: Modular 24-Bay Keystone Patch Panel (800mm)
+uTotal: 6
+widthMm: 800
+devices:
+  - id: sw-core
+    name: Core 24P Switch
+    slug: generic-switch-24p-poe
+    uStart: 6
+    uHeight: 1
+    face: front
+    isFullDepth: true
+  - id: pp-keystone
+    name: 24-Port Blank Keystone Panel
+    slug: ubiquiti-uacc-rack-panel-patch-blank-24
+    uStart: 5
+    uHeight: 1
+    face: front
+    modules:
+      - bays: "ks-1..ks-12"
+        slug: keystone-cat6-rj45
+      - bays: "ks-13..ks-16"
+        slug: keystone-blank
+  - id: srv-app
+    name: App Server 01 (1U)
+    slug: generic-server-1u
+    uStart: 2
+    uHeight: 1
+    face: front
+    isFullDepth: true
+  - id: pdu-rear
+    name: Rear 1U PDU
+    slug: generic-pdu-1u
+    uStart: 1
+    uHeight: 1
+    face: rear
+cables:
+  - id: c-patch-1
+    type: cat6
+    from: pp-keystone:ks-1/front
+    to: sw-core:eth1
+    label: Front Patch 1
+  - id: c-patch-2
+    type: cat6
+    from: pp-keystone:ks-2/front
+    to: sw-core:eth2
+    label: Front Patch 2
+  - id: c-rear-1
+    type: cat6
+    from: pp-keystone:ks-1/rear
+    to: srv-app:nic1
+    label: Structured NIC1
+  - id: c-rear-2
+    type: cat6
+    from: pp-keystone:ks-2/rear
+    to: srv-app:nic2
+    label: Structured NIC2
+  - id: c-pwr-srv
+    type: power-ac
+    from: pdu-rear:out1
+    to: srv-app:psu1
+    label: App Server AC
+```

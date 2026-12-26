@@ -275,3 +275,110 @@ cables:
     expect(rearSeg?.face).toBe("rear");
   });
 });
+
+describe("End-to-end keystone patch panel YAML with bay ranges", () => {
+  const panelSlugs = [
+    "ubiquiti-uacc-rack-panel-patch-blank-24",
+    "generic-keystone-patch-panel-24",
+  ] as const;
+
+  it.each(panelSlugs)(
+    "renders %s with schemaVersion 1.0.0, bay ranges, blank inserts, empty bays, and front+rear cables with 0 diagnostics",
+    (panelSlug) => {
+      const yaml = `
+schemaVersion: "1.0.0"
+name: Modular Keystone Patch Panel Integration (${panelSlug})
+uTotal: 6
+widthMm: 800
+devices:
+  - id: sw-1
+    name: Core 24P Switch
+    slug: generic-switch-24p-poe
+    uStart: 6
+    uHeight: 1
+    face: front
+    isFullDepth: true
+  - id: pp-1
+    name: 24-Bay Blank Keystone Patch Panel
+    slug: ${panelSlug}
+    uStart: 5
+    uHeight: 1
+    face: front
+    modules:
+      - bays: "ks-1..ks-12"
+        slug: keystone-cat6-rj45
+      - bays: "ks-13..ks-16"
+        slug: keystone-blank
+  - id: srv-1
+    name: App Server 01
+    slug: generic-server-1u
+    uStart: 2
+    uHeight: 1
+    face: front
+    isFullDepth: true
+cables:
+  - id: c-front-1
+    type: cat6
+    from: pp-1:ks-1/front
+    to: sw-1:eth1
+    label: Front Patch 1
+  - id: c-rear-1
+    type: cat6
+    from: pp-1:ks-1/rear
+    to: srv-1:nic1
+    label: Rear Structured 1
+`;
+
+      const result = renderRack(yaml, { view: "side-by-side" });
+      expect(result.ok).toBe(true);
+      expect(result.diagnostics).toEqual([]);
+      expect(result.svg).toBeDefined();
+
+      // Both front and rear module bay arrays are rendered
+      expect(result.svg).toContain('data-module-bay-array="rd-pp-1_front"');
+      expect(result.svg).toContain('data-module-bay-array="rd-pp-1_rear"');
+
+      // Populated Cat6 keystones (ks-1..ks-12) and blanks (ks-13..ks-16) render on both faces
+      for (let i = 1; i <= 16; i++) {
+        const matches = result.svg?.match(new RegExp(`data-module="rd-pp-1_ks-${i}"`, "g"));
+        expect(matches?.length, `ks-${i} should render on front and rear`).toBe(2);
+      }
+
+      // Empty bays (ks-17..ks-24) have no installed module elements
+      for (let i = 17; i <= 24; i++) {
+        expect(result.svg).not.toContain(`data-module="rd-pp-1_ks-${i}"`);
+      }
+
+      // Front and rear cables route cleanly on their respective faces
+      const frontSeg = result.routeResult?.segments.find((s) => s.cableId === "c-front-1");
+      const rearSeg = result.routeResult?.segments.find((s) => s.cableId === "c-rear-1");
+      expect(frontSeg?.face).toBe("front");
+      expect(rearSeg?.face).toBe("rear");
+    },
+  );
+
+  it("keeps the docs/examples.md Modular Keystone Patch Panel showcase diagnostic-free", async () => {
+    const fsModuleId = "node:fs";
+    const fsMod = (await import(fsModuleId)) as {
+      readFileSync: (filePath: string, encoding: string) => string;
+    };
+    const examplesMd = fsMod.readFileSync("docs/examples.md", "utf8");
+    const blocks = [...examplesMd.matchAll(/```rack\n([\s\S]*?)```/g)]
+      .map((m) => m[1])
+      .filter((b): b is string => b !== undefined);
+    const keystoneYaml = blocks.find((b) =>
+      b.includes("slug: ubiquiti-uacc-rack-panel-patch-blank-24"),
+    );
+
+    expect(keystoneYaml).toBeDefined();
+    if (!keystoneYaml) {
+      return;
+    }
+
+    const result = renderRack(keystoneYaml, { view: "side-by-side" });
+    expect(result.ok).toBe(true);
+    expect(result.diagnostics).toEqual([]);
+    expect(result.svg).toContain('data-module-bay-array="rd-pp-keystone_front"');
+    expect(result.svg).toContain('data-module-bay-array="rd-pp-keystone_rear"');
+  });
+});
