@@ -3,6 +3,7 @@ import type {
   CableCategory,
   DeviceMetadata,
   DevicePortSpec,
+  ModuleBaySpec,
   ModuleSpec,
   PortConnector,
   PortCoord,
@@ -281,6 +282,60 @@ function buildPatchPanel24(): BuiltinDeviceEntry {
       ports: [...frontPorts, ...rearPorts],
     },
   };
+}
+
+function buildKeystoneBays24(): ModuleBaySpec[] {
+  const bays: ModuleBaySpec[] = [];
+  for (let i = 0; i < 24; i++) {
+    bays.push({
+      id: `ks-${i + 1}`,
+      widthMm: 15,
+      heightMm: 22,
+      dxMm: Number((13.4 + i * 17 + Math.floor(i / 6) * 6).toFixed(2)),
+      dyMm: 17,
+      maxBaySpan: 1,
+      acceptedFormFactors: ["keystone"],
+      face: "both",
+    });
+  }
+  return bays;
+}
+
+function buildKeystonePatchPanel24(params: {
+  readonly slug: string;
+  readonly manufacturer: string;
+  readonly model: string;
+}): BuiltinDeviceEntry {
+  return {
+    metadata: {
+      slug: params.slug,
+      manufacturer: params.manufacturer,
+      model: params.model,
+      uHeight: 1,
+      isFullDepth: false,
+      interfaces: [],
+      moduleBays: buildKeystoneBays24(),
+    },
+    overlay: {
+      slug: params.slug,
+      uHeight: 1,
+      ports: [],
+    },
+  };
+}
+
+function makeKeystoneRj45Ports(maxSpeedGbps: number): PortCoord[] {
+  return (["front", "rear"] as const).map((face) => ({
+    portId: face,
+    face,
+    connector: "rj45",
+    category: "data",
+    maxSpeedGbps,
+    poeWatts: 90,
+    nx: 0.5,
+    ny: 0.5,
+    exitDir: "out",
+  }));
 }
 
 function buildServer1U(): BuiltinDeviceEntry {
@@ -1462,6 +1517,16 @@ export const BUILTIN_DEVICES: readonly BuiltinDeviceEntry[] = [
   buildShelf2U(),
   buildRouter1U(),
   buildPatchPanel24(),
+  buildKeystonePatchPanel24({
+    slug: "generic-keystone-patch-panel-24",
+    manufacturer: "Generic",
+    model: "24-Bay Blank Keystone Patch Panel",
+  }),
+  buildKeystonePatchPanel24({
+    slug: "ubiquiti-uacc-rack-panel-patch-blank-24",
+    manufacturer: "Ubiquiti",
+    model: "24-Port Blank Keystone Patch Panel (UACC-Rack-Panel-Patch-Blank-24)",
+  }),
   buildServer1U(),
   buildServer2U(),
   buildServer4U(),
@@ -1763,6 +1828,30 @@ export const BUILTIN_MODULES: readonly ModuleSpec[] = [
         exitDir: "out",
       },
     ],
+  },
+  {
+    slug: "keystone-cat6-rj45",
+    name: "Cat6 RJ45 Keystone Jack",
+    widthMm: 15,
+    heightMm: 22,
+    formFactor: "keystone",
+    ports: makeKeystoneRj45Ports(1),
+  },
+  {
+    slug: "keystone-cat6a-rj45",
+    name: "Cat6A RJ45 Keystone Jack",
+    widthMm: 15,
+    heightMm: 22,
+    formFactor: "keystone",
+    ports: makeKeystoneRj45Ports(10),
+  },
+  {
+    slug: "keystone-blank",
+    name: "Blank Keystone Insert",
+    widthMm: 15,
+    heightMm: 22,
+    formFactor: "keystone",
+    ports: [],
   },
 ];
 
