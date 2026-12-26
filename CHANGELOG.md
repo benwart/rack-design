@@ -1,3 +1,13 @@
+## [1.1.0](https://github.com/benwart/rack-design/compare/v1.0.0...v1.1.0) (2026-12-26)
+
+### Features
+
+* **docs:** add Rack R logo and branding assets ([16175bc](https://github.com/benwart/rack-design/commit/16175bc0e10f2d95d57aebc0923736e00a1d48bb79d663c90fcec77b9776ca86))
+
+### Bug Fixes
+
+* **docs:** add dark badge backing to navbar logo and expand README overview ([987c92a](https://github.com/benwart/rack-design/commit/987c92a95f94f060643378b352e3861aefc6fa5e51fde537781d9f0097c07201))
+
 ## 1.0.0 (2026-12-26)
 
 ### Features
