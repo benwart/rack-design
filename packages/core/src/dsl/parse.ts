@@ -10,7 +10,13 @@ import {
   parseDocument,
   type YAMLMap,
 } from "yaml";
-import { CABLE_TYPES, CLEAR_OPENING_MM } from "../standards.js";
+import {
+  CABLE_TYPES,
+  CLEAR_OPENING_MM,
+  CURRENT_SCHEMA_VERSION,
+  SUPPORTED_SCHEMA_MAJOR,
+  SUPPORTED_SCHEMA_MINOR,
+} from "../standards.js";
 import type {
   CableAdapterSpec,
   CableCategory,
@@ -89,10 +95,23 @@ import {
   MAX_YAML_BYTES,
   utf8ByteLength,
   validateImageHref,
+  validateSchemaVersion,
 } from "./validators.js";
+
+export interface SchemaParserEntry {
+  readonly major: number;
+  readonly minor: number;
+  readonly version: string;
+  readonly parse: (
+    ctx: ParseContext,
+    rootMap: YAMLMap,
+    schemaVersion: string,
+  ) => RackSpec | undefined;
+}
 
 export interface ParseRackOptions {
   readonly allowHttpsImages?: boolean;
+  readonly schemas?: ReadonlyMap<number, SchemaParserEntry>;
 }
 
 export interface ParseRackResult {
@@ -185,6 +204,17 @@ function addError(ctx: ParseContext, code: string, message: string, node?: unkno
   const pos = posOf(ctx, node);
   ctx.diagnostics.push({
     severity: "error",
+    code,
+    message,
+    line: pos.line,
+    column: pos.column,
+  });
+}
+
+function addWarning(ctx: ParseContext, code: string, message: string, node?: unknown): void {
+  const pos = posOf(ctx, node);
+  ctx.diagnostics.push({
+    severity: "warning",
     code,
     message,
     line: pos.line,
@@ -2634,6 +2664,98 @@ function parseCables(ctx: ParseContext, seqNode: Node | undefined): CableSpec[] 
   return cables;
 }
 
+function parseRackV1(
+  ctx: ParseContext,
+  rootMap: YAMLMap,
+  schemaVersion: string,
+): RackSpec | undefined {
+  const rackSubNode = getFieldNode(rootMap, ["rack"]);
+  const headerMap = isMap(rackSubNode) ? rackSubNode : rootMap;
+
+  const name = readString(ctx, headerMap, ["name"]).value;
+  const uTotalField = readNumber(ctx, headerMap, ["uTotal", "u_total", "units"], true);
+  const uTotal = uTotalField.value ?? 42;
+  if (!Number.isInteger(uTotal) || uTotal < 1 || uTotal > 60) {
+    addError(
+      ctx,
+      "INVALID_U_TOTAL",
+      `uTotal must be an integer between 1 and 60, got ${uTotal}`,
+      uTotalField.node ?? headerMap,
+    );
+  }
+
+  const widthField = readNumber(ctx, headerMap, ["widthMm", "width_mm", "width"]);
+  let widthMm: RackWidthMm = 600;
+  if (widthField.value !== undefined) {
+    if (widthField.value === 600 || widthField.value === 800) {
+      widthMm = widthField.value;
+    } else {
+      addError(
+        ctx,
+        "INVALID_WIDTH",
+        `widthMm must be 600 or 800, got ${widthField.value}`,
+        widthField.node,
+      );
+    }
+  }
+
+  const depthMm = readNumber(ctx, headerMap, ["depthMm", "depth_mm", "depth"]).value;
+
+  const devices = parseDevices(ctx, getFieldNode(rootMap, ["devices"]), uTotal);
+  const hardware = parseHardware(
+    ctx,
+    getFieldNode(rootMap, ["hardware", "cable_management", "cableManagement"]),
+    uTotal,
+  );
+  const cables = parseCables(ctx, getFieldNode(rootMap, ["cables"]));
+
+  const hasErrors = ctx.diagnostics.some((d) => d.severity === "error");
+  if (hasErrors) {
+    return undefined;
+  }
+
+  return {
+    schemaVersion,
+    ...(name !== undefined ? { name } : {}),
+    uTotal,
+    widthMm,
+    ...(depthMm !== undefined ? { depthMm } : {}),
+    devices,
+    hardware,
+    cables,
+  };
+}
+
+/** Versioned DSL parser registry keyed by SemVer major version. */
+export const SUPPORTED_DSL_SCHEMAS: ReadonlyMap<number, SchemaParserEntry> = new Map<
+  number,
+  SchemaParserEntry
+>([
+  [
+    SUPPORTED_SCHEMA_MAJOR,
+    {
+      major: SUPPORTED_SCHEMA_MAJOR,
+      minor: SUPPORTED_SCHEMA_MINOR,
+      version: CURRENT_SCHEMA_VERSION,
+      parse: parseRackV1,
+    },
+  ],
+]);
+
+function extractSchemaVersionRaw(node: Node): unknown {
+  if (!isScalar(node)) {
+    return node;
+  }
+  if (
+    typeof node.value === "number" &&
+    Number.isFinite(node.value) &&
+    typeof node.source === "string"
+  ) {
+    return node.source;
+  }
+  return node.value;
+}
+
 export function parseRackYaml(yamlText: string, options: ParseRackOptions = {}): ParseRackResult {
   const lineCounter = new LineCounter();
   const ctx: ParseContext = {
@@ -2694,58 +2816,49 @@ export function parseRackYaml(yamlText: string, options: ParseRackOptions = {}):
   const rootMap = doc.contents;
   const rackSubNode = getFieldNode(rootMap, ["rack"]);
   const headerMap = isMap(rackSubNode) ? rackSubNode : rootMap;
+  const schemas = options.schemas ?? SUPPORTED_DSL_SCHEMAS;
 
-  const name = readString(ctx, headerMap, ["name"]).value;
-  const uTotalField = readNumber(ctx, headerMap, ["uTotal", "u_total", "units"], true);
-  const uTotal = uTotalField.value ?? 42;
-  if (!Number.isInteger(uTotal) || uTotal < 1 || uTotal > 60) {
-    addError(
-      ctx,
-      "INVALID_U_TOTAL",
-      `uTotal must be an integer between 1 and 60, got ${uTotal}`,
-      uTotalField.node ?? headerMap,
-    );
-  }
+  const schemaKeys = ["schemaVersion", "schema_version", "version"] as const;
+  const schemaNode =
+    getFieldNode(rootMap, schemaKeys) ??
+    (headerMap !== rootMap ? getFieldNode(headerMap, schemaKeys) : undefined);
 
-  const widthField = readNumber(ctx, headerMap, ["widthMm", "width_mm", "width"]);
-  let widthMm: RackWidthMm = 600;
-  if (widthField.value !== undefined) {
-    if (widthField.value === 600 || widthField.value === 800) {
-      widthMm = widthField.value;
-    } else {
-      addError(
-        ctx,
-        "INVALID_WIDTH",
-        `widthMm must be 600 or 800, got ${widthField.value}`,
-        widthField.node,
-      );
+  let resolvedVersion = CURRENT_SCHEMA_VERSION;
+  let schemaMajor = SUPPORTED_SCHEMA_MAJOR;
+
+  if (schemaNode !== undefined) {
+    const validation = validateSchemaVersion(extractSchemaVersionRaw(schemaNode), schemas);
+    if (!validation.ok) {
+      addError(ctx, validation.code, validation.message, schemaNode);
+      return { ok: false, diagnostics: ctx.diagnostics };
+    }
+    resolvedVersion = validation.version;
+    schemaMajor = validation.parsed.major;
+    if (validation.warning) {
+      addWarning(ctx, validation.warning.code, validation.warning.message, schemaNode);
     }
   }
 
-  const depthMm = readNumber(ctx, headerMap, ["depthMm", "depth_mm", "depth"]).value;
-
-  const devices = parseDevices(ctx, getFieldNode(rootMap, ["devices"]), uTotal);
-  const hardware = parseHardware(
-    ctx,
-    getFieldNode(rootMap, ["hardware", "cable_management", "cableManagement"]),
-    uTotal,
-  );
-  const cables = parseCables(ctx, getFieldNode(rootMap, ["cables"]));
-
-  const hasErrors = ctx.diagnostics.some((d) => d.severity === "error");
-  if (hasErrors) {
+  const parserEntry = schemas.get(schemaMajor);
+  if (!parserEntry) {
+    const supportedList = [...schemas.keys()]
+      .sort((a, b) => a - b)
+      .map((major) => `${major}.x`)
+      .join(", ");
+    addError(
+      ctx,
+      "UNSUPPORTED_SCHEMA_MAJOR",
+      `Unsupported schemaVersion '${resolvedVersion}': major version ${schemaMajor} is not supported (supported: ${supportedList})`,
+      schemaNode ?? rootMap,
+    );
     return { ok: false, diagnostics: ctx.diagnostics };
   }
 
-  const spec: RackSpec = {
-    ...(name !== undefined ? { name } : {}),
-    uTotal,
-    widthMm,
-    ...(depthMm !== undefined ? { depthMm } : {}),
-    devices,
-    hardware,
-    cables,
-  };
+  const spec = parserEntry.parse(ctx, rootMap, resolvedVersion);
+  const hasErrors = ctx.diagnostics.some((d) => d.severity === "error");
+  if (hasErrors || !spec) {
+    return { ok: false, diagnostics: ctx.diagnostics };
+  }
 
   return { ok: true, spec, diagnostics: ctx.diagnostics };
 }

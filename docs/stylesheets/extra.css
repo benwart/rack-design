@@ -245,6 +245,57 @@
   font-size: 0.75rem;
 }
 
+.rack-schema-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.5rem;
+  border: 1px solid var(--rack-ui-border);
+  border-radius: 999px;
+  background: var(--rack-ui-surface);
+  color: var(--rack-ui-muted);
+  font-family: var(--md-code-font-family, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+/* DSL Reference Version Picker */
+.rack-dsl-version-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.25rem 0 1rem;
+  padding: 0.35rem 0.65rem;
+  border: 1px solid var(--rack-ui-border);
+  border-radius: 6px;
+  background: var(--rack-ui-surface-alt);
+  color: var(--rack-ui-text);
+  font-size: 0.82rem;
+}
+
+.rack-dsl-version-label {
+  font-weight: 600;
+  color: var(--rack-ui-muted);
+  white-space: nowrap;
+}
+
+.rack-dsl-version-select {
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--rack-ui-border);
+  border-radius: 4px;
+  background: var(--rack-ui-surface);
+  color: var(--rack-ui-text);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rack-dsl-version-select:focus-visible {
+  outline: 2px solid var(--rack-ui-accent);
+  outline-offset: 1px;
+}
+
 /* Client-Side Port-Array Annotator */
 .rack-annotator {
   display: flex;

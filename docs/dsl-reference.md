@@ -1,11 +1,37 @@
 # DSL Reference
 
+<div class="rack-dsl-version-picker" data-dsl-version-picker data-dsl-version="1.0.0"><span>DSL Schema: <code>v1.0.0</code> (latest)</span></div>
+
 Rack diagrams are authored inside ` ```rack ` fenced blocks in Markdown or passed directly to `renderRack(yamlSource, options)`.
+
+## Schema Versioning (`schemaVersion`)
+
+Rack YAML documents use **Semantic Versioning (SemVer)** via top-level `schemaVersion` (aliases: `schema_version`, `version`). The current canonical schema version is `"1.0.0"`.
+
+```yaml
+schemaVersion: "1.0.0"
+name: Core Lab 12U (800mm)
+uTotal: 12
+widthMm: 800
+```
+
+- **Graceful Omission Fallback**: When `schemaVersion` is omitted, the parser silently defaults to `"1.0.0"` with **0 errors and 0 warnings**, so existing racks remain valid.
+- **Short Form Normalization**: `"1.0"` is normalized to `"1.0.0"`.
+- **Major Compatibility (`1.x`)**: Major version `1` is dispatched to the v1 parser. Unsupported major versions (such as `"2.0.0"` or `"0.9.0"`) fail with `UNSUPPORTED_SCHEMA_MAJOR`.
+- **Minor & Patch Compatibility**: Matching minor (`"1.0.0"`) and patch releases (`"1.0.1"`) pass with 0 diagnostics. Newer minor versions on the same major (such as `"1.2.0"`) emit a non-blocking `NEWER_SCHEMA_MINOR` warning while continuing to render.
+- **Strict Format & Bounds**: Values must be `major.minor` or `major.minor.patch` non-negative integers (`<= 32` characters, no `v` prefix, no control characters).
+
+| Code | Severity | Meaning |
+| :--- | :--- | :--- |
+| `INVALID_SCHEMA_VERSION` | `error` | Malformed non-SemVer value (e.g. `"v1"`, `"abc"`, `"1.2.3.4"`, negative numbers, non-string/non-number, or `> 32` chars) |
+| `UNSUPPORTED_SCHEMA_MAJOR` | `error` | Breaking major schema version mismatch (e.g. `"2.0.0"` or `"0.9.0"` when only `1.x` is supported) |
+| `NEWER_SCHEMA_MINOR` | `warning` | Same supported major (`1`), but minor exceeds supported minor (`1.0.x`); newer optional features may be ignored |
 
 ## Top-Level Schema
 
 | Field | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
+| `schemaVersion` | `string` | No | SemVer DSL schema version (default: `"1.0.0"`; aliases: `schema_version`, `version`) |
 | `name` | `string` | No | Rack title rendered as `<title>` and `aria-label` |
 | `uTotal` | `number` | Yes | Total rack units (`1`–`60`) |
 | `widthMm` | `600 \| 800` | Yes | Cabinet width in millimeters |

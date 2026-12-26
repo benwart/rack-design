@@ -7,6 +7,7 @@
 Use the toolbar below to switch between **Front**, **Rear**, and **Side-by-Side** views, or toggle individual semantic layers (**Data**, **Power**, **AV**, **Cable Mgmt**, **Rails/CMA**, **Accessories**, and **Diagnostics**).
 
 ```rack
+schemaVersion: "1.0.0"
 name: Core Lab 12U (800mm)
 uTotal: 12
 widthMm: 800

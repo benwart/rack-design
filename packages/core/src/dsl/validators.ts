@@ -1,5 +1,12 @@
+import {
+  CURRENT_SCHEMA_VERSION,
+  SUPPORTED_SCHEMA_MAJOR,
+  SUPPORTED_SCHEMA_MINOR,
+} from "../standards.js";
+
 export const MAX_YAML_BYTES = 256 * 1024;
 export const MAX_YAML_ALIAS_COUNT = 25;
+export const MAX_SCHEMA_VERSION_LEN = 32;
 export const MAX_DEVICES = 200;
 export const MAX_HARDWARE = 200;
 export const MAX_CABLES = 1000;
@@ -31,8 +38,11 @@ export const ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
 export const PORT_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}(?:\/[a-zA-Z0-9_-]{1,64})?$/;
 export const SLUG_PATTERN = /^[a-zA-Z0-9._+-]{1,64}$/;
 export const HEX_COLOR_PATTERN = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+export const SEMVER_PATTERN = /^(0|[1-9]\d{0,9})\.(0|[1-9]\d{0,9})(?:\.(0|[1-9]\d{0,9}))?$/;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: intentional security validation for ASCII control chars
 const UNSAFE_DRIVE_TEXT_PATTERN = /[<>]|[\u0000-\u001F\u007F]/;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: intentional security validation for ASCII control chars
+const CONTROL_CHAR_PATTERN = /[\u0000-\u001F\u007F]/;
 
 export const FORBIDDEN_KEYS: ReadonlySet<string> = new Set([
   "__proto__",
@@ -230,4 +240,136 @@ export function validateImageHref(href: string, allowHttps = false): ImageHrefVa
     return { ok: false, reason: "Invalid characters in relative image href" };
   }
   return { ok: true, value: href };
+}
+
+export interface ParsedSemver {
+  readonly major: number;
+  readonly minor: number;
+  readonly patch: number;
+  readonly normalized: string;
+}
+
+export interface SupportedSchemaInfo {
+  readonly minor: number;
+  readonly version: string;
+}
+
+export type SchemaVersionValidation =
+  | {
+      readonly ok: true;
+      readonly version: string;
+      readonly parsed: ParsedSemver;
+      readonly warning?: {
+        readonly code: "NEWER_SCHEMA_MINOR";
+        readonly message: string;
+      };
+    }
+  | {
+      readonly ok: false;
+      readonly code: "INVALID_SCHEMA_VERSION" | "UNSUPPORTED_SCHEMA_MAJOR";
+      readonly message: string;
+    };
+
+function formatSchemaValueForMessage(raw: unknown): string {
+  if (typeof raw !== "string") {
+    return typeof raw;
+  }
+  const sanitized = raw.replace(CONTROL_CHAR_PATTERN, "?").slice(0, MAX_SCHEMA_VERSION_LEN);
+  return raw.length > MAX_SCHEMA_VERSION_LEN ? `${sanitized}...` : sanitized;
+}
+
+export function parseSemver(input: string): ParsedSemver | undefined {
+  if (
+    typeof input !== "string" ||
+    input.length === 0 ||
+    input.length > MAX_SCHEMA_VERSION_LEN ||
+    CONTROL_CHAR_PATTERN.test(input)
+  ) {
+    return undefined;
+  }
+  const match = SEMVER_PATTERN.exec(input);
+  if (!match) {
+    return undefined;
+  }
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  const patch = match[3] !== undefined ? Number(match[3]) : 0;
+  if (
+    !Number.isSafeInteger(major) ||
+    !Number.isSafeInteger(minor) ||
+    !Number.isSafeInteger(patch)
+  ) {
+    return undefined;
+  }
+  return {
+    major,
+    minor,
+    patch,
+    normalized: `${major}.${minor}.${patch}`,
+  };
+}
+
+export function validateSchemaVersion(
+  raw: unknown,
+  supportedSchemas?: ReadonlyMap<number, SupportedSchemaInfo>,
+): SchemaVersionValidation {
+  let candidate: string | undefined;
+  if (typeof raw === "string") {
+    candidate = raw;
+  } else if (typeof raw === "number" && Number.isFinite(raw)) {
+    candidate = String(raw);
+  } else {
+    return {
+      ok: false,
+      code: "INVALID_SCHEMA_VERSION",
+      message: `Invalid schemaVersion (${formatSchemaValueForMessage(raw)}); expected a SemVer string such as '${CURRENT_SCHEMA_VERSION}'`,
+    };
+  }
+
+  const parsed = parseSemver(candidate);
+  if (!parsed) {
+    return {
+      ok: false,
+      code: "INVALID_SCHEMA_VERSION",
+      message: `Invalid schemaVersion '${formatSchemaValueForMessage(candidate)}'; expected SemVer '<major>.<minor>.<patch>' (max ${MAX_SCHEMA_VERSION_LEN} chars, e.g. '${CURRENT_SCHEMA_VERSION}')`,
+    };
+  }
+
+  const schemaEntry = supportedSchemas
+    ? supportedSchemas.get(parsed.major)
+    : parsed.major === SUPPORTED_SCHEMA_MAJOR
+      ? { minor: SUPPORTED_SCHEMA_MINOR, version: CURRENT_SCHEMA_VERSION }
+      : undefined;
+
+  if (!schemaEntry) {
+    const supportedList = supportedSchemas
+      ? [...supportedSchemas.keys()]
+          .sort((a, b) => a - b)
+          .map((major) => `${major}.x`)
+          .join(", ")
+      : `${SUPPORTED_SCHEMA_MAJOR}.x`;
+    return {
+      ok: false,
+      code: "UNSUPPORTED_SCHEMA_MAJOR",
+      message: `Unsupported schemaVersion '${parsed.normalized}': major version ${parsed.major} is not supported (supported: ${supportedList})`,
+    };
+  }
+
+  if (parsed.minor > schemaEntry.minor) {
+    return {
+      ok: true,
+      version: parsed.normalized,
+      parsed,
+      warning: {
+        code: "NEWER_SCHEMA_MINOR",
+        message: `schemaVersion '${parsed.normalized}' is newer than supported '${schemaEntry.version}'; newer optional features may be ignored`,
+      },
+    };
+  }
+
+  return {
+    ok: true,
+    version: parsed.normalized,
+    parsed,
+  };
 }

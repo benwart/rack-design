@@ -1,4 +1,9 @@
-import type { SvgLayerName, ViewMode } from "@rack-design/core";
+import {
+  type DslVersionDescriptor,
+  SUPPORTED_DSL_VERSIONS,
+  type SvgLayerName,
+  type ViewMode,
+} from "@rack-design/core";
 
 export interface LayerToggleDef {
   readonly layer: SvgLayerName;
@@ -136,4 +141,77 @@ export function stripInteractiveSvgTitles(root: QueryableRoot): number {
     removed += 1;
   }
   return removed;
+}
+
+const SAFE_RELATIVE_DOCS_PATH_PATTERN = /^\/[a-zA-Z0-9._/-]*$/;
+
+/** Validates that a docs navigation path is a safe same-origin relative path. */
+export function isSafeRelativeDocsPath(path: string): boolean {
+  if (path.length === 0 || path.length > 256) {
+    return false;
+  }
+  if (!SAFE_RELATIVE_DOCS_PATH_PATTERN.test(path)) {
+    return false;
+  }
+  if (path.startsWith("//") || path.includes("..") || path.includes("//")) {
+    return false;
+  }
+  return true;
+}
+
+function normalizeTrailingSlash(path: string): string {
+  return path.endsWith("/") ? path : `${path}/`;
+}
+
+/**
+ * Resolves the active DSL version descriptor for a docs page from an explicit
+ * `data-dsl-version` attribute, the current pathname, or the latest entry.
+ */
+export function resolveActiveDslVersion(
+  pathname: string,
+  explicitVersion?: string | null,
+  versions: readonly DslVersionDescriptor[] = SUPPORTED_DSL_VERSIONS,
+): DslVersionDescriptor | undefined {
+  if (versions.length === 0) {
+    return undefined;
+  }
+  const trimmedExplicit = explicitVersion?.trim();
+  if (trimmedExplicit) {
+    const byExplicit = versions.find((entry) => entry.version === trimmedExplicit);
+    if (byExplicit) {
+      return byExplicit;
+    }
+  }
+  const normalizedPath = normalizeTrailingSlash(pathname);
+  const byPath = versions.find((entry) =>
+    normalizedPath.endsWith(normalizeTrailingSlash(entry.path)),
+  );
+  if (byPath) {
+    return byPath;
+  }
+  return versions.find((entry) => entry.latest) ?? versions[0];
+}
+
+/**
+ * Resolves a safe relative navigation URL when switching DSL documentation versions,
+ * preserving any site mount prefix (such as `/rack-design` on GitHub Pages).
+ */
+export function resolveDslVersionTarget(
+  currentPathname: string,
+  currentVersionPath: string,
+  targetVersionPath: string,
+): string | null {
+  if (!isSafeRelativeDocsPath(targetVersionPath) || !isSafeRelativeDocsPath(currentVersionPath)) {
+    return null;
+  }
+  const normalizedCurrent = normalizeTrailingSlash(currentPathname);
+  const normalizedFrom = normalizeTrailingSlash(currentVersionPath);
+  const normalizedTo = normalizeTrailingSlash(targetVersionPath);
+
+  if (normalizedCurrent.endsWith(normalizedFrom)) {
+    const prefix = normalizedCurrent.slice(0, normalizedCurrent.length - normalizedFrom.length);
+    const candidate = `${prefix}${normalizedTo}`;
+    return isSafeRelativeDocsPath(candidate) ? candidate : null;
+  }
+  return normalizedTo;
 }

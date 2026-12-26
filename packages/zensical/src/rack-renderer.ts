@@ -1,10 +1,18 @@
-import { type Diagnostic, renderRack, type SvgLayerName, type ViewMode } from "@rack-design/core";
+import {
+  type Diagnostic,
+  renderRack,
+  SUPPORTED_DSL_VERSIONS,
+  type SvgLayerName,
+  type ViewMode,
+} from "@rack-design/core";
 import {
   applyFadedLabels,
   LAYER_TOGGLES,
   normalizeScheme,
   normalizeYamlText,
   parseInitialView,
+  resolveActiveDslVersion,
+  resolveDslVersionTarget,
   resolveFadedLabelKeys,
   resolveTooltipText,
   stripInteractiveSvgTitles,
@@ -98,6 +106,10 @@ function mountRackWidget(sourceEl: HTMLElement, yamlSource: string): void {
 
   const layerGroup = document.createElement("div");
   layerGroup.className = "rack-toolbar-group rack-layer-group";
+
+  const schemaBadge = document.createElement("span");
+  schemaBadge.className = "rack-schema-badge";
+  schemaBadge.hidden = true;
 
   const stage = document.createElement("div");
   stage.className = "rack-stage";
@@ -245,12 +257,21 @@ function mountRackWidget(sourceEl: HTMLElement, yamlSource: string): void {
     });
 
     if (!result.ok || !result.svg) {
+      schemaBadge.hidden = true;
       const errBox = document.createElement("div");
       errBox.className = "rack-error";
       errBox.textContent = "Failed to render rack diagram. See diagnostics below.";
       stage.replaceChildren(errBox);
       renderDiagnosticsPanel(diagPanel, result.diagnostics);
       return;
+    }
+
+    if (result.spec?.schemaVersion) {
+      schemaBadge.textContent = `DSL v${result.spec.schemaVersion}`;
+      schemaBadge.setAttribute("title", `Rack DSL schema version ${result.spec.schemaVersion}`);
+      schemaBadge.hidden = false;
+    } else {
+      schemaBadge.hidden = true;
     }
 
     const svgNode = parseSvgSafe(result.svg);
@@ -317,7 +338,7 @@ function mountRackWidget(sourceEl: HTMLElement, yamlSource: string): void {
     layerGroup.append(btn);
   }
 
-  toolbar.append(viewGroup, layerGroup);
+  toolbar.append(viewGroup, layerGroup, schemaBadge);
   widget.append(toolbar, stage, diagPanel);
 
   // Replace the outer wrapper cleanly so Zensical's copy button never pollutes the widget
@@ -388,8 +409,70 @@ function attachThemeObserver(): void {
   });
 }
 
+const VERSION_PICKER_MOUNTED_ATTR = "data-dsl-version-mounted";
+let versionPickerSeq = 0;
+
+export function mountAllDslVersionPickers(): void {
+  const containers = document.querySelectorAll<HTMLElement>("[data-dsl-version-picker]");
+  for (const container of containers) {
+    if (container.getAttribute(VERSION_PICKER_MOUNTED_ATTR) === "true") {
+      continue;
+    }
+    const active = resolveActiveDslVersion(
+      window.location.pathname,
+      container.getAttribute("data-dsl-version"),
+      SUPPORTED_DSL_VERSIONS,
+    );
+    if (!active) {
+      continue;
+    }
+
+    const selectId = `rack-dsl-version-select-${versionPickerSeq}`;
+    versionPickerSeq += 1;
+
+    const label = document.createElement("label");
+    label.className = "rack-dsl-version-label";
+    label.setAttribute("for", selectId);
+    label.textContent = "DSL Schema";
+
+    const select = document.createElement("select");
+    select.id = selectId;
+    select.className = "rack-dsl-version-select";
+    select.setAttribute("aria-label", "Select Rack DSL schema version");
+
+    for (const entry of SUPPORTED_DSL_VERSIONS) {
+      const option = document.createElement("option");
+      option.value = entry.version;
+      option.textContent = entry.label;
+      if (entry.version === active.version) {
+        option.selected = true;
+      }
+      select.append(option);
+    }
+
+    select.addEventListener("change", () => {
+      const selected = SUPPORTED_DSL_VERSIONS.find((entry) => entry.version === select.value);
+      if (!selected || selected.version === active.version) {
+        return;
+      }
+      const targetUrl = resolveDslVersionTarget(
+        window.location.pathname,
+        active.path,
+        selected.path,
+      );
+      if (targetUrl && targetUrl !== window.location.pathname) {
+        window.location.assign(targetUrl);
+      }
+    });
+
+    container.setAttribute(VERSION_PICKER_MOUNTED_ATTR, "true");
+    container.replaceChildren(label, select);
+  }
+}
+
 function initRackRenderer(): void {
   attachThemeObserver();
+  mountAllDslVersionPickers();
   renderAllRackBlocks();
 }
 

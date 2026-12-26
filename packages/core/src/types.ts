@@ -417,6 +417,7 @@ export interface CableSpec {
 }
 
 export interface RackSpec {
+  readonly schemaVersion?: string;
   readonly name?: string;
   readonly uTotal: number;
   readonly widthMm: RackWidthMm;

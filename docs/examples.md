@@ -7,6 +7,7 @@ This page demonstrates TIA-569 channel fill diagnostics, bend-radius checks, and
 Narrow 600 mm cabinets have limited side channel width. When several thick shielded Cat6A cables share a small vertical duct (`areaMm2: 120`), the router flags both **TIA-569 >40% fill warnings** and **bend-radius violation warnings** in the `diagnostics` SVG layer and the diagnostics panel below the diagram.
 
 ```rack
+schemaVersion: "1.0.0"
 name: Compact 600mm Rack (Fill & Bend-Radius Warning Demo)
 uTotal: 8
 widthMm: 600
@@ -69,6 +70,7 @@ cables:
 Upgrading to an **800 mm** cabinet provides generous vertical ducts on both sides, keeping channel fill well below the 40% TIA-569 threshold while separating power on the right from data on the left.
 
 ```rack
+schemaVersion: "1.0.0"
 name: Spacious 800mm Rack (Clean Fill)
 uTotal: 8
 widthMm: 800
@@ -204,6 +206,7 @@ cables:
 Adding `fromAdapter: usb-c-to-hdmi` and `fromAdapter: "sfp+-to-rj45"` bridges the port connectors to the cables, clearing `PORT_CABLE_INCOMPATIBLE` errors and rendering inline **ADP** coupler badges with hover tooltips.
 
 ```rack
+schemaVersion: "1.0.0"
 name: Cable Adapters Demo (Zero Errors)
 uTotal: 8
 widthMm: 800
@@ -269,6 +272,7 @@ cables:
 A 2U GPU/compute node with a full-height **2-slot GPU** (`generic-gpu-2slot`), a low-profile **dual-port 10G SFP+ NIC** (`generic-nic-2x10g-sfp+`), cabled add-in card ports (`srv-gpu:slot-3/sfp1` and `srv-gpu:slot-1/hdmi1`), and validated 3.5" SAS/SATA storage bays (including a 2.5" SSD mounted with `adapter: 2.5-to-3.5-caddy`) renders cleanly with **0 errors and 0 warnings**.
 
 ```rack
+schemaVersion: "1.0.0"
 name: PCIe Add-In Cards & Validated Storage Slots (Zero Errors)
 uTotal: 9
 widthMm: 800
@@ -444,6 +448,7 @@ devices:
 Compact networking gear (`325 mm` switch with an `extended-ear` mount kit), two `210 mm` half-width switches sharing a single 1U with `rack-ears`, and a 1U 4-bay modular carrier tray (`generic-1u-module-tray-4bay`) populated with `generic-mini-kvm` and `generic-mini-compute` modules with live cable routing to `<deviceId>:<bayId>/<portId>` ports.
 
 ```rack
+schemaVersion: "1.0.0"
 name: Sub-Width & Carrier Tray Rack (800mm)
 uTotal: 6
 widthMm: 800
@@ -615,6 +620,7 @@ devices:
 A complete full-height 42U 800mm datacenter cabinet organized bottom-to-top: 4U online UPS and dual 1U/0U PDUs at the bottom, 4U 24-bay SAS JBOD and 2U storage server cabled via Mini-SAS (`sata-sas`), GPU and NVMe compute nodes with PCIe cards and rear sliding CMAs in the middle, and edge routing, 48P core switching, compact OOB switching with an extended-ear mount kit, patch panel, and 4-bay IP-KVM carrier tray at the top.
 
 ```rack
+schemaVersion: "1.0.0"
 name: Production 42U Full-Stack Datacenter Rack (800mm)
 uTotal: 42
 widthMm: 800
@@ -983,6 +989,7 @@ cables:
 Open rack shelves render bottom mounting support ears, a solid metal deck, and open-air usable headroom above the deck. Here a **2U four-post shelf** (`85.9 mm` usable vertical clearance) holds a `50 mm` tall mini desktop (`generic-mini-desktop-tall`) side-by-side with an ISP modem (`generic-isp-modem`), while a **1U cantilever shelf** (`41.45 mm` usable clearance) holds a `36 mm` low-profile mini desktop (`generic-mini-desktop`), with live rear Ethernet and power cabling to `<shelfId>:<itemId>/<portId>` ports and **0 errors, 0 warnings**.
 
 ```rack
+schemaVersion: "1.0.0"
 name: Rack Shelves & Desktop Devices (Zero Errors)
 uTotal: 10
 widthMm: 800

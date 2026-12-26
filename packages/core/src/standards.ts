@@ -1,5 +1,33 @@
 import type { CablePhysicalDefaults, CableType, RackWidthMm } from "./types.js";
 
+/** Current canonical Rack YAML DSL schema version (SemVer). */
+export const CURRENT_SCHEMA_VERSION = "1.0.0";
+
+/** Supported Rack YAML DSL major schema version. */
+export const SUPPORTED_SCHEMA_MAJOR = 1;
+
+/** Supported Rack YAML DSL minor schema version for SUPPORTED_SCHEMA_MAJOR. */
+export const SUPPORTED_SCHEMA_MINOR = 0;
+
+export interface DslVersionDescriptor {
+  readonly major: number;
+  readonly version: string;
+  readonly label: string;
+  readonly latest: boolean;
+  readonly path: string;
+}
+
+/** Supported DSL schema versions (single source of truth for core and docs UI). */
+export const SUPPORTED_DSL_VERSIONS: readonly DslVersionDescriptor[] = [
+  {
+    major: SUPPORTED_SCHEMA_MAJOR,
+    version: CURRENT_SCHEMA_VERSION,
+    label: `v${CURRENT_SCHEMA_VERSION} (latest)`,
+    latest: true,
+    path: "/dsl-reference/",
+  },
+];
+
 /** Canonical EIA-310 / IEC 60297 1U height in millimeters (1.750 in). */
 export const U_HEIGHT_MM = 44.45;
 

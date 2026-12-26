@@ -1,14 +1,22 @@
-import { PANEL_WIDTH_MM, U_HEIGHT_MM } from "@rack-design/core";
+import {
+  type DslVersionDescriptor,
+  PANEL_WIDTH_MM,
+  SUPPORTED_DSL_VERSIONS,
+  U_HEIGHT_MM,
+} from "@rack-design/core";
 import { describe, expect, it } from "vitest";
 import {
   applyFadedLabels,
   buildPortOverlay,
   formatOverlayJson,
   formatOverlayYaml,
+  isSafeRelativeDocsPath,
   LAYER_TOGGLES,
   normalizeScheme,
   normalizeYamlText,
   parseInitialView,
+  resolveActiveDslVersion,
+  resolveDslVersionTarget,
   resolveFadedLabelKeys,
   resolveTooltipText,
   sanitizeSlug,
@@ -245,5 +253,75 @@ describe("@rack-design/zensical renderer helpers", () => {
     applyFadedLabels(fakeSvg, new Set());
     expect(labelStates.get("rd-brush-5_front")?.size).toBe(0);
     expect(labelStates.get("rd-fduct-4_front")?.size).toBe(0);
+  });
+
+  it("validates safe relative docs paths and resolves DSL version picker navigation", () => {
+    expect(isSafeRelativeDocsPath("/dsl-reference/")).toBe(true);
+    expect(isSafeRelativeDocsPath("/dsl/v1/")).toBe(true);
+    expect(isSafeRelativeDocsPath("/rack-design/dsl-reference/")).toBe(true);
+
+    // Block external, protocol-relative, traversal, and injection paths
+    const unsafePaths = [
+      "",
+      "//evil.example/dsl/",
+      "https://evil.example/dsl/",
+      "javascript:alert(1)",
+      "/dsl/../secret/",
+      "/dsl//reference/",
+      "/dsl-reference/?q=1",
+      "/dsl-reference/#hash",
+      "dsl-reference/",
+    ];
+    for (const bad of unsafePaths) {
+      expect(isSafeRelativeDocsPath(bad), `expected ${JSON.stringify(bad)} to be rejected`).toBe(
+        false,
+      );
+    }
+
+    const multiVersions: readonly DslVersionDescriptor[] = [
+      {
+        major: 2,
+        version: "2.0.0",
+        label: "v2.0.0 (latest)",
+        latest: true,
+        path: "/dsl-reference/",
+      },
+      {
+        major: 1,
+        version: "1.0.0",
+        label: "v1.0.0",
+        latest: false,
+        path: "/dsl/v1/",
+      },
+    ];
+
+    // Default single source of truth from core
+    expect(
+      resolveActiveDslVersion("/dsl-reference/", "1.0.0", SUPPORTED_DSL_VERSIONS)?.version,
+    ).toBe("1.0.0");
+
+    // Multi-version resolution by explicit attribute, pathname, or latest fallback
+    expect(resolveActiveDslVersion("/dsl/v1/", null, multiVersions)?.version).toBe("1.0.0");
+    expect(resolveActiveDslVersion("/rack-design/dsl/v1/", null, multiVersions)?.version).toBe(
+      "1.0.0",
+    );
+    expect(resolveActiveDslVersion("/other/", null, multiVersions)?.version).toBe("2.0.0");
+    expect(resolveActiveDslVersion("/dsl-reference/", "1.0.0", multiVersions)?.version).toBe(
+      "1.0.0",
+    );
+
+    // Navigation target preserves root and subpath mounts (e.g. GitHub Pages /rack-design/)
+    expect(resolveDslVersionTarget("/dsl-reference/", "/dsl-reference/", "/dsl/v1/")).toBe(
+      "/dsl/v1/",
+    );
+    expect(
+      resolveDslVersionTarget("/rack-design/dsl-reference/", "/dsl-reference/", "/dsl/v1/"),
+    ).toBe("/rack-design/dsl/v1/");
+    expect(resolveDslVersionTarget("/rack-design/dsl/v1/", "/dsl/v1/", "/dsl-reference/")).toBe(
+      "/rack-design/dsl-reference/",
+    );
+    expect(
+      resolveDslVersionTarget("/dsl-reference/", "/dsl-reference/", "https://evil.example/"),
+    ).toBeNull();
   });
 });

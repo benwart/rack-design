@@ -1,5 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { isValidColor, isValidId, parseRackYaml, validateImageHref } from "../../src/dsl/index.js";
+import {
+  isValidColor,
+  isValidId,
+  MAX_SCHEMA_VERSION_LEN,
+  parseRackYaml,
+  parseSemver,
+  type SchemaParserEntry,
+  SUPPORTED_DSL_SCHEMAS,
+  validateImageHref,
+  validateSchemaVersion,
+} from "../../src/dsl/index.js";
+import {
+  CURRENT_SCHEMA_VERSION,
+  renderRack,
+  SUPPORTED_DSL_VERSIONS,
+  SUPPORTED_SCHEMA_MAJOR,
+  SUPPORTED_SCHEMA_MINOR,
+} from "../../src/index.js";
 
 const VALID_RACK_YAML = `
 name: Homelab Core Rack
@@ -446,5 +463,258 @@ devices:
     const protoRes = parseRackYaml(protoPollute);
     expect(protoRes.ok).toBe(false);
     expect(protoRes.diagnostics.some((d) => d.code === "FORBIDDEN_KEY")).toBe(true);
+  });
+});
+
+describe("SemVer schemaVersion parsing, validation, and multi-version dispatch", () => {
+  it("exports canonical schema version constants and SUPPORTED_DSL_VERSIONS", () => {
+    expect(CURRENT_SCHEMA_VERSION).toBe("1.0.0");
+    expect(SUPPORTED_SCHEMA_MAJOR).toBe(1);
+    expect(SUPPORTED_SCHEMA_MINOR).toBe(0);
+    expect(SUPPORTED_DSL_VERSIONS).toHaveLength(1);
+    expect(SUPPORTED_DSL_VERSIONS[0]).toEqual({
+      major: 1,
+      version: "1.0.0",
+      label: "v1.0.0 (latest)",
+      latest: true,
+      path: "/dsl-reference/",
+    });
+    expect(SUPPORTED_DSL_SCHEMAS.has(1)).toBe(true);
+  });
+
+  it("parses strict SemVer strings and normalizes short major.minor form", () => {
+    expect(parseSemver("1.0.0")).toEqual({ major: 1, minor: 0, patch: 0, normalized: "1.0.0" });
+    expect(parseSemver("1.0")).toEqual({ major: 1, minor: 0, patch: 0, normalized: "1.0.0" });
+    expect(parseSemver("1.0.3")).toEqual({ major: 1, minor: 0, patch: 3, normalized: "1.0.3" });
+    expect(parseSemver("1.2.0")).toEqual({ major: 1, minor: 2, patch: 0, normalized: "1.2.0" });
+    expect(parseSemver("0.9.0")).toEqual({ major: 0, minor: 9, patch: 0, normalized: "0.9.0" });
+
+    // Malformed, control chars, whitespace, leading zeros, and overlong inputs
+    const invalid = [
+      "",
+      "v1",
+      "v1.0.0",
+      "abc",
+      "1",
+      "1.2.3.4",
+      "-1.0.0",
+      "1.-0.0",
+      "01.0.0",
+      "1.00.0",
+      " 1.0.0",
+      "1.0.0 ",
+      "1.0.0-alpha",
+      "1.0.0\n",
+      "1.0.0\u0000",
+      `${"1".repeat(MAX_SCHEMA_VERSION_LEN + 1)}`,
+      "1.0.000000000000000000000000000000",
+    ];
+    for (const bad of invalid) {
+      expect(
+        parseSemver(bad),
+        `expected parseSemver(${JSON.stringify(bad)}) to fail`,
+      ).toBeUndefined();
+    }
+  });
+
+  it("validates SemVer compatibility across matching, patch, newer minor, and unsupported major", () => {
+    expect(validateSchemaVersion("1.0.0")).toEqual({
+      ok: true,
+      version: "1.0.0",
+      parsed: { major: 1, minor: 0, patch: 0, normalized: "1.0.0" },
+    });
+    expect(validateSchemaVersion("1.0")).toEqual({
+      ok: true,
+      version: "1.0.0",
+      parsed: { major: 1, minor: 0, patch: 0, normalized: "1.0.0" },
+    });
+    expect(validateSchemaVersion("1.0.3")).toEqual({
+      ok: true,
+      version: "1.0.3",
+      parsed: { major: 1, minor: 0, patch: 3, normalized: "1.0.3" },
+    });
+
+    const newerMinor = validateSchemaVersion("1.2.0");
+    expect(newerMinor.ok).toBe(true);
+    if (newerMinor.ok) {
+      expect(newerMinor.version).toBe("1.2.0");
+      expect(newerMinor.warning?.code).toBe("NEWER_SCHEMA_MINOR");
+    }
+
+    for (const badMajor of ["2.0.0", "0.1.0", "0.9.0"]) {
+      const res = validateSchemaVersion(badMajor);
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.code).toBe("UNSUPPORTED_SCHEMA_MAJOR");
+        expect(res.message).toContain(badMajor);
+        expect(res.message).toContain("1.x");
+      }
+    }
+
+    for (const badType of [
+      true,
+      false,
+      null,
+      undefined,
+      {},
+      [],
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+    ]) {
+      const res = validateSchemaVersion(badType);
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.code).toBe("INVALID_SCHEMA_VERSION");
+      }
+    }
+  });
+
+  it("defaults silently to 1.0.0 when schemaVersion is omitted", () => {
+    const res = parseRackYaml(`
+name: Legacy Rack
+uTotal: 6
+widthMm: 600
+devices:
+  - id: sw-1
+    slug: generic-switch-24p-poe
+    uStart: 6
+    uHeight: 1
+`);
+    expect(res.ok).toBe(true);
+    expect(res.diagnostics).toEqual([]);
+    expect(res.spec?.schemaVersion).toBe("1.0.0");
+  });
+
+  it("accepts schemaVersion, schema_version, and version aliases with normalization", () => {
+    const cases: readonly { readonly yaml: string; readonly expected: string }[] = [
+      {
+        yaml: `schemaVersion: "1.0.0"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
+        expected: "1.0.0",
+      },
+      {
+        yaml: `schemaVersion: "1.0"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
+        expected: "1.0.0",
+      },
+      {
+        yaml: `schemaVersion: 1.0\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
+        expected: "1.0.0",
+      },
+      {
+        yaml: `schema_version: "1.0.3"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
+        expected: "1.0.3",
+      },
+      {
+        yaml: `version: "1.0"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
+        expected: "1.0.0",
+      },
+    ];
+
+    for (const testCase of cases) {
+      const res = parseRackYaml(testCase.yaml);
+      expect(res.ok, testCase.yaml).toBe(true);
+      expect(res.diagnostics, testCase.yaml).toEqual([]);
+      expect(res.spec?.schemaVersion).toBe(testCase.expected);
+    }
+  });
+
+  it("emits INVALID_SCHEMA_VERSION and UNSUPPORTED_SCHEMA_MAJOR errors on invalid versions", () => {
+    const malformedCases = [
+      `schemaVersion: "v1"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
+      `schemaVersion: "abc"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
+      `schemaVersion: "1.2.3.4"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
+      `schemaVersion: -1.0\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
+      `schemaVersion: true\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
+      `schemaVersion:\n  - 1\n  - 0\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
+      `schemaVersion: "${"1".repeat(40)}"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
+    ];
+
+    for (const yaml of malformedCases) {
+      const res = parseRackYaml(yaml);
+      expect(res.ok, yaml).toBe(false);
+      expect(
+        res.diagnostics.some((d) => d.severity === "error" && d.code === "INVALID_SCHEMA_VERSION"),
+      ).toBe(true);
+    }
+
+    for (const badMajor of ["2.0.0", "0.1.0"]) {
+      const res = parseRackYaml(
+        `schemaVersion: "${badMajor}"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
+      );
+      expect(res.ok).toBe(false);
+      expect(
+        res.diagnostics.some(
+          (d) => d.severity === "error" && d.code === "UNSUPPORTED_SCHEMA_MAJOR",
+        ),
+      ).toBe(true);
+    }
+  });
+
+  it("emits a non-blocking NEWER_SCHEMA_MINOR warning and still renders via renderRack", () => {
+    const yaml = `
+schemaVersion: "1.2.0"
+name: Future Minor Rack
+uTotal: 4
+widthMm: 600
+devices:
+  - id: sw-1
+    slug: generic-switch-24p-poe
+    uStart: 4
+    uHeight: 1
+`;
+    const rendered = renderRack(yaml);
+    expect(rendered.ok).toBe(true);
+    expect(rendered.svg).toContain("<svg");
+    expect(rendered.spec?.schemaVersion).toBe("1.2.0");
+    expect(rendered.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    expect(
+      rendered.diagnostics.some((d) => d.severity === "warning" && d.code === "NEWER_SCHEMA_MINOR"),
+    ).toBe(true);
+  });
+
+  it("dispatches to versioned schema parsers by major version", () => {
+    const v1Entry = SUPPORTED_DSL_SCHEMAS.get(1);
+    expect(v1Entry).toBeDefined();
+    const customSchemas = new Map<number, SchemaParserEntry>([
+      [1, v1Entry as SchemaParserEntry],
+      [
+        2,
+        {
+          major: 2,
+          minor: 0,
+          version: "2.0.0",
+          parse: (_ctx, _rootMap, schemaVersion) => ({
+            schemaVersion,
+            name: "Parsed by v2",
+            uTotal: 8,
+            widthMm: 800,
+            devices: [],
+            hardware: [],
+            cables: [],
+          }),
+        },
+      ],
+    ]);
+
+    const resV1 = parseRackYaml(`schemaVersion: "1.0.0"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`, {
+      schemas: customSchemas,
+    });
+    expect(resV1.ok).toBe(true);
+    expect(resV1.spec?.schemaVersion).toBe("1.0.0");
+    expect(resV1.spec?.uTotal).toBe(4);
+
+    const resV2 = parseRackYaml(`schemaVersion: "2.0.0"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`, {
+      schemas: customSchemas,
+    });
+    expect(resV2.ok).toBe(true);
+    expect(resV2.spec?.schemaVersion).toBe("2.0.0");
+    expect(resV2.spec?.name).toBe("Parsed by v2");
+    expect(resV2.spec?.uTotal).toBe(8);
+
+    const resV3 = parseRackYaml(`schemaVersion: "3.0.0"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`, {
+      schemas: customSchemas,
+    });
+    expect(resV3.ok).toBe(false);
+    expect(resV3.diagnostics[0]?.code).toBe("UNSUPPORTED_SCHEMA_MAJOR");
+    expect(resV3.diagnostics[0]?.message).toContain("1.x, 2.x");
   });
 });
