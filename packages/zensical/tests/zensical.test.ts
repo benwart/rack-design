@@ -149,21 +149,36 @@ describe("@rack-design/zensical renderer helpers", () => {
     expect(resolveTooltipText(undefined)).toBeNull();
   });
 
-  it("strips duplicate <title> elements under [data-tooltip] nodes while keeping root SVG title", () => {
-    let removedCount = 0;
-    const makeTitle = () => ({
-      remove: () => {
-        removedCount += 1;
-      },
-    });
+  it("strips all <title> elements inside mounted SVG while preserving aria-label", () => {
+    const remainingTitles = [
+      { textContent: "Core Lab 12U (800mm)", isRoot: true },
+      { textContent: "Switch -- eth1 (RJ45, front)", isRoot: false },
+    ];
+    let ariaLabel: string | null = null;
     const fakeRoot = {
+      getAttribute: (name: string) => (name === "aria-label" ? ariaLabel : null),
+      setAttribute: (name: string, value: string) => {
+        if (name === "aria-label") {
+          ariaLabel = value;
+        }
+      },
       querySelectorAll: (selector: string) => {
-        expect(selector).toBe("[data-tooltip] > title");
-        return [makeTitle(), makeTitle()];
+        expect(selector).toBe("title");
+        return remainingTitles.map((entry) => ({
+          textContent: entry.textContent,
+          parentNode: entry.isRoot ? fakeRoot : null,
+          remove: () => {
+            const idx = remainingTitles.indexOf(entry);
+            if (idx >= 0) {
+              remainingTitles.splice(idx, 1);
+            }
+          },
+        }));
       },
     };
     const count = stripInteractiveSvgTitles(fakeRoot);
     expect(count).toBe(2);
-    expect(removedCount).toBe(2);
+    expect(remainingTitles).toHaveLength(0);
+    expect(ariaLabel).toBe("Core Lab 12U (800mm)");
   });
 });

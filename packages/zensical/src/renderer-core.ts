@@ -42,21 +42,32 @@ export function resolveTooltipText(raw: string | null | undefined): string | nul
   return trimmed.length > 0 ? trimmed : null;
 }
 
-export interface RemovableNode {
+export interface RemovableTitleNode {
+  readonly textContent: string | null;
+  readonly parentNode?: unknown;
   remove(): void;
 }
 
 export interface QueryableRoot {
-  querySelectorAll(selector: string): Iterable<RemovableNode>;
+  getAttribute?(name: string): string | null;
+  setAttribute?(name: string, value: string): void;
+  querySelectorAll(selector: string): Iterable<RemovableTitleNode>;
 }
 
 /**
- * Strips native SVG <title> children from elements handled by the interactive
- * floating tooltip so browsers do not display duplicate tooltips on hover.
+ * Strips all native SVG <title> elements inside the mounted interactive SVG
+ * (including the root rack-name <title>) while preserving the root title text
+ * on aria-label so browsers never show delayed native tooltips over the UI.
  */
 export function stripInteractiveSvgTitles(root: QueryableRoot): number {
   let removed = 0;
-  for (const titleEl of root.querySelectorAll("[data-tooltip] > title")) {
+  for (const titleEl of root.querySelectorAll("title")) {
+    if (titleEl.parentNode === root) {
+      const titleText = resolveTooltipText(titleEl.textContent);
+      if (titleText && !resolveTooltipText(root.getAttribute?.("aria-label"))) {
+        root.setAttribute?.("aria-label", titleText);
+      }
+    }
     titleEl.remove();
     removed += 1;
   }
