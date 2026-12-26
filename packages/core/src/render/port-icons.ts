@@ -40,14 +40,14 @@ export function formatPortTooltip(params: {
   readonly connection?: PortConnectionInfo;
 }): string {
   const connector: PortConnector = params.port.connector ?? "rj45";
-  const base = `${params.deviceLabel} -- ${params.port.portId} (${formatConnectorLabel(connector)}, ${params.port.face})`;
+  const base = `${params.deviceLabel} \u2014 ${params.port.portId} (${formatConnectorLabel(connector)}, ${params.port.face})`;
   if (!params.connection) {
     return base;
   }
   const cableDesc = params.connection.cableLabel
     ? `${params.connection.cableId} (${params.connection.cableLabel})`
     : params.connection.cableId;
-  return `${base} - Connected: ${cableDesc} -> ${params.connection.remoteDeviceLabel}:${params.connection.remotePortId}`;
+  return `${base} \u2022 Connected: ${cableDesc} \u2192 ${params.connection.remoteDeviceLabel}:${params.connection.remotePortId}`;
 }
 
 export function portHitBox(connector: PortConnector): { width: number; height: number } {

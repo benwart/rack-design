@@ -141,8 +141,8 @@ describe("@rack-design/zensical renderer helpers", () => {
   });
 
   it("normalizes tooltip text safely without empty strings", () => {
-    expect(resolveTooltipText("  Switch -- eth1 (RJ45, front)  ")).toBe(
-      "Switch -- eth1 (RJ45, front)",
+    expect(resolveTooltipText("  Switch \u2014 eth1 (RJ45, front)  ")).toBe(
+      "Switch \u2014 eth1 (RJ45, front)",
     );
     expect(resolveTooltipText("   ")).toBeNull();
     expect(resolveTooltipText(null)).toBeNull();
@@ -152,7 +152,7 @@ describe("@rack-design/zensical renderer helpers", () => {
   it("strips all <title> elements inside mounted SVG while preserving aria-label", () => {
     const remainingTitles = [
       { textContent: "Core Lab 12U (800mm)", isRoot: true },
-      { textContent: "Switch -- eth1 (RJ45, front)", isRoot: false },
+      { textContent: "Switch \u2014 eth1 (RJ45, front)", isRoot: false },
     ];
     let ariaLabel: string | null = null;
     const fakeRoot = {

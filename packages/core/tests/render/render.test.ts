@@ -8,6 +8,7 @@ import {
   svgEl,
   THEME_PALETTE,
 } from "../../src/render/index.js";
+import { formatPortTooltip } from "../../src/render/port-icons.js";
 import { CABLE_DEFAULTS, CABLE_TYPES } from "../../src/standards.js";
 import type { RackSpec, RouteResult, RouterFn, SvgLayerName } from "../../src/types.js";
 
@@ -379,10 +380,20 @@ describe("composeRackSvg()", () => {
     });
 
     // Connected front port sw-1:eth1 -> srv-1:nic1 via c1
-    expect(svg).toContain("eth1 (RJ45, front)");
-    expect(svg).toContain("Connected: c1 -&gt; App Server 1U:nic1");
+    expect(svg).toContain("eth1 (RJ45, front) \u2022 Connected: c1 \u2192 App Server 1U:nic1");
     // Unconnected rear power port pdu-1:out2
-    expect(svg).toContain("Rear PDU -- out2 (IEC C13, rear)");
+    expect(svg).toContain("Rear PDU \u2014 out2 (IEC C13, rear)");
+    // Tooltips use proper Unicode arrows and punctuation, never ASCII combos
+    const tooltips = [...svg.matchAll(/data-tooltip="([^"]*)"/g)].map((m) => m[1] ?? "");
+    expect(tooltips.length).toBeGreaterThan(0);
+    for (const tip of tooltips) {
+      expect(tip).not.toContain("->");
+      expect(tip).not.toContain("-&gt;");
+      expect(tip).not.toContain("<->");
+      expect(tip).not.toContain("&lt;-&gt;");
+      expect(tip).not.toContain(" -- ");
+      expect(tip).not.toContain(" - Connected:");
+    }
     // Transparent hit targets present and rendered after cable layers
     expect(svg).toContain('pointer-events="all"');
     expect(svg).toContain('data-layer="port-hit-targets"');
@@ -394,6 +405,36 @@ describe("composeRackSvg()", () => {
     // XSS payload in sw-1 name is strictly escaped in port tooltips
     expect(svg).not.toContain("<script>");
     expect(svg).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+  });
+
+  it("formats port tooltips with Unicode em dash, bullet, and right arrow", () => {
+    const port = resolvePorts(SAMPLE_RACK).get("pdu-1:out2");
+    expect(port).toBeDefined();
+    if (!port) {
+      return;
+    }
+
+    const unconnected = formatPortTooltip({ deviceLabel: "Rear PDU", port });
+    expect(unconnected).toBe("Rear PDU \u2014 out2 (IEC C13, rear)");
+    expect(unconnected).not.toContain("--");
+    expect(unconnected).not.toContain("->");
+
+    const connected = formatPortTooltip({
+      deviceLabel: "Storage Node 01 (2U)",
+      port: { ...port, portId: "sfp1", connector: "sfp+", face: "rear" },
+      connection: {
+        cableId: "c-storage-sfp1",
+        cableLabel: "10G OM4",
+        remoteDeviceLabel: "Core 24P PoE Switch",
+        remotePortId: "sfp1",
+      },
+    });
+    expect(connected).toBe(
+      "Storage Node 01 (2U) \u2014 sfp1 (SFP+, rear) \u2022 Connected: c-storage-sfp1 (10G OM4) \u2192 Core 24P PoE Switch:sfp1",
+    );
+    expect(connected).not.toContain("--");
+    expect(connected).not.toContain("->");
+    expect(connected).not.toContain(" - Connected:");
   });
 });
 
