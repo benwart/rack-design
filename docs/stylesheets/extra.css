@@ -231,6 +231,10 @@
   height: auto;
 }
 
+.rack-annotator-img[hidden] {
+  display: none;
+}
+
 .rack-annotator-markers {
   position: absolute;
   inset: 0;
