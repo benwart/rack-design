@@ -21,8 +21,9 @@ Rack diagrams are authored inside ` ```rack ` fenced blocks in Markdown or passe
 | `generic-switch-24p-poe` | 1U | Front: `eth1`–`eth24`, `sfp1`–`sfp4`, `console`; Rear: `psu1` |
 | `generic-switch-48p` | 1U | Front: `eth1`–`eth48`, `sfp1`–`sfp4`; Rear: `psu1`, `psu2` |
 | `generic-patch-panel-24p` | 1U | Front: `p1`–`p24`; Rear: `rear-p1`–`rear-p24` |
-| `generic-server-1u` | 1U | Front: 10x 2.5" (2x5) NVMe bays, `vga-front`, `usb-front`; Rear: `ipmi`, `nic1`–`nic2`, `sfp1`–`sfp2`, `vga-rear`, `usb-rear`, `psu1`–`psu2` |
-| `generic-server-2u` | 2U | Front: 12x 3.5" (3x4) HDD bays, `vga-front`, `usb-front`; Rear: `ipmi`, `nic1`–`nic4`, `sfp1`–`sfp2`, `sas1`–`sas2`, `vga-rear`, `usb-rear`, `psu1`–`psu2` |
+| `generic-server-1u` | 1U | Front: 10x 2.5" (2x5) NVMe bays, `vga-front`, `usb-front`; Rear: `ipmi`, `nic1`–`nic2`, `sfp1`–`sfp2`, `vga-rear`, `usb-rear`, `psu1`–`psu2`, 2x LP PCIe (`slot-1`–`slot-2`) |
+| `generic-server-2u` | 2U | Front: 12x 3.5" (3x4) HDD bays, `vga-front`, `usb-front`; Rear: `ipmi`, `nic1`–`nic4`, `sfp1`–`sfp2`, `sas1`–`sas2`, `vga-rear`, `usb-rear`, `psu1`–`psu2`, 3x PCIe (`slot-1`–`slot-2` FH, `slot-3` LP) |
+| `generic-server-4u` | 4U | Front: 16x 3.5" (4x4) HDD bays, `vga-front`, `usb-front`; Rear: `ipmi`, `nic1`–`nic2`, `psu1`–`psu2`, 6x vertical FH PCIe (`slot-1`–`slot-6`) |
 | `generic-pdu-1u` | 1U | `out1`–`out8`, `inlet` |
 | `generic-kvm-1u` | 1U | `hdmi1`–`hdmi8`, `usb1`–`usb8`, `usb-front`, `vga-console`, `mgmt`, `psu1` |
 | `generic-ups-2u` | 2U | `out1`–`out6`, `mgmt`, `usb`, `inlet` |
@@ -40,7 +41,52 @@ Any device can declare front (or optional rear) hot-swap HDD/SSD/NVMe drive bays
 | `orientation` | `"horizontal" \| "vertical"` | No | Caddy orientation (auto-inferred from form factor, count, and U height) |
 | `face` | `"front" \| "rear"` | No | Face on which bays are rendered (default: `"front"`) |
 | `media` | `"hdd" \| "ssd" \| "nvme" \| "sas" \| "sata" \| "empty"` | No | Default media type for all bays |
-| `slots` | `DriveBaySlotSpec[]` | No | Per-bay overrides (`bay`, `populated`, `media`, `label`, `capacity`) |
+| `supportedInterfaces` | `("sata" \| "sas" \| "nvme")[]` | No | Optional backplane interface allow-list (enables interface validation) |
+| `maxSpeedGbps` | `number` | No | Optional backplane max link speed in Gbps |
+| `pcieGen` | `number` | No | Optional backplane NVMe PCIe generation (`1`–`7`) |
+| `pcieLanes` | `number` | No | Optional backplane NVMe PCIe lane width (`1 \| 2 \| 4 \| 8 \| 16`) |
+| `slots` | `DriveBaySlotSpec[]` | No | Per-bay overrides (`bay`, `populated`, `media`, `label`, `capacity`, `drive`, `adapter`) |
+
+### Built-In Generic Storage Drives
+
+Each bay in `driveBays.slots[]` accepts an optional `drive` slug (or inline object `{ formFactor, interface, speedGbps, pcieGen, pcieLanes, adapter }`). When `drive` is omitted, bays fall back gracefully to the simple `media`/`capacity` spec with zero validation errors or warnings.
+
+| Slug | Form Factor | Interface | Rating |
+| :--- | :---: | :---: | :--- |
+| `generic-hdd-3.5-sata` | `3.5"` | `sata` | 6 Gbps |
+| `generic-hdd-3.5-sas` | `3.5"` | `sas` | 12 Gbps |
+| `generic-ssd-2.5-sata` | `2.5"` | `sata` | 6 Gbps |
+| `generic-ssd-2.5-sas` | `2.5"` | `sas` | 12 Gbps |
+| `generic-ssd-2.5-nvme` | `2.5"` | `nvme` | 64 Gbps (PCIe Gen4 x4) |
+
+Mounting a `2.5"` drive in a `3.5"` bay requires `adapter: 2.5-to-3.5-caddy`.
+
+## PCIe Expansion Slots & Add-In Cards (`pcieSlots` / `cards`)
+
+Devices can declare rear (or front) PCIe expansion slots via `pcieSlots` (or inherit built-in server slots) and install add-in cards via `cards`. When `pcieSlots`/`cards` are omitted, rendering falls back cleanly with zero diagnostics.
+
+| `pcieSlots[]` Field | Type | Required | Description |
+| :--- | :--- | :---: | :--- |
+| `id` | `string` | Yes | Unique slot ID on the device (e.g. `slot-1`) |
+| `height` | `"full-height" \| "low-profile"` | Yes | Bracket height (`"half-height"` accepted as YAML alias for `"low-profile"`) |
+| `orientation` | `"horizontal" \| "vertical"` | No | Slot orientation (auto-inferred from chassis height) |
+| `maxSlotWidth` | `1 \| 2 \| 3 \| 4` | No | Maximum contiguous card width in slots (20.32 mm pitch) |
+| `lanes` / `pcieGen` | `number` | No | Electrical lane count (`1..16`) and PCIe generation (`1..7`) |
+| `maxPowerWatts` | `number` | No | Slot power delivery budget in Watts |
+| `face` | `"front" \| "rear"` | No | Face where slot is rendered (default: `"rear"`) |
+
+### Built-In Generic Add-In Cards
+
+| Slug | Height | Width | PCIe / Power | Ports |
+| :--- | :---: | :---: | :--- | :--- |
+| `generic-nic-2x10g-sfp+` | `low-profile` | 1-slot | Gen3 x8, 12W | `sfp1`, `sfp2` (SFP+ 10G) |
+| `generic-nic-4x1g-rj45` | `low-profile` | 1-slot | Gen2 x4, 8W | `eth1`–`eth4` (RJ45 1G) |
+| `generic-nic-2x25g-sfp28` | `low-profile` | 1-slot | Gen3 x8, 15W | `sfp1`, `sfp2` (SFP+ 25G) |
+| `generic-hba-2x-minisas` | `low-profile` | 1-slot | Gen3 x8, 14W | `sas1`, `sas2` (Mini-SAS 12G) |
+| `generic-gpu-2slot` | `full-height` | 2-slot | Gen4 x16, 300W | `hdmi1`, `hdmi2` (HDMI 48 Gbps) |
+| `generic-gpu-3slot` | `full-height` | 3-slot | Gen5 x16, 450W | `hdmi1`, `hdmi2` (HDMI 48 Gbps) |
+
+Installed card ports resolve automatically inside the card bracket and can be cabled via `deviceId:slotId/portId` (e.g. `srv-gpu:slot-3/sfp1`) or unqualified `deviceId:portId` when unambiguous, running through full connector, performance, and adapter validation.
 
 Example (1U 10x 2.5" NVMe + 2U 12x 3.5" storage):
 
@@ -143,6 +189,15 @@ The router validates every cable automatically and surfaces diagnostics in both 
 | `CABLE_SPEED_MISMATCH` | `warning` | Cable speed/bandwidth rating is lower than both endpoints, or explicit cable speed exceeds cable/port rating |
 | `CABLE_POWER_MISMATCH` | `warning` | Requested `powerWatts` or `poeWatts` exceeds the port or cable rating |
 | `ADAPTER_PERFORMANCE_LIMIT` | `warning` | Adapter `maxSpeedGbps`, `maxBandwidthGbps`, or `maxPowerWatts` caps the link below port or cable capability |
+| `PCIE_SLOT_UNKNOWN` | `error` | Installed card references a slot ID not defined on the device |
+| `PCIE_HEIGHT_INCOMPATIBLE` | `error` | `full-height` card installed in a `low-profile` slot |
+| `PCIE_WIDTH_OVERFLOW` | `error` | Multi-slot card exceeds `maxSlotWidth` or available contiguous slots |
+| `PCIE_SLOT_COLLISION` | `error` | Card overlaps one or more slots already occupied by another card |
+| `PCIE_PERF_MISMATCH` | `warning` | Card requires more PCIe lanes or a higher PCIe generation than the slot provides |
+| `PCIE_POWER_MISMATCH` | `warning` | Card power draw exceeds the slot's `maxPowerWatts` budget |
+| `DRIVE_FORM_FACTOR_INCOMPATIBLE` | `error` | 3.5" drive in 2.5" bay, or 2.5" drive in 3.5" bay without `adapter: 2.5-to-3.5-caddy` |
+| `DRIVE_INTERFACE_INCOMPATIBLE` | `error` | Drive interface (`sata`, `sas`, `nvme`) not in bay `supportedInterfaces` |
+| `DRIVE_SPEED_MISMATCH` | `warning` | Drive speed or PCIe generation/lanes exceeds bay backplane limits |
 
 ## Cable-Management Hardware Kinds
 

@@ -263,3 +263,178 @@ cables:
     fromAdapter: usb-c-to-hdmi
     label: Dock Display
 ```
+
+## PCIe Add-In Cards & Storage Slots
+
+A 2U GPU/compute node with a full-height **2-slot GPU** (`generic-gpu-2slot`), a low-profile **dual-port 10G SFP+ NIC** (`generic-nic-2x10g-sfp+`), cabled add-in card ports (`srv-gpu:slot-3/sfp1` and `srv-gpu:slot-1/hdmi1`), and validated 3.5" SAS/SATA storage bays (including a 2.5" SSD mounted with `adapter: 2.5-to-3.5-caddy`) renders cleanly with **0 errors and 0 warnings**.
+
+```rack
+name: PCIe Add-In Cards & Validated Storage Slots (Zero Errors)
+uTotal: 9
+widthMm: 800
+devices:
+  - id: sw-core
+    name: Core 24P Switch
+    slug: generic-switch-24p-poe
+    uStart: 9
+    uHeight: 1
+    face: front
+    isFullDepth: true
+  - id: kvm-1
+    name: 1U Console KVM
+    slug: generic-kvm-1u
+    uStart: 6
+    uHeight: 1
+    face: front
+    isFullDepth: true
+  - id: srv-gpu
+    name: 2U GPU Compute Node
+    slug: generic-server-2u
+    uStart: 3
+    uHeight: 2
+    face: front
+    isFullDepth: true
+    cards:
+      - slot: slot-1
+        slug: generic-gpu-2slot
+      - slot: slot-3
+        slug: generic-nic-2x10g-sfp+
+    driveBays:
+      formFactor: "3.5"
+      count: 12
+      rows: 3
+      cols: 4
+      supportedInterfaces: [sata, sas]
+      maxSpeedGbps: 12
+      slots:
+        - bay: 1
+          drive: generic-hdd-3.5-sas
+          capacity: 18TB
+        - bay: 2
+          drive: generic-hdd-3.5-sas
+          capacity: 18TB
+        - bay: 3
+          drive: generic-ssd-2.5-sata
+          adapter: 2.5-to-3.5-caddy
+          capacity: 1.92TB
+        - bay: 4
+          populated: false
+        - bay: 5
+          populated: false
+        - bay: 6
+          populated: false
+        - bay: 7
+          populated: false
+        - bay: 8
+          populated: false
+        - bay: 9
+          populated: false
+        - bay: 10
+          populated: false
+        - bay: 11
+          populated: false
+        - bay: 12
+          populated: false
+  - id: srv-nvme
+    name: 1U All-Flash Node
+    slug: generic-server-1u
+    uStart: 1
+    uHeight: 1
+    face: front
+    isFullDepth: true
+    cards:
+      - slot: slot-1
+        slug: generic-nic-2x10g-sfp+
+    driveBays:
+      formFactor: "2.5"
+      count: 10
+      supportedInterfaces: [nvme, sata]
+      maxSpeedGbps: 64
+      pcieGen: 4
+      pcieLanes: 4
+      slots:
+        - bay: 1
+          drive: generic-ssd-2.5-nvme
+          capacity: 3.84TB
+        - bay: 2
+          drive: generic-ssd-2.5-nvme
+          capacity: 3.84TB
+        - bay: 9
+          populated: false
+        - bay: 10
+          populated: false
+hardware:
+  - id: brush-7
+    kind: brush-passthrough
+    face: both
+    uStart: 7
+    uHeight: 1
+    areaMm2: 1800
+cables:
+  - id: c-gpu-uplink
+    type: fiber-om3-om4
+    from: srv-gpu:slot-3/sfp1
+    to: sw-core:sfp1
+    viaPassthroughId: brush-7
+    label: 10G Card Uplink
+  - id: c-nvme-uplink
+    type: dac-twinax
+    from: srv-nvme:slot-1/sfp1
+    to: sw-core:sfp2
+    viaPassthroughId: brush-7
+    label: 10G Flash Uplink
+  - id: c-gpu-display
+    type: hdmi
+    from: srv-gpu:slot-1/hdmi1
+    to: kvm-1:hdmi1
+    label: GPU HDMI
+```
+
+## Slot & Drive Validation Errors
+
+Installing a full-height 2-slot GPU into a 1U low-profile slot (`PCIE_HEIGHT_INCOMPATIBLE`, `PCIE_WIDTH_OVERFLOW`), colliding a second card with a 2-slot GPU (`PCIE_SLOT_COLLISION`), and placing a 3.5" HDD or NVMe SSD into a 2.5" SATA-only bay (`DRIVE_FORM_FACTOR_INCOMPATIBLE`, `DRIVE_INTERFACE_INCOMPATIBLE`, `DRIVE_SPEED_MISMATCH`) surface actionable diagnostics automatically.
+
+```rack
+name: Slot & Drive Validation Error Demo
+uTotal: 6
+widthMm: 800
+devices:
+  - id: srv-bad-1u
+    name: 1U Server (Slot & Drive Errors)
+    slug: generic-server-1u
+    uStart: 5
+    uHeight: 1
+    face: front
+    isFullDepth: true
+    cards:
+      - slot: slot-1
+        slug: generic-gpu-2slot
+    driveBays:
+      formFactor: "2.5"
+      count: 4
+      supportedInterfaces: [sata]
+      maxSpeedGbps: 6
+      slots:
+        - bay: 1
+          drive: generic-hdd-3.5-sata
+          capacity: 12TB
+        - bay: 2
+          drive: generic-ssd-2.5-nvme
+          capacity: 3.84TB
+        - bay: 3
+          populated: false
+        - bay: 4
+          populated: false
+  - id: srv-bad-2u
+    name: 2U Server (Multi-Slot Collision)
+    slug: generic-server-2u
+    uStart: 2
+    uHeight: 2
+    face: front
+    isFullDepth: true
+    cards:
+      - slot: slot-1
+        slug: generic-gpu-2slot
+      - slot: slot-2
+        slug: generic-nic-2x10g-sfp+
+```

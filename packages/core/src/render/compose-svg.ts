@@ -1,5 +1,7 @@
 import { isValidColor, validateImageHref } from "../dsl/validators.js";
+import { resolveDevicePcieSlots } from "../registry/pcie-layout.js";
 import { createDefaultRegistry } from "../registry/registry.js";
+import { buildPortIndex, lookupPort } from "../router/corridors.js";
 import {
   CABLE_DEFAULTS,
   CLEAR_OPENING_MM,
@@ -12,6 +14,7 @@ import {
   VERTICAL_HOLE_PITCH_MM,
 } from "../standards.js";
 import type {
+  AddInCardSpec,
   CableAdapterSpec,
   CableManagementItem,
   CableSpec,
@@ -19,17 +22,20 @@ import type {
   DevicePlacement,
   Diagnostic,
   DriveBayArraySpec,
+  PcieSlotSpec,
   PortalMarker,
   RackSpec,
   RenderOptions,
   ResolvedPort,
   RoutedSegment,
   RouteResult,
+  StorageDriveSpec,
   SvgLayerName,
   ViewFace,
   ViewMode,
 } from "../types.js";
 import { renderDriveBayArray } from "./drive-bays.js";
+import { renderPcieSlots } from "./pcie-slots.js";
 import {
   formatAdapterSummary,
   formatPortTooltip,
@@ -282,7 +288,10 @@ function renderDeviceOnFace(
   devicePorts: readonly ResolvedPort[],
   portTooltips: ReadonlyMap<string, string>,
   allowHttpsImages: boolean,
-  resolvedDriveBays?: DriveBayArraySpec,
+  resolvedDriveBays: DriveBayArraySpec | undefined,
+  resolvedPcieSlots: readonly PcieSlotSpec[],
+  resolveAddInCard: (slug: string) => AddInCardSpec | undefined,
+  resolveStorageDrive: (slug: string) => StorageDriveSpec | undefined,
 ): string {
   const panelLeft = sideChannelWidthMm(rack.widthMm);
   const yTop = uToTopYMm(rack.uTotal, device.uStart, device.uHeight);
@@ -343,9 +352,27 @@ function renderDeviceOnFace(
       deviceHeightMm: heightMm,
       driveBays: resolvedDriveBays,
       facePorts: devicePorts,
+      resolveStorageDrive,
     });
     if (baysSvg.length > 0) {
       parts.push(baysSvg);
+    }
+  }
+
+  // Render PCIe expansion slots and installed add-in cards underneath card ports
+  if (resolvedPcieSlots.length > 0) {
+    const pcieSvg = renderPcieSlots({
+      device,
+      deviceLabel: label,
+      face,
+      panelLeftMm: panelLeft,
+      deviceTopYMm: yTop,
+      deviceHeightMm: heightMm,
+      pcieSlots: resolvedPcieSlots,
+      resolveAddInCard,
+    });
+    if (pcieSvg.length > 0) {
+      parts.push(pcieSvg);
     }
   }
 
@@ -861,11 +888,22 @@ export function composeRackSvg(
   }
   const allowHttpsImages = options.allowHttpsImages ?? false;
   const routeResult = resolveRouteResult(rack, ports, options);
-  const fallbackRegistry = options.resolveDeviceMetadata ? undefined : createDefaultRegistry();
+  const fallbackRegistry =
+    options.resolveDeviceMetadata && options.resolveAddInCard && options.resolveStorageDrive
+      ? undefined
+      : createDefaultRegistry();
   const resolveMetadata = (slug: string): DeviceMetadata | undefined =>
     options.resolveDeviceMetadata
       ? options.resolveDeviceMetadata(slug)
       : fallbackRegistry?.getMetadata(slug);
+  const resolveAddInCard = (slug: string): AddInCardSpec | undefined =>
+    options.resolveAddInCard
+      ? options.resolveAddInCard(slug)
+      : fallbackRegistry?.getAddInCard(slug);
+  const resolveStorageDrive = (slug: string): StorageDriveSpec | undefined =>
+    options.resolveStorageDrive
+      ? options.resolveStorageDrive(slug)
+      : fallbackRegistry?.getStorageDrive(slug);
 
   const rackH = rackHeightMm(rack.uTotal);
   const faces: FaceOffset[] =
@@ -889,10 +927,13 @@ export function composeRackSvg(
   // Build port-to-cable connection index & formatted tooltip strings
   const deviceLabels = new Map<string, string>(rack.devices.map((d) => [d.id, d.name ?? d.id]));
   const cablesById = new Map<string, CableSpec>(rack.cables.map((c) => [c.id, c]));
+  const portIndex = buildPortIndex(ports);
   const portConnections = new Map<string, PortConnectionInfo>();
   for (const cable of rack.cables) {
-    const fromKey = `${cable.from.deviceId}:${cable.from.portId}`;
-    const toKey = `${cable.to.deviceId}:${cable.to.portId}`;
+    const resolvedFrom = lookupPort(ports, portIndex, cable.from);
+    const resolvedTo = lookupPort(ports, portIndex, cable.to);
+    const fromKey = resolvedFrom?.key ?? `${cable.from.deviceId}:${cable.from.portId}`;
+    const toKey = resolvedTo?.key ?? `${cable.to.deviceId}:${cable.to.portId}`;
     const fromDevLabel = deviceLabels.get(cable.from.deviceId) ?? cable.from.deviceId;
     const toDevLabel = deviceLabels.get(cable.to.deviceId) ?? cable.to.deviceId;
     if (!portConnections.has(fromKey)) {
@@ -900,7 +941,7 @@ export function composeRackSvg(
         cableId: cable.id,
         ...(cable.label !== undefined ? { cableLabel: cable.label } : {}),
         remoteDeviceLabel: toDevLabel,
-        remotePortId: cable.to.portId,
+        remotePortId: resolvedTo?.portId ?? cable.to.portId,
         ...(cable.fromAdapter !== undefined ? { adapter: cable.fromAdapter } : {}),
       });
     }
@@ -909,7 +950,7 @@ export function composeRackSvg(
         cableId: cable.id,
         ...(cable.label !== undefined ? { cableLabel: cable.label } : {}),
         remoteDeviceLabel: fromDevLabel,
-        remotePortId: cable.from.portId,
+        remotePortId: resolvedFrom?.portId ?? cable.from.portId,
         ...(cable.toAdapter !== undefined ? { adapter: cable.toAdapter } : {}),
       });
     }
@@ -981,7 +1022,9 @@ export function composeRackSvg(
 
     const devSvg = faceDevices
       .map((d) => {
-        const driveBays = d.driveBays ?? (d.slug ? resolveMetadata(d.slug)?.driveBays : undefined);
+        const meta = d.slug ? resolveMetadata(d.slug) : undefined;
+        const driveBays = d.driveBays ?? meta?.driveBays;
+        const pcieSlots = resolveDevicePcieSlots(d, meta);
         return renderDeviceOnFace(
           rack,
           d,
@@ -990,6 +1033,9 @@ export function composeRackSvg(
           portTooltips,
           allowHttpsImages,
           driveBays,
+          pcieSlots,
+          resolveAddInCard,
+          resolveStorageDrive,
         );
       })
       .join("");
@@ -1056,7 +1102,7 @@ export function composeRackSvg(
       const category = cable.category ?? CABLE_DEFAULTS[cable.type].category;
       const targetLayer = layerForCableCategory(category);
       if (cable.fromAdapter) {
-        const fromPort = ports.get(`${cable.from.deviceId}:${cable.from.portId}`);
+        const fromPort = lookupPort(ports, portIndex, cable.from);
         if (fromPort && fromPort.face === offset.face) {
           const bucket = segByLayer.get(targetLayer) ?? [];
           bucket.push(
@@ -1071,7 +1117,7 @@ export function composeRackSvg(
         }
       }
       if (cable.toAdapter) {
-        const toPort = ports.get(`${cable.to.deviceId}:${cable.to.portId}`);
+        const toPort = lookupPort(ports, portIndex, cable.to);
         if (toPort && toPort.face === offset.face) {
           const bucket = segByLayer.get(targetLayer) ?? [];
           bucket.push(

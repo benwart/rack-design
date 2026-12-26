@@ -82,12 +82,41 @@ export type DriveBayOrientation = "horizontal" | "vertical";
 
 export type DriveMediaType = "hdd" | "ssd" | "nvme" | "sas" | "sata" | "empty";
 
+export type DriveInterface = "sata" | "sas" | "nvme";
+
+export interface StorageDriveSpec {
+  readonly slug: string;
+  readonly name: string;
+  readonly formFactor: DriveBayFormFactor;
+  readonly media: Exclude<DriveMediaType, "empty">;
+  readonly interface: DriveInterface;
+  readonly speedGbps?: number;
+  readonly pcieGen?: number;
+  readonly pcieLanes?: number;
+  readonly defaultCapacity?: string;
+}
+
+export interface InlineDriveSpec {
+  readonly slug?: string;
+  readonly name?: string;
+  readonly formFactor?: DriveBayFormFactor;
+  readonly interface?: DriveInterface;
+  readonly speedGbps?: number;
+  readonly pcieGen?: number;
+  readonly pcieLanes?: number;
+  readonly adapter?: string;
+}
+
 export interface DriveBaySlotSpec {
   readonly bay: number;
   readonly populated?: boolean;
   readonly media?: DriveMediaType;
   readonly label?: string;
   readonly capacity?: string;
+  readonly drive?: string | InlineDriveSpec;
+  readonly adapter?: string;
+  readonly line?: number;
+  readonly column?: number;
 }
 
 export interface DriveBayArraySpec {
@@ -98,7 +127,57 @@ export interface DriveBayArraySpec {
   readonly orientation?: DriveBayOrientation;
   readonly face?: ViewFace;
   readonly media?: DriveMediaType;
+  readonly supportedInterfaces?: readonly DriveInterface[];
+  readonly maxSpeedGbps?: number;
+  readonly pcieGen?: number;
+  readonly pcieLanes?: number;
   readonly slots?: readonly DriveBaySlotSpec[];
+}
+
+export type PcieBracketHeight = "full-height" | "low-profile";
+
+export type PcieSlotWidth = 1 | 2 | 3 | 4;
+
+export type PcieSlotOrientation = "horizontal" | "vertical";
+
+export interface PcieSlotSpec {
+  readonly id: string;
+  readonly height: PcieBracketHeight;
+  readonly orientation?: PcieSlotOrientation;
+  readonly maxSlotWidth?: PcieSlotWidth;
+  readonly lanes?: number;
+  readonly pcieGen?: number;
+  readonly maxPowerWatts?: number;
+  readonly face?: ViewFace;
+  readonly dxMm?: number;
+  readonly dyMm?: number;
+  readonly nx?: number;
+  readonly ny?: number;
+}
+
+export interface AddInCardSpec {
+  readonly slug: string;
+  readonly name: string;
+  readonly height: PcieBracketHeight;
+  readonly slotWidth: PcieSlotWidth;
+  readonly lanes?: number;
+  readonly pcieGen?: number;
+  readonly powerWatts?: number;
+  readonly ports: readonly PortCoord[];
+}
+
+export interface InstalledCardSpec {
+  readonly slot: string;
+  readonly slug?: string;
+  readonly name?: string;
+  readonly height?: PcieBracketHeight;
+  readonly slotWidth?: PcieSlotWidth;
+  readonly lanes?: number;
+  readonly pcieGen?: number;
+  readonly powerWatts?: number;
+  readonly ports?: readonly PortCoord[];
+  readonly line?: number;
+  readonly column?: number;
 }
 
 export interface DeviceMetadata {
@@ -113,6 +192,7 @@ export interface DeviceMetadata {
   readonly frontPorts?: readonly DevicePortSpec[];
   readonly rearPorts?: readonly DevicePortSpec[];
   readonly driveBays?: DriveBayArraySpec;
+  readonly pcieSlots?: readonly PcieSlotSpec[];
 }
 
 export interface PortCoord {
@@ -168,6 +248,8 @@ export interface DevicePlacement {
   readonly color?: string;
   readonly ports?: readonly PortCoord[];
   readonly driveBays?: DriveBayArraySpec;
+  readonly pcieSlots?: readonly PcieSlotSpec[];
+  readonly cards?: readonly InstalledCardSpec[];
   readonly line?: number;
   readonly column?: number;
 }
@@ -343,5 +425,7 @@ export interface RenderOptions {
   readonly routeResult?: RouteResult;
   readonly router?: RouterFn;
   readonly resolveDeviceMetadata?: (slug: string) => DeviceMetadata | undefined;
+  readonly resolveAddInCard?: (slug: string) => AddInCardSpec | undefined;
+  readonly resolveStorageDrive?: (slug: string) => StorageDriveSpec | undefined;
   readonly title?: string;
 }

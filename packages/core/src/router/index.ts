@@ -8,7 +8,7 @@ import type {
   RouteResult,
   ViewFace,
 } from "../types.js";
-import { validateCableCompatibility } from "../validate/index.js";
+import { validateCableCompatibility, validateDeviceSlots } from "../validate/index.js";
 import {
   buildPortIndex,
   computePortExitStub,
@@ -327,7 +327,7 @@ function buildLegPolyline(
 export function routeCables(input: RouteInput): RouteResult {
   const layout = buildRackLayout(input.rack, input.hardware);
   const portIndex = buildPortIndex(input.ports);
-  const diagnostics: Diagnostic[] = [];
+  const diagnostics: Diagnostic[] = [...validateDeviceSlots(input.rack)];
   const plannedLegs: PlannedLeg[] = [];
   const corridors = new Map<string, CorridorAccumulator>();
   const brushPortalUsedXs = new Map<string, number[]>();

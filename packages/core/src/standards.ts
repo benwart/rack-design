@@ -30,6 +30,18 @@ export const TIA_569_FILL_WARN_RATIO = 0.4;
 /** Minimum dynamic bend multiplier (8-10x OD) for cables on sliding CMAs. */
 export const CMA_DYNAMIC_BEND_MULTIPLIER = 8;
 
+/** Standard PCIe CEM / ATX expansion slot pitch in millimeters (0.800 in). */
+export const PCIE_SLOT_PITCH_MM = 20.32;
+
+/** Nominal full-height PCIe bracket length in millimeters. */
+export const PCIE_FULL_HEIGHT_BRACKET_MM = 120.0;
+
+/** Nominal low-profile (half-height) PCIe bracket length in millimeters. */
+export const PCIE_LOW_PROFILE_BRACKET_MM = 79.2;
+
+/** Single-slot PCIe bracket faceplate thickness inside the 20.32 mm pitch. */
+export const PCIE_BRACKET_THICKNESS_MM = 18.4;
+
 export function sideChannelWidthMm(rackWidthMm: RackWidthMm): number {
   return SIDE_CHANNEL_WIDTH_MM[rackWidthMm];
 }

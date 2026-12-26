@@ -55,6 +55,12 @@ export function renderRack(yamlSource: string, options: RenderRackOptions = {}):
     ...(options.registry && !options.resolveDeviceMetadata
       ? { resolveDeviceMetadata: (slug) => options.registry?.getMetadata(slug) }
       : {}),
+    ...(options.registry && !options.resolveAddInCard
+      ? { resolveAddInCard: (slug) => options.registry?.getAddInCard(slug) }
+      : {}),
+    ...(options.registry && !options.resolveStorageDrive
+      ? { resolveStorageDrive: (slug) => options.registry?.getStorageDrive(slug) }
+      : {}),
     routeResult,
   });
 

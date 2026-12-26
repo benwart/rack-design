@@ -8,6 +8,12 @@ import type {
   ResolvedPort,
   ViewFace,
 } from "../types.js";
+import {
+  computePcieSlotGeometries,
+  resolveCardPorts,
+  resolveDevicePcieSlots,
+  resolveInstalledCards,
+} from "./pcie-layout.js";
 import { createDefaultRegistry, type DeviceRegistry } from "./registry.js";
 
 const EDGE_MARGIN_MM = 28;
@@ -156,6 +162,29 @@ export function resolvePorts(
     for (const coord of coords) {
       const port = resolveCoord(device, coord, panelLeftMm, deviceTopYMm, deviceHeightMm);
       resolved.set(port.key, port);
+    }
+
+    if (device.cards && device.cards.length > 0) {
+      const metadata = device.slug ? registry.getMetadata(device.slug) : undefined;
+      const pcieSlots = resolveDevicePcieSlots(device, metadata);
+      if (pcieSlots.length > 0) {
+        const slotGeoms = computePcieSlotGeometries({
+          slots: pcieSlots,
+          panelLeftMm,
+          deviceTopYMm,
+          deviceHeightMm,
+        });
+        const installedCards = resolveInstalledCards({
+          device,
+          slotGeometries: slotGeoms,
+          resolveAddInCard: (slug) => registry.getAddInCard(slug),
+        });
+        for (const card of installedCards) {
+          for (const cardPort of resolveCardPorts(device.id, card)) {
+            resolved.set(cardPort.key, cardPort);
+          }
+        }
+      }
     }
   }
 

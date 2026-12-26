@@ -1,5 +1,5 @@
-import type { DeviceMetadata, PortOverlay } from "../types.js";
-import { BUILTIN_DEVICES } from "./builtins.js";
+import type { AddInCardSpec, DeviceMetadata, PortOverlay, StorageDriveSpec } from "../types.js";
+import { BUILTIN_ADD_IN_CARDS, BUILTIN_DEVICES, BUILTIN_STORAGE_DRIVES } from "./builtins.js";
 
 export interface DeviceRegistryOptions {
   readonly includeBuiltins?: boolean;
@@ -8,12 +8,20 @@ export interface DeviceRegistryOptions {
 export class DeviceRegistry {
   private readonly metadataBySlug = new Map<string, DeviceMetadata>();
   private readonly overlaysBySlug = new Map<string, PortOverlay>();
+  private readonly addInCardsBySlug = new Map<string, AddInCardSpec>();
+  private readonly storageDrivesBySlug = new Map<string, StorageDriveSpec>();
 
   constructor(options: DeviceRegistryOptions = {}) {
     if (options.includeBuiltins ?? true) {
       for (const entry of BUILTIN_DEVICES) {
         this.registerMetadata(entry.metadata);
         this.registerOverlay(entry.overlay);
+      }
+      for (const card of BUILTIN_ADD_IN_CARDS) {
+        this.registerAddInCard(card);
+      }
+      for (const drive of BUILTIN_STORAGE_DRIVES) {
+        this.registerStorageDrive(drive);
       }
     }
   }
@@ -26,6 +34,14 @@ export class DeviceRegistry {
     this.overlaysBySlug.set(overlay.slug, overlay);
   }
 
+  registerAddInCard(card: AddInCardSpec): void {
+    this.addInCardsBySlug.set(card.slug, card);
+  }
+
+  registerStorageDrive(drive: StorageDriveSpec): void {
+    this.storageDrivesBySlug.set(drive.slug, drive);
+  }
+
   getMetadata(slug: string): DeviceMetadata | undefined {
     return this.metadataBySlug.get(slug);
   }
@@ -34,9 +50,25 @@ export class DeviceRegistry {
     return this.overlaysBySlug.get(slug);
   }
 
+  getAddInCard(slug: string): AddInCardSpec | undefined {
+    return this.addInCardsBySlug.get(slug);
+  }
+
+  getStorageDrive(slug: string): StorageDriveSpec | undefined {
+    return this.storageDrivesBySlug.get(slug);
+  }
+
   listSlugs(): readonly string[] {
     const slugs = new Set<string>([...this.metadataBySlug.keys(), ...this.overlaysBySlug.keys()]);
     return [...slugs].sort();
+  }
+
+  listAddInCardSlugs(): readonly string[] {
+    return [...this.addInCardsBySlug.keys()].sort();
+  }
+
+  listStorageDriveSlugs(): readonly string[] {
+    return [...this.storageDrivesBySlug.keys()].sort();
   }
 }
 

@@ -7,6 +7,11 @@ export {
   resolveDriveBayGrid,
 } from "./drive-bays.js";
 export {
+  formatInstalledCardTooltip,
+  formatPcieSlotTooltip,
+  renderPcieSlots,
+} from "./pcie-slots.js";
+export {
   escapeXml,
   fmtNum,
   isSafeSvgPathD,

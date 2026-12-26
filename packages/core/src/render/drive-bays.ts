@@ -3,12 +3,14 @@ import type {
   DriveBayFormFactor,
   DriveBayOrientation,
   DriveBaySlotSpec,
+  DriveInterface,
   DriveMediaType,
   ResolvedPort,
+  StorageDriveSpec,
   ViewFace,
 } from "../types.js";
 import { portHitBox } from "./port-icons.js";
-import { escapeXml, fmtNum, sanitizeSvgId, svgEl } from "./svg-escape.js";
+import { fmtNum, sanitizeSvgId, svgEl } from "./svg-escape.js";
 
 const MEDIA_LABELS: Readonly<Record<DriveMediaType, string>> = {
   hdd: "HDD",
@@ -61,14 +63,51 @@ export function formatDriveBayTooltip(params: {
   readonly media?: DriveMediaType;
   readonly capacity?: string;
   readonly slotLabel?: string;
+  readonly driveSlug?: string;
+  readonly driveName?: string;
+  readonly driveInterface?: DriveInterface;
+  readonly speedGbps?: number;
+  readonly pcieGen?: number;
+  readonly pcieLanes?: number;
+  readonly adapter?: string;
+  readonly supportedInterfaces?: readonly DriveInterface[];
 }): string {
   const bayHead = params.slotLabel ? `Bay ${params.bay}: ${params.slotLabel}` : `Bay ${params.bay}`;
   if (!params.populated || params.media === "empty") {
-    return `${params.deviceLabel} \u2014 ${bayHead} (${params.formFactor}" Empty, ${params.face})`;
+    const ifaceHint =
+      params.supportedInterfaces && params.supportedInterfaces.length > 0
+        ? `, ${params.supportedInterfaces.map((i) => i.toUpperCase()).join("/")}`
+        : "";
+    return `${params.deviceLabel} \u2014 ${bayHead} (${params.formFactor}" Empty${ifaceHint}, ${params.face})`;
   }
   const mediaText = params.media ? formatDriveMediaLabel(params.media) : "Drive";
   const specText = params.capacity ? `${mediaText} \u2013 ${params.capacity}` : mediaText;
-  return `${params.deviceLabel} \u2014 ${bayHead} (${params.formFactor}" ${specText}, ${params.face})`;
+  const parts: string[] = [
+    `${params.deviceLabel} \u2014 ${bayHead} (${params.formFactor}" ${specText}, ${params.face})`,
+  ];
+  const driveDesc = params.driveName ?? params.driveSlug;
+  if (driveDesc) {
+    parts.push(driveDesc);
+  }
+  const busSpecs: string[] = [];
+  if (params.driveInterface) {
+    busSpecs.push(params.driveInterface.toUpperCase());
+  }
+  if (params.speedGbps !== undefined) {
+    busSpecs.push(`${params.speedGbps} Gbps`);
+  }
+  if (params.pcieGen !== undefined || params.pcieLanes !== undefined) {
+    const gen = params.pcieGen !== undefined ? `Gen${params.pcieGen}` : "";
+    const lanes = params.pcieLanes !== undefined ? `x${params.pcieLanes}` : "";
+    busSpecs.push(`PCIe ${[gen, lanes].filter(Boolean).join(" ")}`);
+  }
+  if (busSpecs.length > 0) {
+    parts.push(busSpecs.join(", "));
+  }
+  if (params.adapter) {
+    parts.push(`Adapter: ${params.adapter}`);
+  }
+  return parts.join(" \u2022 ");
 }
 
 export function resolveDriveBayGrid(spec: DriveBayArraySpec, uHeight: number): DriveBayGrid {
@@ -395,6 +434,7 @@ export interface RenderDriveBaysParams {
   readonly deviceHeightMm: number;
   readonly driveBays: DriveBayArraySpec;
   readonly facePorts: readonly ResolvedPort[];
+  readonly resolveStorageDrive?: (slug: string) => StorageDriveSpec | undefined;
 }
 
 export function renderDriveBayArray(params: RenderDriveBaysParams): string {
@@ -454,8 +494,23 @@ export function renderDriveBayArray(params: RenderDriveBaysParams): string {
     const y = startY + row * (cellH + gapY);
 
     const slot = slotByBay.get(bayNum);
-    const media: DriveMediaType | undefined = slot?.media ?? defaultMedia;
-    const populated = slot?.populated ?? media !== "empty";
+    const driveSlug =
+      slot?.drive !== undefined
+        ? typeof slot.drive === "string"
+          ? slot.drive
+          : slot.drive.slug
+        : undefined;
+    const inlineDrive = slot?.drive && typeof slot.drive === "object" ? slot.drive : undefined;
+    const catalogDrive =
+      driveSlug && params.resolveStorageDrive ? params.resolveStorageDrive(driveSlug) : undefined;
+    const driveInterface = inlineDrive?.interface ?? catalogDrive?.interface;
+    const speedGbps = inlineDrive?.speedGbps ?? catalogDrive?.speedGbps;
+    const pcieGen = inlineDrive?.pcieGen ?? catalogDrive?.pcieGen;
+    const pcieLanes = inlineDrive?.pcieLanes ?? catalogDrive?.pcieLanes;
+    const adapter = slot?.adapter ?? inlineDrive?.adapter;
+
+    const media: DriveMediaType | undefined = slot?.media ?? catalogDrive?.media ?? defaultMedia;
+    const populated = slot?.populated ?? (slot?.drive !== undefined ? true : media !== "empty");
     const effectiveMedia: DriveMediaType | undefined = populated ? media : "empty";
 
     const tooltip = formatDriveBayTooltip({
@@ -467,6 +522,20 @@ export function renderDriveBayArray(params: RenderDriveBaysParams): string {
       ...(effectiveMedia !== undefined ? { media: effectiveMedia } : {}),
       ...(slot?.capacity !== undefined ? { capacity: slot.capacity } : {}),
       ...(slot?.label !== undefined ? { slotLabel: slot.label } : {}),
+      ...(driveSlug !== undefined ? { driveSlug } : {}),
+      ...(inlineDrive?.name !== undefined
+        ? { driveName: inlineDrive.name }
+        : catalogDrive?.name !== undefined
+          ? { driveName: catalogDrive.name }
+          : {}),
+      ...(driveInterface !== undefined ? { driveInterface } : {}),
+      ...(speedGbps !== undefined ? { speedGbps } : {}),
+      ...(pcieGen !== undefined ? { pcieGen } : {}),
+      ...(pcieLanes !== undefined ? { pcieLanes } : {}),
+      ...(adapter !== undefined ? { adapter } : {}),
+      ...(params.driveBays.supportedInterfaces !== undefined
+        ? { supportedInterfaces: params.driveBays.supportedInterfaces }
+        : {}),
     });
 
     const bodySvg =
@@ -483,12 +552,13 @@ export function renderDriveBayArray(params: RenderDriveBaysParams): string {
           "data-form-factor": params.driveBays.formFactor,
           "data-populated": String(populated),
           "data-media": effectiveMedia ?? "drive",
+          "data-drive-slug": driveSlug ? sanitizeSvgId(driveSlug) : undefined,
           "data-tooltip": tooltip,
           tabindex: "0",
           role: "img",
           "aria-label": tooltip,
         },
-        `${bodySvg}${svgEl("title", {}, escapeXml(tooltip))}`,
+        bodySvg,
       ),
     );
   }

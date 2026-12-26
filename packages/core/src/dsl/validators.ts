@@ -6,11 +6,18 @@ export const MAX_CABLES = 1000;
 export const MAX_DRIVE_BAYS = 64;
 export const MAX_DRIVE_BAY_TEXT_LEN = 64;
 export const MAX_ADAPTER_LABEL_LEN = 64;
+export const MAX_PCIE_SLOTS = 32;
+export const MAX_INSTALLED_CARDS = 32;
+export const MAX_CARD_PORTS = 16;
+export const MAX_PCIE_GEN = 7;
+export const MAX_PCIE_LANES = 16;
 export const MAX_SPEED_GBPS = 10_000;
 export const MAX_BANDWIDTH_GBPS = 10_000;
 export const MAX_POWER_WATTS = 100_000;
 
 export const ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
+export const PORT_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}(?:\/[a-zA-Z0-9_-]{1,64})?$/;
+export const SLUG_PATTERN = /^[a-zA-Z0-9._+-]{1,64}$/;
 export const HEX_COLOR_PATTERN = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: intentional security validation for ASCII control chars
 const UNSAFE_DRIVE_TEXT_PATTERN = /[<>]|[\u0000-\u001F\u007F]/;
@@ -124,6 +131,14 @@ export function utf8ByteLength(text: string): number {
 
 export function isValidId(value: string): boolean {
   return ID_PATTERN.test(value);
+}
+
+export function isValidPortId(value: string): boolean {
+  return PORT_ID_PATTERN.test(value);
+}
+
+export function isValidSlug(value: string): boolean {
+  return SLUG_PATTERN.test(value) && !value.includes("..");
 }
 
 export function isValidDriveBayText(value: string): boolean {

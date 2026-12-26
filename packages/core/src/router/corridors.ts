@@ -33,9 +33,29 @@ export function buildPortIndex(
   ports: ReadonlyMap<string, ResolvedPort>,
 ): ReadonlyMap<string, ResolvedPort> {
   const index = new Map<string, ResolvedPort>();
+  const cardAliases = new Map<string, ResolvedPort | null>();
+
   for (const port of ports.values()) {
     index.set(`${port.deviceId}\0${port.portId}`, port);
+    const slashIdx = port.portId.indexOf("/");
+    if (slashIdx > 0 && slashIdx < port.portId.length - 1) {
+      const shortPortId = port.portId.slice(slashIdx + 1);
+      const aliasKey = `${port.deviceId}\0${shortPortId}`;
+      if (cardAliases.has(aliasKey)) {
+        // Ambiguous across multiple cards on the same device: disable unqualified alias
+        cardAliases.set(aliasKey, null);
+      } else {
+        cardAliases.set(aliasKey, port);
+      }
+    }
   }
+
+  for (const [aliasKey, port] of cardAliases.entries()) {
+    if (port && !index.has(aliasKey)) {
+      index.set(aliasKey, port);
+    }
+  }
+
   return index;
 }
 

@@ -24,8 +24,15 @@ import type {
   DriveBayFormFactor,
   DriveBayOrientation,
   DriveBaySlotSpec,
+  DriveInterface,
   DriveMediaType,
   ExitDirection,
+  InlineDriveSpec,
+  InstalledCardSpec,
+  PcieBracketHeight,
+  PcieSlotOrientation,
+  PcieSlotSpec,
+  PcieSlotWidth,
   PortConnector,
   PortCoord,
   PortRef,
@@ -40,13 +47,20 @@ import {
   isValidColor,
   isValidDriveBayText,
   isValidId,
+  isValidPortId,
   isValidSafeLabel,
+  isValidSlug,
   MAX_ADAPTER_LABEL_LEN,
   MAX_BANDWIDTH_GBPS,
   MAX_CABLES,
+  MAX_CARD_PORTS,
   MAX_DEVICES,
   MAX_DRIVE_BAYS,
   MAX_HARDWARE,
+  MAX_INSTALLED_CARDS,
+  MAX_PCIE_GEN,
+  MAX_PCIE_LANES,
+  MAX_PCIE_SLOTS,
   MAX_POWER_WATTS,
   MAX_SPEED_GBPS,
   MAX_YAML_ALIAS_COUNT,
@@ -73,6 +87,9 @@ const VALID_SIDES: ReadonlySet<string> = new Set(["left", "right", "both", "top"
 const VALID_EXIT_DIRS: ReadonlySet<string> = new Set(["up", "down", "left", "right", "out"]);
 const VALID_DRIVE_FORM_FACTORS: ReadonlySet<string> = new Set(["2.5", "3.5"]);
 const VALID_DRIVE_ORIENTATIONS: ReadonlySet<string> = new Set(["horizontal", "vertical"]);
+const VALID_DRIVE_INTERFACES: ReadonlySet<string> = new Set(["sata", "sas", "nvme"]);
+const VALID_PCIE_ORIENTATIONS: ReadonlySet<string> = new Set(["horizontal", "vertical"]);
+const VALID_PCIE_LANES: ReadonlySet<number> = new Set([1, 2, 4, 8, 16]);
 const VALID_DRIVE_MEDIA: ReadonlySet<string> = new Set([
   "hdd",
   "ssd",
@@ -610,6 +627,492 @@ function parsePortCoords(ctx: ParseContext, seqNode: Node | undefined): PortCoor
   return ports;
 }
 
+function normalizePcieHeight(raw: string): PcieBracketHeight | undefined {
+  if (raw === "full-height") {
+    return "full-height";
+  }
+  if (raw === "low-profile" || raw === "half-height") {
+    return "low-profile";
+  }
+  return undefined;
+}
+
+function readPcieSlotWidth(
+  ctx: ParseContext,
+  map: YAMLMap,
+  keys: readonly string[],
+): PcieSlotWidth | undefined {
+  const field = readNumber(ctx, map, keys);
+  if (field.value === undefined) {
+    return undefined;
+  }
+  if (!Number.isInteger(field.value) || field.value < 1 || field.value > 4) {
+    addError(
+      ctx,
+      "INVALID_PCIE_SLOT_WIDTH",
+      `Field '${keys[0]}' must be an integer between 1 and 4, got ${field.value}`,
+      field.node,
+    );
+    return undefined;
+  }
+  return field.value as PcieSlotWidth;
+}
+
+function readPcieLanes(
+  ctx: ParseContext,
+  map: YAMLMap,
+  keys: readonly string[],
+): number | undefined {
+  const field = readNumber(ctx, map, keys);
+  if (field.value === undefined) {
+    return undefined;
+  }
+  if (
+    !Number.isInteger(field.value) ||
+    field.value < 1 ||
+    field.value > MAX_PCIE_LANES ||
+    !VALID_PCIE_LANES.has(field.value)
+  ) {
+    addError(
+      ctx,
+      "INVALID_PCIE_SPEC",
+      `Field '${keys[0]}' must be one of 1, 2, 4, 8, 16, got ${field.value}`,
+      field.node,
+    );
+    return undefined;
+  }
+  return field.value;
+}
+
+function readPcieGen(ctx: ParseContext, map: YAMLMap, keys: readonly string[]): number | undefined {
+  const field = readNumber(ctx, map, keys);
+  if (field.value === undefined) {
+    return undefined;
+  }
+  if (!Number.isInteger(field.value) || field.value < 1 || field.value > MAX_PCIE_GEN) {
+    addError(
+      ctx,
+      "INVALID_PCIE_SPEC",
+      `Field '${keys[0]}' must be an integer between 1 and ${MAX_PCIE_GEN}, got ${field.value}`,
+      field.node,
+    );
+    return undefined;
+  }
+  return field.value;
+}
+
+function parsePcieSlots(ctx: ParseContext, seqNode: Node | undefined): PcieSlotSpec[] | undefined {
+  if (!seqNode) {
+    return undefined;
+  }
+  if (!isSeq(seqNode)) {
+    addError(ctx, "INVALID_TYPE", "Field 'pcieSlots' must be a sequence", seqNode);
+    return undefined;
+  }
+  if (seqNode.items.length > MAX_PCIE_SLOTS) {
+    addError(
+      ctx,
+      "MAX_PCIE_SLOTS_EXCEEDED",
+      `PCIe slot count (${seqNode.items.length}) exceeds maximum of ${MAX_PCIE_SLOTS}`,
+      seqNode,
+    );
+    return undefined;
+  }
+
+  const slots: PcieSlotSpec[] = [];
+  const seenIds = new Set<string>();
+
+  for (const item of seqNode.items) {
+    if (!isMap(item)) {
+      addError(ctx, "INVALID_TYPE", "PCIe slot entry must be a mapping", item);
+      continue;
+    }
+
+    const idField = readString(ctx, item, ["id"], true);
+    let idValid = false;
+    if (idField.value !== undefined) {
+      if (!isValidId(idField.value)) {
+        addError(ctx, "INVALID_ID", `Invalid PCIe slot id '${idField.value}'`, idField.node);
+      } else if (seenIds.has(idField.value)) {
+        addError(ctx, "DUPLICATE_ID", `Duplicate PCIe slot id '${idField.value}'`, idField.node);
+      } else {
+        seenIds.add(idField.value);
+        idValid = true;
+      }
+    }
+
+    const heightField = readString(ctx, item, ["height"], true);
+    let height: PcieBracketHeight | undefined;
+    if (heightField.value !== undefined) {
+      height = normalizePcieHeight(heightField.value);
+      if (!height) {
+        addError(
+          ctx,
+          "INVALID_PCIE_HEIGHT",
+          `Invalid PCIe bracket height '${heightField.value}'; expected 'full-height', 'low-profile', or 'half-height'`,
+          heightField.node,
+        );
+      }
+    }
+
+    const orientField = readString(ctx, item, ["orientation"]);
+    let orientation: PcieSlotOrientation | undefined;
+    if (orientField.value !== undefined) {
+      if (VALID_PCIE_ORIENTATIONS.has(orientField.value)) {
+        orientation = orientField.value as PcieSlotOrientation;
+      } else {
+        addError(
+          ctx,
+          "INVALID_PCIE_ORIENTATION",
+          `Invalid PCIe slot orientation '${orientField.value}'`,
+          orientField.node,
+        );
+      }
+    }
+
+    const maxSlotWidth = readPcieSlotWidth(ctx, item, ["maxSlotWidth", "max_slot_width"]);
+    const lanes = readPcieLanes(ctx, item, ["lanes"]);
+    const pcieGen = readPcieGen(ctx, item, ["pcieGen", "pcie_gen"]);
+    const maxPowerWatts = readBoundedPositiveNumber(
+      ctx,
+      item,
+      ["maxPowerWatts", "max_power_watts"],
+      MAX_POWER_WATTS,
+      "INVALID_PERF_SPEC",
+    );
+
+    const faceField = readString(ctx, item, ["face"]);
+    let face: ViewFace | undefined;
+    if (faceField.value !== undefined) {
+      if (VALID_FACES.has(faceField.value)) {
+        face = faceField.value as ViewFace;
+      } else {
+        addError(
+          ctx,
+          "INVALID_FACE",
+          `Invalid PCIe slot face '${faceField.value}'`,
+          faceField.node,
+        );
+      }
+    }
+
+    const dxMm = readNumber(ctx, item, ["dxMm", "dx_mm"]).value;
+    const dyMm = readNumber(ctx, item, ["dyMm", "dy_mm"]).value;
+    const nx = readNumber(ctx, item, ["nx"]).value;
+    const ny = readNumber(ctx, item, ["ny"]).value;
+
+    if (idValid && idField.value !== undefined && height !== undefined) {
+      slots.push({
+        id: idField.value,
+        height,
+        ...(orientation !== undefined ? { orientation } : {}),
+        ...(maxSlotWidth !== undefined ? { maxSlotWidth } : {}),
+        ...(lanes !== undefined ? { lanes } : {}),
+        ...(pcieGen !== undefined ? { pcieGen } : {}),
+        ...(maxPowerWatts !== undefined ? { maxPowerWatts } : {}),
+        ...(face !== undefined ? { face } : {}),
+        ...(dxMm !== undefined ? { dxMm } : {}),
+        ...(dyMm !== undefined ? { dyMm } : {}),
+        ...(nx !== undefined ? { nx } : {}),
+        ...(ny !== undefined ? { ny } : {}),
+      });
+    }
+  }
+
+  return slots;
+}
+
+function parseInstalledCards(
+  ctx: ParseContext,
+  seqNode: Node | undefined,
+): InstalledCardSpec[] | undefined {
+  if (!seqNode) {
+    return undefined;
+  }
+  if (!isSeq(seqNode)) {
+    addError(ctx, "INVALID_TYPE", "Field 'cards' must be a sequence", seqNode);
+    return undefined;
+  }
+  if (seqNode.items.length > MAX_INSTALLED_CARDS) {
+    addError(
+      ctx,
+      "MAX_INSTALLED_CARDS_EXCEEDED",
+      `Installed card count (${seqNode.items.length}) exceeds maximum of ${MAX_INSTALLED_CARDS}`,
+      seqNode,
+    );
+    return undefined;
+  }
+
+  const cards: InstalledCardSpec[] = [];
+  for (const item of seqNode.items) {
+    if (!isMap(item)) {
+      addError(ctx, "INVALID_TYPE", "Installed card entry must be a mapping", item);
+      continue;
+    }
+    const pos = posOf(ctx, item);
+    const slotField = readString(ctx, item, ["slot"], true);
+    let slotValid = false;
+    if (slotField.value !== undefined) {
+      if (!isValidId(slotField.value)) {
+        addError(ctx, "INVALID_ID", `Invalid card slot id '${slotField.value}'`, slotField.node);
+      } else {
+        slotValid = true;
+      }
+    }
+
+    const slugField = readString(ctx, item, ["slug"]);
+    let slug: string | undefined;
+    if (slugField.value !== undefined) {
+      if (isValidSlug(slugField.value)) {
+        slug = slugField.value;
+      } else {
+        addError(ctx, "INVALID_SLUG", `Invalid card slug '${slugField.value}'`, slugField.node);
+      }
+    }
+
+    const nameField = readString(ctx, item, ["name"]);
+    let name: string | undefined;
+    if (nameField.value !== undefined) {
+      if (isValidSafeLabel(nameField.value, MAX_ADAPTER_LABEL_LEN)) {
+        name = nameField.value.trim();
+      } else {
+        addError(
+          ctx,
+          "INVALID_CARD_NAME",
+          `Card name must be 1..${MAX_ADAPTER_LABEL_LEN} XML-safe characters without '<', '>', or control characters`,
+          nameField.node,
+        );
+      }
+    }
+
+    const heightField = readString(ctx, item, ["height"]);
+    let height: PcieBracketHeight | undefined;
+    if (heightField.value !== undefined) {
+      height = normalizePcieHeight(heightField.value);
+      if (!height) {
+        addError(
+          ctx,
+          "INVALID_PCIE_HEIGHT",
+          `Invalid card bracket height '${heightField.value}'; expected 'full-height', 'low-profile', or 'half-height'`,
+          heightField.node,
+        );
+      }
+    }
+
+    const slotWidth = readPcieSlotWidth(ctx, item, ["slotWidth", "slot_width"]);
+    const lanes = readPcieLanes(ctx, item, ["lanes"]);
+    const pcieGen = readPcieGen(ctx, item, ["pcieGen", "pcie_gen"]);
+    const powerWatts = readBoundedPositiveNumber(
+      ctx,
+      item,
+      ["powerWatts", "power_watts"],
+      MAX_POWER_WATTS,
+      "INVALID_PERF_SPEC",
+    );
+
+    const portsNode = getFieldNode(item, ["ports"]);
+    let ports: PortCoord[] | undefined;
+    if (portsNode) {
+      if (isSeq(portsNode) && portsNode.items.length > MAX_CARD_PORTS) {
+        addError(
+          ctx,
+          "MAX_CARD_PORTS_EXCEEDED",
+          `Card port count (${portsNode.items.length}) exceeds maximum of ${MAX_CARD_PORTS}`,
+          portsNode,
+        );
+      } else {
+        ports = parsePortCoords(ctx, portsNode);
+      }
+    }
+
+    if (slotValid && slotField.value !== undefined) {
+      cards.push({
+        slot: slotField.value,
+        ...(slug !== undefined ? { slug } : {}),
+        ...(name !== undefined ? { name } : {}),
+        ...(height !== undefined ? { height } : {}),
+        ...(slotWidth !== undefined ? { slotWidth } : {}),
+        ...(lanes !== undefined ? { lanes } : {}),
+        ...(pcieGen !== undefined ? { pcieGen } : {}),
+        ...(powerWatts !== undefined ? { powerWatts } : {}),
+        ...(ports !== undefined ? { ports } : {}),
+        line: pos.line,
+        column: pos.column,
+      });
+    }
+  }
+
+  return cards;
+}
+
+function parseSupportedDriveInterfaces(
+  ctx: ParseContext,
+  seqNode: Node | undefined,
+): DriveInterface[] | undefined {
+  if (!seqNode) {
+    return undefined;
+  }
+  if (!isSeq(seqNode)) {
+    addError(ctx, "INVALID_TYPE", "Field 'supportedInterfaces' must be a sequence", seqNode);
+    return undefined;
+  }
+  if (seqNode.items.length > VALID_DRIVE_INTERFACES.size) {
+    addError(
+      ctx,
+      "INVALID_DRIVE_INTERFACE",
+      `Field 'supportedInterfaces' exceeds maximum of ${VALID_DRIVE_INTERFACES.size} entries`,
+      seqNode,
+    );
+    return undefined;
+  }
+  const interfaces: DriveInterface[] = [];
+  const seen = new Set<string>();
+  for (const item of seqNode.items) {
+    if (!isScalar(item) || typeof item.value !== "string") {
+      addError(
+        ctx,
+        "INVALID_DRIVE_INTERFACE",
+        "Each 'supportedInterfaces' entry must be a string",
+        item,
+      );
+      continue;
+    }
+    if (!VALID_DRIVE_INTERFACES.has(item.value)) {
+      addError(
+        ctx,
+        "INVALID_DRIVE_INTERFACE",
+        `Invalid drive interface '${item.value}'; expected 'sata', 'sas', or 'nvme'`,
+        item,
+      );
+      continue;
+    }
+    if (!seen.has(item.value)) {
+      seen.add(item.value);
+      interfaces.push(item.value as DriveInterface);
+    }
+  }
+  return interfaces;
+}
+
+function parseSlotDrive(
+  ctx: ParseContext,
+  node: Node | undefined,
+): string | InlineDriveSpec | undefined {
+  if (!node) {
+    return undefined;
+  }
+  if (isScalar(node) && typeof node.value === "string") {
+    if (!isValidSlug(node.value)) {
+      addError(ctx, "INVALID_SLUG", `Invalid drive slug '${node.value}'`, node);
+      return undefined;
+    }
+    return node.value;
+  }
+  if (isMap(node)) {
+    const slugField = readString(ctx, node, ["slug"]);
+    let slug: string | undefined;
+    if (slugField.value !== undefined) {
+      if (isValidSlug(slugField.value)) {
+        slug = slugField.value;
+      } else {
+        addError(ctx, "INVALID_SLUG", `Invalid drive slug '${slugField.value}'`, slugField.node);
+      }
+    }
+
+    const nameField = readString(ctx, node, ["name"]);
+    let name: string | undefined;
+    if (nameField.value !== undefined) {
+      if (isValidDriveBayText(nameField.value)) {
+        name = nameField.value.trim();
+      } else {
+        addError(
+          ctx,
+          "INVALID_DRIVE_BAY_TEXT",
+          "Drive name must be 1..64 XML-safe characters without '<', '>', or control characters",
+          nameField.node,
+        );
+      }
+    }
+
+    const ffNode = getFieldNode(node, ["formFactor", "form_factor"]);
+    let formFactor: DriveBayFormFactor | undefined;
+    if (ffNode) {
+      if (
+        isScalar(ffNode) &&
+        (typeof ffNode.value === "string" || typeof ffNode.value === "number")
+      ) {
+        const normalized = String(ffNode.value);
+        if (VALID_DRIVE_FORM_FACTORS.has(normalized)) {
+          formFactor = normalized as DriveBayFormFactor;
+        } else {
+          addError(
+            ctx,
+            "INVALID_DRIVE_FORM_FACTOR",
+            `Invalid drive formFactor '${normalized}'; expected '2.5' or '3.5'`,
+            ffNode,
+          );
+        }
+      } else {
+        addError(ctx, "INVALID_TYPE", "Field 'formFactor' must be '2.5' or '3.5'", ffNode);
+      }
+    }
+
+    const ifaceField = readString(ctx, node, ["interface"]);
+    let driveInterface: DriveInterface | undefined;
+    if (ifaceField.value !== undefined) {
+      if (VALID_DRIVE_INTERFACES.has(ifaceField.value)) {
+        driveInterface = ifaceField.value as DriveInterface;
+      } else {
+        addError(
+          ctx,
+          "INVALID_DRIVE_INTERFACE",
+          `Invalid drive interface '${ifaceField.value}'; expected 'sata', 'sas', or 'nvme'`,
+          ifaceField.node,
+        );
+      }
+    }
+
+    const speedGbps = readBoundedPositiveNumber(
+      ctx,
+      node,
+      ["speedGbps", "speed_gbps"],
+      MAX_SPEED_GBPS,
+      "INVALID_PERF_SPEC",
+    );
+    const pcieGen = readPcieGen(ctx, node, ["pcieGen", "pcie_gen"]);
+    const pcieLanes = readPcieLanes(ctx, node, ["pcieLanes", "pcie_lanes"]);
+
+    const adapterField = readString(ctx, node, ["adapter"]);
+    let adapter: string | undefined;
+    if (adapterField.value !== undefined) {
+      if (isValidSlug(adapterField.value)) {
+        adapter = adapterField.value;
+      } else {
+        addError(
+          ctx,
+          "INVALID_ADAPTER",
+          `Invalid drive adapter '${adapterField.value}'`,
+          adapterField.node,
+        );
+      }
+    }
+
+    return {
+      ...(slug !== undefined ? { slug } : {}),
+      ...(name !== undefined ? { name } : {}),
+      ...(formFactor !== undefined ? { formFactor } : {}),
+      ...(driveInterface !== undefined ? { interface: driveInterface } : {}),
+      ...(speedGbps !== undefined ? { speedGbps } : {}),
+      ...(pcieGen !== undefined ? { pcieGen } : {}),
+      ...(pcieLanes !== undefined ? { pcieLanes } : {}),
+      ...(adapter !== undefined ? { adapter } : {}),
+    };
+  }
+
+  addError(ctx, "INVALID_TYPE", "Field 'drive' must be a drive slug string or mapping", node);
+  return undefined;
+}
+
 function parseDriveBaySlots(
   ctx: ParseContext,
   seqNode: Node | undefined,
@@ -706,6 +1209,23 @@ function parseDriveBaySlots(
       }
     }
 
+    const pos = posOf(ctx, item);
+    const drive = parseSlotDrive(ctx, getFieldNode(item, ["drive"]));
+    const adapterField = readString(ctx, item, ["adapter"]);
+    let adapter: string | undefined;
+    if (adapterField.value !== undefined) {
+      if (isValidSlug(adapterField.value)) {
+        adapter = adapterField.value;
+      } else {
+        addError(
+          ctx,
+          "INVALID_ADAPTER",
+          `Invalid drive adapter '${adapterField.value}'`,
+          adapterField.node,
+        );
+      }
+    }
+
     if (bayValid && bayField.value !== undefined) {
       slots.push({
         bay: bayField.value,
@@ -713,6 +1233,8 @@ function parseDriveBaySlots(
         ...(media !== undefined ? { media } : {}),
         ...(label !== undefined ? { label } : {}),
         ...(capacity !== undefined ? { capacity } : {}),
+        ...(drive !== undefined ? { drive, line: pos.line, column: pos.column } : {}),
+        ...(adapter !== undefined ? { adapter } : {}),
       });
     }
   }
@@ -857,6 +1379,20 @@ function parseDriveBays(ctx: ParseContext, node: Node | undefined): DriveBayArra
     }
   }
 
+  const supportedInterfaces = parseSupportedDriveInterfaces(
+    ctx,
+    getFieldNode(node, ["supportedInterfaces", "supported_interfaces"]),
+  );
+  const maxSpeedGbps = readBoundedPositiveNumber(
+    ctx,
+    node,
+    ["maxSpeedGbps", "max_speed_gbps"],
+    MAX_SPEED_GBPS,
+    "INVALID_PERF_SPEC",
+  );
+  const pcieGen = readPcieGen(ctx, node, ["pcieGen", "pcie_gen"]);
+  const pcieLanes = readPcieLanes(ctx, node, ["pcieLanes", "pcie_lanes"]);
+
   const slots = parseDriveBaySlots(ctx, getFieldNode(node, ["slots"]), count ?? MAX_DRIVE_BAYS);
 
   if (formFactor === undefined || count === undefined) {
@@ -871,6 +1407,10 @@ function parseDriveBays(ctx: ParseContext, node: Node | undefined): DriveBayArra
     ...(orientation !== undefined ? { orientation } : {}),
     ...(face !== undefined ? { face } : {}),
     ...(media !== undefined ? { media } : {}),
+    ...(supportedInterfaces !== undefined ? { supportedInterfaces } : {}),
+    ...(maxSpeedGbps !== undefined ? { maxSpeedGbps } : {}),
+    ...(pcieGen !== undefined ? { pcieGen } : {}),
+    ...(pcieLanes !== undefined ? { pcieLanes } : {}),
     ...(slots !== undefined ? { slots } : {}),
   };
 }
@@ -951,6 +1491,8 @@ function parseDevices(
     ]);
     const ports = parsePortCoords(ctx, getFieldNode(item, ["ports"]));
     const driveBays = parseDriveBays(ctx, getFieldNode(item, ["driveBays", "drive_bays"]));
+    const pcieSlots = parsePcieSlots(ctx, getFieldNode(item, ["pcieSlots", "pcie_slots"]));
+    const cards = parseInstalledCards(ctx, getFieldNode(item, ["cards"]));
 
     if (idField.value !== undefined) {
       devices.push({
@@ -966,6 +1508,8 @@ function parseDevices(
         ...(color !== undefined ? { color } : {}),
         ...(ports !== undefined ? { ports } : {}),
         ...(driveBays !== undefined ? { driveBays } : {}),
+        ...(pcieSlots !== undefined ? { pcieSlots } : {}),
+        ...(cards !== undefined ? { cards } : {}),
         line: pos.line,
         column: pos.column,
       });
@@ -1117,7 +1661,7 @@ function parsePortRef(
       return undefined;
     }
     const [deviceId, portId] = parts;
-    if (!isValidId(deviceId) || !isValidId(portId)) {
+    if (!isValidId(deviceId) || !isValidPortId(portId)) {
       addError(ctx, "INVALID_ID", `Invalid port reference '${node.value}'`, node);
       return undefined;
     }
@@ -1129,7 +1673,7 @@ function parsePortRef(
     if (deviceField.value !== undefined && !isValidId(deviceField.value)) {
       addError(ctx, "INVALID_ID", `Invalid deviceId '${deviceField.value}'`, deviceField.node);
     }
-    if (portField.value !== undefined && !isValidId(portField.value)) {
+    if (portField.value !== undefined && !isValidPortId(portField.value)) {
       addError(ctx, "INVALID_ID", `Invalid portId '${portField.value}'`, portField.node);
     }
     if (deviceField.value && portField.value) {

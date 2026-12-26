@@ -31,6 +31,11 @@ export interface RackThemeTokens {
   readonly bayLed: string;
   readonly bayEmptyBg: string;
   readonly bayEmptyStroke: string;
+  readonly pcieSlotBg: string;
+  readonly pcieSlotStroke: string;
+  readonly pcieCardBg: string;
+  readonly pcieCardStroke: string;
+  readonly pcieCardAccent: string;
   readonly cableHalo: string;
   readonly hwFill: string;
   readonly hwStroke: string;
@@ -89,6 +94,11 @@ export const THEME_PALETTE: Readonly<{
     bayLed: "#22c55e",
     bayEmptyBg: "#162032",
     bayEmptyStroke: "#475569",
+    pcieSlotBg: "#1e293b",
+    pcieSlotStroke: "#64748b",
+    pcieCardBg: "#0f172a",
+    pcieCardStroke: "#94a3b8",
+    pcieCardAccent: "#38bdf8",
     cableHalo: "#f8fafc",
     hwFill: "#e2e8f0",
     hwStroke: "#64748b",
@@ -150,6 +160,11 @@ export const THEME_PALETTE: Readonly<{
     bayLed: "#4ade80",
     bayEmptyBg: "#172033",
     bayEmptyStroke: "#475569",
+    pcieSlotBg: "#172033",
+    pcieSlotStroke: "#64748b",
+    pcieCardBg: "#0b1120",
+    pcieCardStroke: "#94a3b8",
+    pcieCardAccent: "#38bdf8",
     cableHalo: "#0f172a",
     hwFill: "#263348",
     hwStroke: "#64748b",
@@ -225,6 +240,11 @@ function formatThemeVars(tokens: RackThemeTokens): string[] {
     `  --rack-bay-led: ${tokens.bayLed};`,
     `  --rack-bay-empty-bg: ${tokens.bayEmptyBg};`,
     `  --rack-bay-empty-stroke: ${tokens.bayEmptyStroke};`,
+    `  --rack-pcie-slot-bg: ${tokens.pcieSlotBg};`,
+    `  --rack-pcie-slot-stroke: ${tokens.pcieSlotStroke};`,
+    `  --rack-pcie-card-bg: ${tokens.pcieCardBg};`,
+    `  --rack-pcie-card-stroke: ${tokens.pcieCardStroke};`,
+    `  --rack-pcie-card-accent: ${tokens.pcieCardAccent};`,
     `  --rack-cable-halo: ${tokens.cableHalo};`,
     `  --rack-hw-fill: ${tokens.hwFill};`,
     `  --rack-hw-stroke: ${tokens.hwStroke};`,
