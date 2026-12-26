@@ -1,3 +1,10 @@
+## [1.2.0](https://github.com/benwart/rack-design/compare/v1.1.0...v1.2.0) (2026-12-26)
+
+### Features
+
+* add PCIe add-in cards and slot-based drive bays ([2625cc6](https://github.com/benwart/rack-design/commit/2625cc680c994792db60758a7701c376dd7ccebce1ac59c552fa2eae08ccd2cb))
+* add port specs, cable validation, and cable adapters ([b58e5e7](https://github.com/benwart/rack-design/commit/b58e5e7aa635cab3f056e13d50aa2e2d905dbc35f552a13d5e7a4a0b13919b89))
+
 ## [1.1.0](https://github.com/benwart/rack-design/compare/v1.0.0...v1.1.0) (2026-12-26)
 
 ### Features
