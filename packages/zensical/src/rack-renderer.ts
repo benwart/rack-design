@@ -5,6 +5,7 @@ import {
   normalizeYamlText,
   parseInitialView,
   resolveTooltipText,
+  stripInteractiveSvgTitles,
   VIEW_MODES,
 } from "./renderer-core.js";
 
@@ -229,6 +230,7 @@ function mountRackWidget(sourceEl: HTMLElement, yamlSource: string): void {
       return;
     }
 
+    stripInteractiveSvgTitles(svgNode);
     stage.replaceChildren(svgNode, tooltip);
     hideTooltip();
     applyLayerVisibility();

@@ -11,6 +11,7 @@ import {
   resolveTooltipText,
   sanitizeSlug,
   stampPortGrid,
+  stripInteractiveSvgTitles,
   VIEW_MODES,
 } from "../src/index.js";
 
@@ -146,5 +147,23 @@ describe("@rack-design/zensical renderer helpers", () => {
     expect(resolveTooltipText("   ")).toBeNull();
     expect(resolveTooltipText(null)).toBeNull();
     expect(resolveTooltipText(undefined)).toBeNull();
+  });
+
+  it("strips duplicate <title> elements under [data-tooltip] nodes while keeping root SVG title", () => {
+    let removedCount = 0;
+    const makeTitle = () => ({
+      remove: () => {
+        removedCount += 1;
+      },
+    });
+    const fakeRoot = {
+      querySelectorAll: (selector: string) => {
+        expect(selector).toBe("[data-tooltip] > title");
+        return [makeTitle(), makeTitle()];
+      },
+    };
+    const count = stripInteractiveSvgTitles(fakeRoot);
+    expect(count).toBe(2);
+    expect(removedCount).toBe(2);
   });
 });

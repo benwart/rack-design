@@ -41,3 +41,24 @@ export function resolveTooltipText(raw: string | null | undefined): string | nul
   const trimmed = (raw ?? "").trim();
   return trimmed.length > 0 ? trimmed : null;
 }
+
+export interface RemovableNode {
+  remove(): void;
+}
+
+export interface QueryableRoot {
+  querySelectorAll(selector: string): Iterable<RemovableNode>;
+}
+
+/**
+ * Strips native SVG <title> children from elements handled by the interactive
+ * floating tooltip so browsers do not display duplicate tooltips on hover.
+ */
+export function stripInteractiveSvgTitles(root: QueryableRoot): number {
+  let removed = 0;
+  for (const titleEl of root.querySelectorAll("[data-tooltip] > title")) {
+    titleEl.remove();
+    removed += 1;
+  }
+  return removed;
+}
