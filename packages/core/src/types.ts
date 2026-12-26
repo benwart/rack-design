@@ -228,6 +228,46 @@ export interface InstalledModuleSpec {
   readonly column?: number;
 }
 
+export type RackShelfMountStyle = "cantilever" | "four-post" | "sliding";
+
+export type RackShelfSupportDirection = "below" | "flush" | "above";
+
+export interface RackShelfSpec {
+  readonly mountStyle?: RackShelfMountStyle;
+  readonly supportDirection?: RackShelfSupportDirection;
+  readonly supportU?: number;
+  readonly deckThicknessMm?: number;
+  readonly usableWidthMm?: number;
+  readonly clearanceU?: number;
+  readonly maxLoadKg?: number;
+}
+
+export interface ShelfItemCatalogSpec {
+  readonly slug: string;
+  readonly name: string;
+  readonly widthMm: number;
+  readonly heightMm: number;
+  readonly depthMm?: number;
+  readonly weightKg?: number;
+  readonly ports: readonly PortCoord[];
+}
+
+export interface ShelfItemSpec {
+  readonly id: string;
+  readonly slug?: string;
+  readonly name?: string;
+  readonly widthMm?: number;
+  readonly heightMm?: number;
+  readonly depthMm?: number;
+  readonly weightKg?: number;
+  readonly align?: DeviceHorizontalAlign;
+  readonly xOffsetMm?: number;
+  readonly face?: ViewFace;
+  readonly ports?: readonly PortCoord[];
+  readonly line?: number;
+  readonly column?: number;
+}
+
 export interface DeviceMetadata {
   readonly slug: string;
   readonly manufacturer?: string;
@@ -236,6 +276,7 @@ export interface DeviceMetadata {
   readonly isFullDepth: boolean;
   readonly widthMm?: number;
   readonly mountKit?: DeviceMountKitSpec;
+  readonly shelf?: RackShelfSpec;
   readonly interfaces: readonly DevicePortSpec[];
   readonly powerPorts?: readonly DevicePortSpec[];
   readonly consolePorts?: readonly DevicePortSpec[];
@@ -307,6 +348,8 @@ export interface DevicePlacement {
   readonly cards?: readonly InstalledCardSpec[];
   readonly moduleBays?: readonly ModuleBaySpec[];
   readonly modules?: readonly InstalledModuleSpec[];
+  readonly shelf?: RackShelfSpec;
+  readonly shelfItems?: readonly ShelfItemSpec[];
   readonly line?: number;
   readonly column?: number;
 }
@@ -485,5 +528,6 @@ export interface RenderOptions {
   readonly resolveAddInCard?: (slug: string) => AddInCardSpec | undefined;
   readonly resolveStorageDrive?: (slug: string) => StorageDriveSpec | undefined;
   readonly resolveModule?: (slug: string) => ModuleSpec | undefined;
+  readonly resolveShelfItem?: (slug: string) => ShelfItemCatalogSpec | undefined;
   readonly title?: string;
 }

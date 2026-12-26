@@ -294,17 +294,24 @@ describe("composeRackSvg()", () => {
     expect(svg).toMatch(/data-hw-kind="rails-cma"[^>]*><rect[^>]*fill-opacity="0\.\d+"/);
   });
 
-  it("renders front-to-rear passthrough portals as high-contrast pill badges with halo and cable accent", () => {
+  it("renders front-to-rear passthrough portals as compact port-sized grommets with custom hover tooltip and no native <title>", () => {
     const ports = resolvePorts(SAMPLE_RACK);
     const svg = composeRackSvg(SAMPLE_RACK, ports, {
       view: "side-by-side",
       routeResult: FIXTURE_ROUTE_RESULT,
     });
     expect(svg).toContain('data-portal-id="rd-brush-5"');
-    expect(svg).toMatch(
-      /data-portal-id="rd-brush-5"[^>]*>.*<rect[^>]*fill="var\(--rack-portal-bg\)"/,
+    const portalMatch = svg.match(
+      /<g class="rack-portal-marker" data-portal-id="rd-brush-5"[^>]*>[\s\S]*?<\/g>/,
     );
-    expect(svg).toContain("var(--rack-portal-text)");
+    expect(portalMatch).not.toBeNull();
+    const portalSvg = portalMatch?.[0] ?? "";
+    expect(portalSvg).toContain('width="11"');
+    expect(portalSvg).toContain('height="11"');
+    expect(portalSvg).toContain('fill="var(--rack-portal-bg)"');
+    expect(portalSvg).toContain('stroke="var(--rack-portal-text)"');
+    expect(portalSvg).toContain("Passthrough brush-5: c1 (P1) (front \u2192 rear)");
+    expect(portalSvg).not.toContain("<title>");
   });
 
   it("renders distinct realistic vector port shapes centered at (xMm, yMm) per connector type", () => {

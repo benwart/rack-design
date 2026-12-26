@@ -15,8 +15,10 @@ describe("DeviceRegistry", () => {
       expect(meta, `missing metadata for ${slug}`).toBeDefined();
       expect(overlay, `missing overlay for ${slug}`).toBeDefined();
       expect(
-        (overlay?.ports.length ?? 0) + (meta?.moduleBays?.length ?? 0),
-        `${slug} must expose ports or moduleBays`,
+        (overlay?.ports.length ?? 0) +
+          (meta?.moduleBays?.length ?? 0) +
+          (meta?.shelf !== undefined ? 1 : 0),
+        `${slug} must expose ports, moduleBays, or shelf`,
       ).toBeGreaterThan(0);
     }
   });

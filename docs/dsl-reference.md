@@ -284,6 +284,65 @@ cables:
 | `generic-jbod-4u` | Device (4U) | 24x 3.5" SAS/SATA drive bays, 4x rear Mini-SAS ports, dual C14 PSUs |
 | `generic-ups-4u` | Device (4U) | 8x rear C13 outlets, management RJ45, C20 inlet |
 
+## Rack Shelves & Desktop Devices
+
+Rack shelves model open 19" cantilever, four-post, or sliding shelves with bottom mounting support ears, a solid metal deck (`deckThicknessMm`), and open-air usable headroom above the deck for non-rackmount desktop gear such as mini-PCs and ISP modems.
+
+### Shelf & Shelf Item Fields
+
+- `shelf.mountStyle` — `"cantilever"` (default), `"four-post"`, or `"sliding"`.
+- `shelf.supportDirection` — `"below"` (default: bottom rail support ears below/at the shelf base), `"flush"`, or `"above"`.
+- `shelf.supportU` — U height of the bottom mount support bracket (default `1`).
+- `shelf.deckThicknessMm` — Metal shelf deck thickness subtracted from usable vertical headroom (default `3.0` mm).
+- `shelf.usableWidthMm` — Usable interior deck width inside the `450.85 mm` 19" clear opening (default `440` mm).
+- `shelf.clearanceU` — Optional total headroom U above the shelf deck (defaults to `uHeight`). When set taller than `uHeight`, reserves those upper U-slots so other rack devices cannot collide into the shelf headroom.
+- `shelf.maxLoadKg` — Optional weight rating in kilograms.
+- `shelfItems[]` — Desktop devices resting flush on top of the shelf deck (`id`, `slug`, `name`, `widthMm`, `heightMm`, `depthMm`, `weightKg`, `align` or `xOffsetMm`, `face`, `ports`). When `align` and `xOffsetMm` are omitted, items auto-lay out side-by-side.
+- **Cableable Shelf Item Ports** — Ports on shelf items are addressed as `<shelfId>:<itemId>/<portId>` (for example, `shelf-2u:mini-tall/eth0`) and participate in full connector/performance/adapter validation and 2.5D routing.
+
+```yaml
+devices:
+  - id: shelf-2u
+    name: 2U Desktop Shelf
+    slug: generic-2u-shelf
+    uStart: 5
+    uHeight: 2
+    face: front
+    shelfItems:
+      - id: mini-tall
+        slug: generic-mini-desktop-tall
+        name: Tall Mini Desktop
+      - id: modem-1
+        slug: generic-isp-modem
+        name: ISP Modem
+cables:
+  - id: c-mini-uplink
+    type: cat6a-utp
+    from: shelf-2u:mini-tall/eth0
+    to: sw-core:eth1
+    viaPassthroughId: brush-7
+```
+
+### Built-In Rack Shelves & Desktop Items
+
+| Slug | Kind | Dimensions / Details |
+| :--- | :--- | :--- |
+| `generic-1u-shelf` | Shelf Device (1U) | Cantilever, `below` support, `3 mm` deck (`41.45 mm` usable height), `440 mm` width, `20 kg` max load |
+| `generic-2u-shelf` | Shelf Device (2U) | Four-post, `below` support, `3 mm` deck (`85.9 mm` usable height), `440 mm` width, `35 kg` max load |
+| `generic-mini-desktop` | Shelf Item | `197 × 36 mm`, `1.2 kg`; front `usbc-front`, rear `eth0` (10G RJ45), `hdmi0`, `usbc0`, `psu0` (C14) |
+| `generic-mini-desktop-tall` | Shelf Item | `127 × 50 mm`, `0.73 kg`; rear `eth0` (10G RJ45), `hdmi0`, `usbc0`, `psu0` (C14) — requires 2U clearance |
+| `generic-isp-modem` | Shelf Item | `180 × 34 mm`, `0.6 kg`; rear `eth0` (2.5G RJ45), `psu0` (C14) |
+
+### Rack Shelf Validation Diagnostics
+
+| Code | Severity | Meaning |
+| :--- | :--- | :--- |
+| `SHELF_WIDTH_OVERFLOW` | `error` | Shelf item `xOffsetMm + widthMm` (or auto-laid-out items) exceeds `usableWidthMm` |
+| `SHELF_ITEM_COLLISION` | `error` | Two shelf items overlap horizontally on the same shelf and face |
+| `SHELF_HEIGHT_OVERFLOW` | `error` | Shelf item `heightMm` exceeds usable vertical headroom (`effectiveHeadroomU × 44.45 - deckThicknessMm`) |
+| `SHELF_CLEARANCE_COLLISION` | `error` | Another rack device occupies a U-slot reserved by shelf headroom (`clearanceU`) or collides with its bottom mount support |
+| `SHELF_LOAD_EXCEEDED` | `warning` | Total `weightKg` of items on the shelf exceeds `maxLoadKg` |
+
 ## Cable-Management Hardware Kinds
 
 - `brush-passthrough` — 1U front-to-rear cable passthrough portal (generates matched portal markers on both faces).

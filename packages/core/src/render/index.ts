@@ -17,6 +17,11 @@ export {
   renderPcieSlots,
 } from "./pcie-slots.js";
 export {
+  formatShelfItemTooltip,
+  formatShelfTooltip,
+  renderRackShelf,
+} from "./shelves.js";
+export {
   escapeXml,
   fmtNum,
   isSafeSvgPathD,

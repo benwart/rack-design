@@ -22,6 +22,12 @@ import {
 } from "./pcie-layout.js";
 import { createDefaultRegistry, type DeviceRegistry } from "./registry.js";
 import {
+  computeShelfGeometry,
+  resolveDeviceShelf,
+  resolveShelfItemPorts,
+  resolveShelfItems,
+} from "./shelf-layout.js";
+import {
   RAIL_WIDTH_MM,
   type ResolvedDeviceHorizontalSpan,
   resolveDeviceHorizontalSpan,
@@ -237,6 +243,28 @@ export function resolvePorts(
         for (const mod of installedModules) {
           for (const modPort of resolveModulePorts(device.id, mod)) {
             resolved.set(modPort.key, modPort);
+          }
+        }
+      }
+    }
+
+    if (device.shelfItems && device.shelfItems.length > 0) {
+      const shelfSpec = resolveDeviceShelf(device, metadata);
+      if (shelfSpec) {
+        const shelfGeom = computeShelfGeometry({
+          rack,
+          device,
+          shelf: shelfSpec,
+          panelLeftMm,
+        });
+        const items = resolveShelfItems({
+          device,
+          shelfGeom,
+          resolveShelfItem: (slug) => registry.getShelfItem(slug),
+        });
+        for (const item of items) {
+          for (const itemPort of resolveShelfItemPorts(device.id, item)) {
+            resolved.set(itemPort.key, itemPort);
           }
         }
       }

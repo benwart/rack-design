@@ -42,9 +42,13 @@ import type {
   PortConnector,
   PortCoord,
   PortRef,
+  RackShelfMountStyle,
+  RackShelfSpec,
+  RackShelfSupportDirection,
   RackSide,
   RackSpec,
   RackWidthMm,
+  ShelfItemSpec,
   ViewFace,
 } from "../types.js";
 import {
@@ -74,6 +78,12 @@ import {
   MAX_PCIE_LANES,
   MAX_PCIE_SLOTS,
   MAX_POWER_WATTS,
+  MAX_SHELF_CLEARANCE_U,
+  MAX_SHELF_DECK_THICKNESS_MM,
+  MAX_SHELF_ITEM_DIMENSION_MM,
+  MAX_SHELF_ITEM_PORTS,
+  MAX_SHELF_ITEMS,
+  MAX_SHELF_LOAD_KG,
   MAX_SPEED_GBPS,
   MAX_YAML_ALIAS_COUNT,
   MAX_YAML_BYTES,
@@ -105,6 +115,12 @@ const VALID_PCIE_LANES: ReadonlySet<number> = new Set([1, 2, 4, 8, 16]);
 const VALID_DEVICE_ALIGNS: ReadonlySet<string> = new Set(["left", "center", "right"]);
 const VALID_MOUNT_KIT_STYLES: ReadonlySet<string> = new Set(["rack-ears", "extended-ear", "shelf"]);
 const VALID_MOUNT_KIT_EAR_SIDES: ReadonlySet<string> = new Set(["left", "right", "both"]);
+const VALID_SHELF_MOUNT_STYLES: ReadonlySet<string> = new Set([
+  "cantilever",
+  "four-post",
+  "sliding",
+]);
+const VALID_SHELF_SUPPORT_DIRECTIONS: ReadonlySet<string> = new Set(["below", "flush", "above"]);
 const VALID_DRIVE_MEDIA: ReadonlySet<string> = new Set([
   "hdd",
   "ssd",
@@ -1845,6 +1861,302 @@ function parseInstalledModules(
   return modules;
 }
 
+function parseShelf(ctx: ParseContext, node: Node | undefined): RackShelfSpec | undefined {
+  if (!node) {
+    return undefined;
+  }
+  if (!isMap(node)) {
+    addError(ctx, "INVALID_TYPE", "Field 'shelf' must be a mapping", node);
+    return undefined;
+  }
+
+  const mountStyleField = readString(ctx, node, ["mountStyle", "mount_style"]);
+  let mountStyle: RackShelfMountStyle | undefined;
+  if (mountStyleField.value !== undefined) {
+    if (VALID_SHELF_MOUNT_STYLES.has(mountStyleField.value)) {
+      mountStyle = mountStyleField.value as RackShelfMountStyle;
+    } else {
+      addError(
+        ctx,
+        "INVALID_SHELF_SPEC",
+        `Invalid shelf mountStyle '${mountStyleField.value}'; expected 'cantilever', 'four-post', or 'sliding'`,
+        mountStyleField.node,
+      );
+    }
+  }
+
+  const supportDirField = readString(ctx, node, ["supportDirection", "support_direction"]);
+  let supportDirection: RackShelfSupportDirection | undefined;
+  if (supportDirField.value !== undefined) {
+    if (VALID_SHELF_SUPPORT_DIRECTIONS.has(supportDirField.value)) {
+      supportDirection = supportDirField.value as RackShelfSupportDirection;
+    } else {
+      addError(
+        ctx,
+        "INVALID_SHELF_SPEC",
+        `Invalid shelf supportDirection '${supportDirField.value}'; expected 'below', 'flush', or 'above'`,
+        supportDirField.node,
+      );
+    }
+  }
+
+  const supportUField = readNumber(ctx, node, ["supportU", "support_u"]);
+  let supportU: number | undefined;
+  if (supportUField.value !== undefined) {
+    if (
+      Number.isInteger(supportUField.value) &&
+      supportUField.value >= 1 &&
+      supportUField.value <= MAX_SHELF_CLEARANCE_U
+    ) {
+      supportU = supportUField.value;
+    } else {
+      addError(
+        ctx,
+        "INVALID_SHELF_SPEC",
+        `Shelf supportU must be an integer in 1..${MAX_SHELF_CLEARANCE_U}, got ${supportUField.value}`,
+        supportUField.node,
+      );
+    }
+  }
+
+  const deckThicknessMm = readBoundedPositiveNumber(
+    ctx,
+    node,
+    ["deckThicknessMm", "deck_thickness_mm"],
+    MAX_SHELF_DECK_THICKNESS_MM,
+    "INVALID_SHELF_SPEC",
+  );
+
+  const usableWidthMm = readBoundedPositiveNumber(
+    ctx,
+    node,
+    ["usableWidthMm", "usable_width_mm"],
+    CLEAR_OPENING_MM,
+    "INVALID_SHELF_SPEC",
+  );
+
+  const clearanceUField = readNumber(ctx, node, ["clearanceU", "clearance_u"]);
+  let clearanceU: number | undefined;
+  if (clearanceUField.value !== undefined) {
+    if (
+      Number.isInteger(clearanceUField.value) &&
+      clearanceUField.value >= 1 &&
+      clearanceUField.value <= MAX_SHELF_CLEARANCE_U
+    ) {
+      clearanceU = clearanceUField.value;
+    } else {
+      addError(
+        ctx,
+        "INVALID_SHELF_SPEC",
+        `Shelf clearanceU must be an integer in 1..${MAX_SHELF_CLEARANCE_U}, got ${clearanceUField.value}`,
+        clearanceUField.node,
+      );
+    }
+  }
+
+  const maxLoadKg = readBoundedPositiveNumber(
+    ctx,
+    node,
+    ["maxLoadKg", "max_load_kg"],
+    MAX_SHELF_LOAD_KG,
+    "INVALID_SHELF_SPEC",
+  );
+
+  return {
+    ...(mountStyle !== undefined ? { mountStyle } : {}),
+    ...(supportDirection !== undefined ? { supportDirection } : {}),
+    ...(supportU !== undefined ? { supportU } : {}),
+    ...(deckThicknessMm !== undefined ? { deckThicknessMm } : {}),
+    ...(usableWidthMm !== undefined ? { usableWidthMm } : {}),
+    ...(clearanceU !== undefined ? { clearanceU } : {}),
+    ...(maxLoadKg !== undefined ? { maxLoadKg } : {}),
+  };
+}
+
+function parseShelfItems(
+  ctx: ParseContext,
+  seqNode: Node | undefined,
+): ShelfItemSpec[] | undefined {
+  if (!seqNode) {
+    return undefined;
+  }
+  if (!isSeq(seqNode)) {
+    addError(ctx, "INVALID_TYPE", "Field 'shelfItems' must be a sequence", seqNode);
+    return undefined;
+  }
+  if (seqNode.items.length > MAX_SHELF_ITEMS) {
+    addError(
+      ctx,
+      "MAX_SHELF_ITEMS_EXCEEDED",
+      `Shelf item count (${seqNode.items.length}) exceeds maximum of ${MAX_SHELF_ITEMS}`,
+      seqNode,
+    );
+    return undefined;
+  }
+
+  const items: ShelfItemSpec[] = [];
+  const seenIds = new Set<string>();
+
+  for (const item of seqNode.items) {
+    if (!isMap(item)) {
+      addError(ctx, "INVALID_TYPE", "Shelf item entry must be a mapping", item);
+      continue;
+    }
+    const pos = posOf(ctx, item);
+    const idField = readString(ctx, item, ["id"], true);
+    let idValid = false;
+    if (idField.value !== undefined) {
+      if (!isValidId(idField.value)) {
+        addError(ctx, "INVALID_ID", `Invalid shelf item id '${idField.value}'`, idField.node);
+      } else if (seenIds.has(idField.value)) {
+        addError(ctx, "DUPLICATE_ID", `Duplicate shelf item id '${idField.value}'`, idField.node);
+      } else {
+        seenIds.add(idField.value);
+        idValid = true;
+      }
+    }
+
+    const slugField = readString(ctx, item, ["slug"]);
+    let slug: string | undefined;
+    if (slugField.value !== undefined) {
+      if (isValidSlug(slugField.value)) {
+        slug = slugField.value;
+      } else {
+        addError(
+          ctx,
+          "INVALID_SLUG",
+          `Invalid shelf item slug '${slugField.value}'`,
+          slugField.node,
+        );
+      }
+    }
+
+    const nameField = readString(ctx, item, ["name"]);
+    let name: string | undefined;
+    if (nameField.value !== undefined) {
+      if (isValidSafeLabel(nameField.value)) {
+        name = nameField.value.trim();
+      } else {
+        addError(
+          ctx,
+          "INVALID_SHELF_ITEM_NAME",
+          "Shelf item name must be 1..64 XML-safe characters without '<', '>', or control characters",
+          nameField.node,
+        );
+      }
+    }
+
+    const widthMm = readBoundedPositiveNumber(
+      ctx,
+      item,
+      ["widthMm", "width_mm"],
+      MAX_SHELF_ITEM_DIMENSION_MM,
+      "INVALID_SHELF_ITEM_SIZE",
+    );
+    const heightMm = readBoundedPositiveNumber(
+      ctx,
+      item,
+      ["heightMm", "height_mm"],
+      MAX_SHELF_ITEM_DIMENSION_MM,
+      "INVALID_SHELF_ITEM_SIZE",
+    );
+    const depthMm = readBoundedPositiveNumber(
+      ctx,
+      item,
+      ["depthMm", "depth_mm"],
+      MAX_SHELF_ITEM_DIMENSION_MM,
+      "INVALID_SHELF_ITEM_SIZE",
+    );
+    const weightKg = readBoundedPositiveNumber(
+      ctx,
+      item,
+      ["weightKg", "weight_kg"],
+      MAX_SHELF_LOAD_KG,
+      "INVALID_SHELF_ITEM_WEIGHT",
+    );
+
+    const alignField = readString(ctx, item, ["align"]);
+    let align: DeviceHorizontalAlign | undefined;
+    if (alignField.value !== undefined) {
+      if (VALID_DEVICE_ALIGNS.has(alignField.value)) {
+        align = alignField.value as DeviceHorizontalAlign;
+      } else {
+        addError(
+          ctx,
+          "INVALID_DEVICE_ALIGN",
+          `Invalid shelf item align '${alignField.value}'; expected 'left', 'center', or 'right'`,
+          alignField.node,
+        );
+      }
+    }
+
+    const xOffsetField = readNumber(ctx, item, ["xOffsetMm", "x_offset_mm"]);
+    let xOffsetMm: number | undefined;
+    if (xOffsetField.value !== undefined) {
+      if (xOffsetField.value >= 0 && xOffsetField.value <= CLEAR_OPENING_MM) {
+        xOffsetMm = xOffsetField.value;
+      } else {
+        addError(
+          ctx,
+          "INVALID_SHELF_ITEM_OFFSET",
+          `Shelf item xOffsetMm must be in [0, ${CLEAR_OPENING_MM}], got ${xOffsetField.value}`,
+          xOffsetField.node,
+        );
+      }
+    }
+
+    const faceField = readString(ctx, item, ["face"]);
+    let face: ViewFace | undefined;
+    if (faceField.value !== undefined) {
+      if (VALID_FACES.has(faceField.value)) {
+        face = faceField.value as ViewFace;
+      } else {
+        addError(
+          ctx,
+          "INVALID_FACE",
+          `Invalid shelf item face '${faceField.value}'`,
+          faceField.node,
+        );
+      }
+    }
+
+    const portsNode = getFieldNode(item, ["ports"]);
+    let ports: PortCoord[] | undefined;
+    if (portsNode) {
+      if (isSeq(portsNode) && portsNode.items.length > MAX_SHELF_ITEM_PORTS) {
+        addError(
+          ctx,
+          "MAX_SHELF_ITEM_PORTS_EXCEEDED",
+          `Shelf item port count (${portsNode.items.length}) exceeds maximum of ${MAX_SHELF_ITEM_PORTS}`,
+          portsNode,
+        );
+      } else {
+        ports = parsePortCoords(ctx, portsNode);
+      }
+    }
+
+    if (idValid && idField.value !== undefined) {
+      items.push({
+        id: idField.value,
+        ...(slug !== undefined ? { slug } : {}),
+        ...(name !== undefined ? { name } : {}),
+        ...(widthMm !== undefined ? { widthMm } : {}),
+        ...(heightMm !== undefined ? { heightMm } : {}),
+        ...(depthMm !== undefined ? { depthMm } : {}),
+        ...(weightKg !== undefined ? { weightKg } : {}),
+        ...(align !== undefined ? { align } : {}),
+        ...(xOffsetMm !== undefined ? { xOffsetMm } : {}),
+        ...(face !== undefined ? { face } : {}),
+        ...(ports !== undefined ? { ports } : {}),
+        line: pos.line,
+        column: pos.column,
+      });
+    }
+  }
+
+  return items;
+}
+
 function parseDevices(
   ctx: ParseContext,
   seqNode: Node | undefined,
@@ -1972,6 +2284,8 @@ function parseDevices(
     const cards = parseInstalledCards(ctx, getFieldNode(item, ["cards"]));
     const moduleBays = parseModuleBays(ctx, getFieldNode(item, ["moduleBays", "module_bays"]));
     const modules = parseInstalledModules(ctx, getFieldNode(item, ["modules"]));
+    const shelf = parseShelf(ctx, getFieldNode(item, ["shelf"]));
+    const shelfItems = parseShelfItems(ctx, getFieldNode(item, ["shelfItems", "shelf_items"]));
 
     if (idField.value !== undefined) {
       devices.push({
@@ -1995,6 +2309,8 @@ function parseDevices(
         ...(cards !== undefined ? { cards } : {}),
         ...(moduleBays !== undefined ? { moduleBays } : {}),
         ...(modules !== undefined ? { modules } : {}),
+        ...(shelf !== undefined ? { shelf } : {}),
+        ...(shelfItems !== undefined ? { shelfItems } : {}),
         line: pos.line,
         column: pos.column,
       });

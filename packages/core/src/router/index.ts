@@ -408,16 +408,16 @@ export function routeCables(input: RouteInput): RouteResult {
     let portalX = chosenPortal.xMm;
     if (chosenPortal.portal.kind === "brush-passthrough") {
       const usedXs = brushPortalUsedXs.get(chosenPortal.portal.id) ?? [];
-      const minGap = physics.odMm + 10;
+      const minGap = Math.max(14, Math.ceil(physics.odMm + 6));
       const direction = preferredSide === "left" ? 1 : -1;
       while (usedXs.some((x) => Math.abs(x - portalX) < minGap)) {
         const nextX = portalX + direction * minGap;
-        if (nextX < layout.panelLeftX + 16 || nextX > layout.panelRightX - 16) {
+        if (nextX < layout.panelLeftX + 14 || nextX > layout.panelRightX - 14) {
           break;
         }
         portalX = nextX;
       }
-      portalX = Math.min(Math.max(portalX, layout.panelLeftX + 16), layout.panelRightX - 16);
+      portalX = Math.min(Math.max(portalX, layout.panelLeftX + 14), layout.panelRightX - 14);
       usedXs.push(portalX);
       brushPortalUsedXs.set(chosenPortal.portal.id, usedXs);
     }

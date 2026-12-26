@@ -9,6 +9,7 @@ import {
   resolveDeviceHorizontalSpan,
   resolveDeviceModuleBays,
   resolveDevicePcieSlots,
+  resolveDeviceShelf,
 } from "../registry/index.js";
 import {
   CLEAR_OPENING_MM,
@@ -26,6 +27,7 @@ import type {
   RackSpec,
   ViewFace,
 } from "../types.js";
+import { validateShelves } from "./shelves.js";
 
 function deviceCenterLocation(
   rack: RackSpec,
@@ -371,6 +373,11 @@ function validateSubWidthPlacements(
     }
   }
 
+  const isShelfFlags = rack.devices.map((device) => {
+    const metadata = device.slug ? registry.getMetadata(device.slug) : undefined;
+    return resolveDeviceShelf(device, metadata) !== undefined;
+  });
+
   for (let i = 0; i < rack.devices.length; i++) {
     const a = rack.devices[i];
     const spanA = spans[i];
@@ -385,6 +392,9 @@ function validateSubWidthPlacements(
       const b = rack.devices[j];
       const spanB = spans[j];
       if (!b || !spanB) {
+        continue;
+      }
+      if (isShelfFlags[i] || isShelfFlags[j]) {
         continue;
       }
       if (a.face !== b.face) {
@@ -585,5 +595,6 @@ export function validateDeviceSlots(
     validateDeviceDriveBays(rack, device, registry, diagnostics);
     validateDeviceModules(rack, device, registry, diagnostics);
   }
+  diagnostics.push(...validateShelves(rack, registry));
   return diagnostics;
 }

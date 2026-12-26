@@ -64,6 +64,9 @@ export function renderRack(yamlSource: string, options: RenderRackOptions = {}):
     ...(options.registry && !options.resolveModule
       ? { resolveModule: (slug) => options.registry?.getModule(slug) }
       : {}),
+    ...(options.registry && !options.resolveShelfItem
+      ? { resolveShelfItem: (slug) => options.registry?.getShelfItem(slug) }
+      : {}),
     routeResult,
   });
 

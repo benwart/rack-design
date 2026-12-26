@@ -7,6 +7,7 @@ import type {
   PortConnector,
   PortCoord,
   PortOverlay,
+  ShelfItemCatalogSpec,
   StorageDriveSpec,
   ViewFace,
 } from "../types.js";
@@ -1399,12 +1400,66 @@ function buildUps4U(): BuiltinDeviceEntry {
   };
 }
 
+function buildShelf1U(): BuiltinDeviceEntry {
+  return {
+    metadata: {
+      slug: "generic-1u-shelf",
+      manufacturer: "Generic",
+      model: "1U Cantilever Rack Shelf",
+      uHeight: 1,
+      isFullDepth: true,
+      shelf: {
+        mountStyle: "cantilever",
+        supportDirection: "below",
+        supportU: 1,
+        deckThicknessMm: 3,
+        usableWidthMm: 440,
+        maxLoadKg: 20,
+      },
+      interfaces: [],
+    },
+    overlay: {
+      slug: "generic-1u-shelf",
+      uHeight: 1,
+      ports: [],
+    },
+  };
+}
+
+function buildShelf2U(): BuiltinDeviceEntry {
+  return {
+    metadata: {
+      slug: "generic-2u-shelf",
+      manufacturer: "Generic",
+      model: "2U Heavy-Duty Four-Post Rack Shelf",
+      uHeight: 2,
+      isFullDepth: true,
+      shelf: {
+        mountStyle: "four-post",
+        supportDirection: "below",
+        supportU: 1,
+        deckThicknessMm: 3,
+        usableWidthMm: 440,
+        maxLoadKg: 35,
+      },
+      interfaces: [],
+    },
+    overlay: {
+      slug: "generic-2u-shelf",
+      uHeight: 2,
+      ports: [],
+    },
+  };
+}
+
 export const BUILTIN_DEVICES: readonly BuiltinDeviceEntry[] = [
   buildSwitch24Poe(),
   buildSwitch48(),
   buildSwitch16Compact(),
   buildSwitch8HalfWidth(),
   buildModuleTray1U4Bay(),
+  buildShelf1U(),
+  buildShelf2U(),
   buildRouter1U(),
   buildPatchPanel24(),
   buildServer1U(),
@@ -1705,6 +1760,130 @@ export const BUILTIN_MODULES: readonly ModuleSpec[] = [
         connector: "usb-a",
         category: "av",
         maxSpeedGbps: 5,
+        exitDir: "out",
+      },
+    ],
+  },
+];
+
+export const BUILTIN_SHELF_ITEMS: readonly ShelfItemCatalogSpec[] = [
+  {
+    slug: "generic-mini-desktop",
+    name: "Compact Mini Desktop",
+    widthMm: 197,
+    heightMm: 36,
+    depthMm: 197,
+    weightKg: 1.2,
+    ports: [
+      {
+        portId: "usbc-front",
+        face: "front",
+        connector: "usb-c",
+        category: "av",
+        maxSpeedGbps: 10,
+        maxPowerWatts: 15,
+        exitDir: "out",
+      },
+      {
+        portId: "eth0",
+        face: "rear",
+        connector: "rj45",
+        category: "data",
+        maxSpeedGbps: 10,
+        exitDir: "out",
+      },
+      {
+        portId: "hdmi0",
+        face: "rear",
+        connector: "hdmi",
+        category: "av",
+        maxBandwidthGbps: 48,
+        exitDir: "out",
+      },
+      {
+        portId: "usbc0",
+        face: "rear",
+        connector: "usb-c",
+        category: "av",
+        maxSpeedGbps: 10,
+        maxPowerWatts: 15,
+        exitDir: "out",
+      },
+      {
+        portId: "psu0",
+        face: "rear",
+        connector: "c14",
+        category: "power",
+        maxPowerWatts: 150,
+        exitDir: "out",
+      },
+    ],
+  },
+  {
+    slug: "generic-mini-desktop-tall",
+    name: "Tall Mini Desktop",
+    widthMm: 127,
+    heightMm: 50,
+    depthMm: 127,
+    weightKg: 0.73,
+    ports: [
+      {
+        portId: "eth0",
+        face: "rear",
+        connector: "rj45",
+        category: "data",
+        maxSpeedGbps: 10,
+        exitDir: "out",
+      },
+      {
+        portId: "hdmi0",
+        face: "rear",
+        connector: "hdmi",
+        category: "av",
+        maxBandwidthGbps: 48,
+        exitDir: "out",
+      },
+      {
+        portId: "usbc0",
+        face: "rear",
+        connector: "usb-c",
+        category: "av",
+        maxSpeedGbps: 10,
+        maxPowerWatts: 15,
+        exitDir: "out",
+      },
+      {
+        portId: "psu0",
+        face: "rear",
+        connector: "c14",
+        category: "power",
+        maxPowerWatts: 155,
+        exitDir: "out",
+      },
+    ],
+  },
+  {
+    slug: "generic-isp-modem",
+    name: "Desktop ISP Modem / ONT",
+    widthMm: 180,
+    heightMm: 34,
+    depthMm: 140,
+    weightKg: 0.6,
+    ports: [
+      {
+        portId: "eth0",
+        face: "rear",
+        connector: "rj45",
+        category: "data",
+        maxSpeedGbps: 2.5,
+        exitDir: "out",
+      },
+      {
+        portId: "psu0",
+        face: "rear",
+        connector: "c14",
+        category: "power",
+        maxPowerWatts: 30,
         exitDir: "out",
       },
     ],

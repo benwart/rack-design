@@ -45,6 +45,17 @@ export interface RackThemeTokens {
   readonly moduleStroke: string;
   readonly moduleAccent: string;
   readonly moduleText: string;
+  readonly shelfBracketBg: string;
+  readonly shelfBracketStroke: string;
+  readonly shelfDeckBg: string;
+  readonly shelfDeckStroke: string;
+  readonly shelfDeckHighlight: string;
+  readonly shelfHeadroomBg: string;
+  readonly shelfHeadroomStroke: string;
+  readonly shelfItemBg: string;
+  readonly shelfItemStroke: string;
+  readonly shelfItemAccent: string;
+  readonly shelfItemText: string;
   readonly cableHalo: string;
   readonly hwFill: string;
   readonly hwStroke: string;
@@ -117,6 +128,17 @@ export const THEME_PALETTE: Readonly<{
     moduleStroke: "#94a3b8",
     moduleAccent: "#38bdf8",
     moduleText: "#f1f5f9",
+    shelfBracketBg: "#64748b",
+    shelfBracketStroke: "#334155",
+    shelfDeckBg: "#475569",
+    shelfDeckStroke: "#1e293b",
+    shelfDeckHighlight: "#94a3b8",
+    shelfHeadroomBg: "rgba(100, 116, 139, 0.08)",
+    shelfHeadroomStroke: "#64748b",
+    shelfItemBg: "#0f172a",
+    shelfItemStroke: "#94a3b8",
+    shelfItemAccent: "#38bdf8",
+    shelfItemText: "#f8fafc",
     cableHalo: "#f8fafc",
     hwFill: "#e2e8f0",
     hwStroke: "#64748b",
@@ -192,6 +214,17 @@ export const THEME_PALETTE: Readonly<{
     moduleStroke: "#cbd5e1",
     moduleAccent: "#38bdf8",
     moduleText: "#f8fafc",
+    shelfBracketBg: "#475569",
+    shelfBracketStroke: "#94a3b8",
+    shelfDeckBg: "#64748b",
+    shelfDeckStroke: "#cbd5e1",
+    shelfDeckHighlight: "#e2e8f0",
+    shelfHeadroomBg: "rgba(148, 163, 184, 0.07)",
+    shelfHeadroomStroke: "#64748b",
+    shelfItemBg: "#0b1120",
+    shelfItemStroke: "#cbd5e1",
+    shelfItemAccent: "#38bdf8",
+    shelfItemText: "#f8fafc",
     cableHalo: "#0f172a",
     hwFill: "#263348",
     hwStroke: "#64748b",
@@ -281,6 +314,17 @@ function formatThemeVars(tokens: RackThemeTokens): string[] {
     `  --rack-module-stroke: ${tokens.moduleStroke};`,
     `  --rack-module-accent: ${tokens.moduleAccent};`,
     `  --rack-module-text: ${tokens.moduleText};`,
+    `  --rack-shelf-bracket-bg: ${tokens.shelfBracketBg};`,
+    `  --rack-shelf-bracket-stroke: ${tokens.shelfBracketStroke};`,
+    `  --rack-shelf-deck-bg: ${tokens.shelfDeckBg};`,
+    `  --rack-shelf-deck-stroke: ${tokens.shelfDeckStroke};`,
+    `  --rack-shelf-deck-highlight: ${tokens.shelfDeckHighlight};`,
+    `  --rack-shelf-headroom-bg: ${tokens.shelfHeadroomBg};`,
+    `  --rack-shelf-headroom-stroke: ${tokens.shelfHeadroomStroke};`,
+    `  --rack-shelf-item-bg: ${tokens.shelfItemBg};`,
+    `  --rack-shelf-item-stroke: ${tokens.shelfItemStroke};`,
+    `  --rack-shelf-item-accent: ${tokens.shelfItemAccent};`,
+    `  --rack-shelf-item-text: ${tokens.shelfItemText};`,
     `  --rack-cable-halo: ${tokens.cableHalo};`,
     `  --rack-hw-fill: ${tokens.hwFill};`,
     `  --rack-hw-stroke: ${tokens.hwStroke};`,

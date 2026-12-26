@@ -733,4 +733,64 @@ describe("routeCables (2.5D rack cable channel router)", () => {
     const frontSeg = result.segments.find((s) => s.face === "front");
     expect(frontSeg?.portalMarkers[0]?.xMm).toBeCloseTo(pFrom.xMm, 2);
   });
+
+  it("packs multiple cables sharing a brush-passthrough tightly without overlapping 11mm portal grommets", () => {
+    const rack = makeBaseRack({ uTotal: 12, widthMm: 800 });
+    const hardware: CableManagementItem[] = [
+      {
+        id: "brush-8",
+        kind: "brush-passthrough",
+        face: "both",
+        uStart: 8,
+        uHeight: 1,
+        areaMm2: 2400,
+      },
+    ];
+    const p1 = makePort(rack, "sw-core", "eth1", 10, "front", 80);
+    const p2 = makePort(rack, "sw-core", "eth2", 10, "front", 84);
+    const p3 = makePort(rack, "sw-core", "eth3", 10, "front", 88);
+    const r1 = makePort(rack, "srv-1", "nic1", 4, "rear", 80);
+    const r2 = makePort(rack, "srv-1", "nic2", 4, "rear", 110);
+    const r3 = makePort(rack, "srv-1", "nic3", 4, "rear", 140);
+
+    const result = routeCables({
+      rack,
+      ports: makePortsMap([p1, p2, p3, r1, r2, r3]),
+      hardware,
+      cables: [
+        {
+          id: "c1",
+          type: "cat6",
+          from: { deviceId: "sw-core", portId: "eth1" },
+          to: { deviceId: "srv-1", portId: "nic1" },
+          viaPassthroughId: "brush-8",
+        },
+        {
+          id: "c2",
+          type: "cat6",
+          from: { deviceId: "sw-core", portId: "eth2" },
+          to: { deviceId: "srv-1", portId: "nic2" },
+          viaPassthroughId: "brush-8",
+        },
+        {
+          id: "c3",
+          type: "cat6",
+          from: { deviceId: "sw-core", portId: "eth3" },
+          to: { deviceId: "srv-1", portId: "nic3" },
+          viaPassthroughId: "brush-8",
+        },
+      ],
+    });
+
+    const frontXs = result.segments
+      .filter((s) => s.face === "front")
+      .map((s) => s.portalMarkers[0]?.xMm ?? 0)
+      .sort((a, b) => a - b);
+    expect(frontXs).toHaveLength(3);
+    // Adjacent compact 11mm portal grommets have >= 14mm center-to-center spacing (zero overlap)
+    expect((frontXs[1] ?? 0) - (frontXs[0] ?? 0)).toBeGreaterThanOrEqual(13.99);
+    expect((frontXs[2] ?? 0) - (frontXs[1] ?? 0)).toBeGreaterThanOrEqual(13.99);
+    // Tightly packed: total spread for 3 cables <= 36mm (not huge 80mm+ callout pills)
+    expect((frontXs[2] ?? 0) - (frontXs[0] ?? 0)).toBeLessThanOrEqual(36);
+  });
 });

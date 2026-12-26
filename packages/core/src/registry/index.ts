@@ -3,6 +3,7 @@ export {
   BUILTIN_ADD_IN_CARDS,
   BUILTIN_DEVICES,
   BUILTIN_MODULES,
+  BUILTIN_SHELF_ITEMS,
   BUILTIN_STORAGE_DRIVES,
 } from "./builtins.js";
 export type { ModuleBayGeometry, ResolvedInstalledModule } from "./module-layout.js";
@@ -23,5 +24,15 @@ export {
 export type { DeviceRegistryOptions } from "./registry.js";
 export { createDefaultRegistry, DeviceRegistry } from "./registry.js";
 export { resolvePorts } from "./resolve-ports.js";
+export type { ResolvedShelfItem, ShelfGeometry } from "./shelf-layout.js";
+export {
+  computeShelfGeometry,
+  DEFAULT_SHELF_DECK_THICKNESS_MM,
+  DEFAULT_SHELF_ITEM_GAP_MM,
+  DEFAULT_SHELF_USABLE_WIDTH_MM,
+  resolveDeviceShelf,
+  resolveShelfItemPorts,
+  resolveShelfItems,
+} from "./shelf-layout.js";
 export type { ResolvedDeviceHorizontalSpan } from "./subwidth-layout.js";
 export { RAIL_WIDTH_MM, resolveDeviceHorizontalSpan } from "./subwidth-layout.js";

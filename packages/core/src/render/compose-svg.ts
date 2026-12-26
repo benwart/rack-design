@@ -3,6 +3,11 @@ import { resolveDeviceModuleBays } from "../registry/module-layout.js";
 import { resolveDevicePcieSlots } from "../registry/pcie-layout.js";
 import { createDefaultRegistry } from "../registry/registry.js";
 import {
+  computeShelfGeometry,
+  resolveDeviceShelf,
+  type ShelfGeometry,
+} from "../registry/shelf-layout.js";
+import {
   type ResolvedDeviceHorizontalSpan,
   resolveDeviceHorizontalSpan,
 } from "../registry/subwidth-layout.js";
@@ -37,6 +42,7 @@ import type {
   ResolvedPort,
   RoutedSegment,
   RouteResult,
+  ShelfItemCatalogSpec,
   StorageDriveSpec,
   SvgLayerName,
   ViewFace,
@@ -52,6 +58,7 @@ import {
   renderPortHitTarget,
   renderPortIcon,
 } from "./port-icons.js";
+import { renderRackShelf } from "./shelves.js";
 import { escapeXml, fmtNum, isSafeSvgPathD, sanitizeSvgId, svgEl } from "./svg-escape.js";
 import { buildThemeStyle, resolveCableColorCss } from "./theme.js";
 
@@ -446,9 +453,11 @@ function renderDeviceOnFace(
   resolvedDriveBays: DriveBayArraySpec | undefined,
   resolvedPcieSlots: readonly PcieSlotSpec[],
   resolvedModuleBays: readonly ModuleBaySpec[],
+  resolvedShelfGeom: ShelfGeometry | undefined,
   resolveAddInCard: (slug: string) => AddInCardSpec | undefined,
   resolveStorageDrive: (slug: string) => StorageDriveSpec | undefined,
   resolveModule: (slug: string) => ModuleSpec | undefined,
+  resolveShelfItem: (slug: string) => ShelfItemCatalogSpec | undefined,
 ): string {
   const panelLeft = sideChannelWidthMm(rack.widthMm);
   const yTop = uToTopYMm(rack.uTotal, device.uStart, device.uHeight);
@@ -462,6 +471,36 @@ function renderDeviceOnFace(
         : "var(--rack-device-bg)";
 
   const parts: string[] = [];
+
+  if (resolvedShelfGeom) {
+    parts.push(
+      renderRackShelf({
+        device,
+        deviceLabel: label,
+        face,
+        shelfGeom: resolvedShelfGeom,
+        resolveShelfItem,
+      }),
+    );
+
+    // Render ports on this face (including cableable shelf item ports)
+    for (const port of devicePorts) {
+      const tooltip = portTooltips.get(port.key) ?? formatPortTooltip({ deviceLabel: label, port });
+      parts.push(renderPortIcon(port, tooltip));
+    }
+
+    const deviceKey = sanitizeSvgId(`${device.id}_${face}`);
+    return svgEl(
+      "g",
+      {
+        id: deviceKey,
+        "data-device-id": sanitizeSvgId(device.id),
+        "data-device-key": deviceKey,
+        "data-shelf-device": "true",
+      },
+      parts.join(""),
+    );
+  }
 
   // Optional mount kit brackets/ears/shelf underneath the sub-width chassis
   if (span.isSubWidth && span.mountKit) {
@@ -597,9 +636,12 @@ function renderDeviceLabelOverlay(
   device: DevicePlacement,
   face: ViewFace,
   span: ResolvedDeviceHorizontalSpan,
+  shelfGeom?: ShelfGeometry,
 ): string {
   const panelLeft = sideChannelWidthMm(rack.widthMm);
-  const yTop = uToTopYMm(rack.uTotal, device.uStart, device.uHeight);
+  const yTop = shelfGeom
+    ? shelfGeom.headroomTopYMm
+    : uToTopYMm(rack.uTotal, device.uStart, device.uHeight);
   const label = device.name ?? device.id;
   const fontSize = 8.5;
   const padX = 5;
@@ -803,73 +845,69 @@ function renderHardwareItem(rack: RackSpec, item: CableManagementItem, face: Vie
   );
 }
 
-function formatPortalBadgeText(marker: PortalMarker): string {
-  const dirTag = marker.targetFace === "rear" ? "R" : "F";
-  if (!marker.label) {
-    return dirTag;
-  }
-  const trimmed = marker.label.trim();
-  if (trimmed.length === 0) {
-    return dirTag;
-  }
-  const shortLabel = trimmed.length > 10 ? `${trimmed.slice(0, 9)}…` : trimmed;
-  return `${dirTag}·${shortLabel}`;
+function formatPortalTooltip(marker: PortalMarker): string {
+  const cableDesc = marker.label ? `${marker.cableId} (${marker.label})` : marker.cableId;
+  return `Passthrough ${marker.portalId}: ${cableDesc} (${marker.face} \u2192 ${marker.targetFace})`;
 }
 
 function renderPortalMarker(marker: PortalMarker, cableStroke: string): string {
-  const badgeText = formatPortalBadgeText(marker);
-  const pillHeight = 16;
-  const pillWidth = Math.max(24, Math.round(badgeText.length * 4.9 + 16));
-  const pillX = marker.xMm - pillWidth / 2;
-  const pillY = marker.yMm - pillHeight / 2;
-  const dotX = pillX + 7;
-  const textX = pillX + 12 + (pillWidth - 14) / 2;
+  const size = 11;
+  const half = size / 2;
+  const x = marker.xMm - half;
+  const y = marker.yMm - half;
+  const tooltip = formatPortalTooltip(marker);
+  const arrowPath =
+    marker.targetFace === "rear"
+      ? `M ${fmtNum(marker.xMm - 0.3)} ${fmtNum(marker.yMm)} L ${fmtNum(marker.xMm + 3.1)} ${fmtNum(marker.yMm)} M ${fmtNum(marker.xMm + 1.4)} ${fmtNum(marker.yMm - 1.9)} L ${fmtNum(marker.xMm + 3.2)} ${fmtNum(marker.yMm)} L ${fmtNum(marker.xMm + 1.4)} ${fmtNum(marker.yMm + 1.9)}`
+      : `M ${fmtNum(marker.xMm + 3.1)} ${fmtNum(marker.yMm)} L ${fmtNum(marker.xMm - 0.3)} ${fmtNum(marker.yMm)} M ${fmtNum(marker.xMm + 1.4)} ${fmtNum(marker.yMm - 1.9)} L ${fmtNum(marker.xMm - 0.4)} ${fmtNum(marker.yMm)} L ${fmtNum(marker.xMm + 1.4)} ${fmtNum(marker.yMm + 1.9)}`;
 
   const parts = [
     svgEl("rect", {
-      x: fmtNum(pillX),
-      y: fmtNum(pillY),
-      width: fmtNum(pillWidth),
-      height: fmtNum(pillHeight),
-      rx: 8,
+      x: fmtNum(x),
+      y: fmtNum(y),
+      width: size,
+      height: size,
+      rx: 3.5,
       fill: "none",
       stroke: "var(--rack-portal-halo)",
-      "stroke-width": 3.5,
+      "stroke-width": 2.4,
     }),
     svgEl("rect", {
-      x: fmtNum(pillX),
-      y: fmtNum(pillY),
-      width: fmtNum(pillWidth),
-      height: fmtNum(pillHeight),
-      rx: 8,
+      x: fmtNum(x),
+      y: fmtNum(y),
+      width: size,
+      height: size,
+      rx: 3.5,
       fill: "var(--rack-portal-bg)",
       stroke: cableStroke,
       "stroke-width": 1.6,
     }),
     svgEl("circle", {
-      cx: fmtNum(dotX),
+      cx: fmtNum(marker.xMm - 2.4),
       cy: fmtNum(marker.yMm),
-      r: 3.2,
+      r: 1.5,
       fill: cableStroke,
     }),
-    svgEl(
-      "text",
-      {
-        x: fmtNum(textX),
-        y: fmtNum(marker.yMm + 2.7),
-        "text-anchor": "middle",
-        "font-size": 7.5,
-        "font-weight": "700",
-        fill: "var(--rack-portal-text)",
-      },
-      escapeXml(badgeText),
-    ),
+    svgEl("path", {
+      d: arrowPath,
+      fill: "none",
+      stroke: "var(--rack-portal-text)",
+      "stroke-width": 1.25,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+    }),
   ];
   return svgEl(
     "g",
     {
+      class: "rack-portal-marker",
       "data-portal-id": sanitizeSvgId(marker.portalId),
       "data-cable-id": sanitizeSvgId(marker.cableId),
+      "data-tooltip": tooltip,
+      tabindex: "0",
+      role: "img",
+      "aria-label": tooltip,
+      "pointer-events": "all",
     },
     parts.join(""),
   );
@@ -1099,7 +1137,8 @@ export function composeRackSvg(
     options.resolveDeviceMetadata &&
     options.resolveAddInCard &&
     options.resolveStorageDrive &&
-    options.resolveModule
+    options.resolveModule &&
+    options.resolveShelfItem
       ? undefined
       : createDefaultRegistry();
   const resolveMetadata = (slug: string): DeviceMetadata | undefined =>
@@ -1116,6 +1155,10 @@ export function composeRackSvg(
       : fallbackRegistry?.getStorageDrive(slug);
   const resolveModule = (slug: string): ModuleSpec | undefined =>
     options.resolveModule ? options.resolveModule(slug) : fallbackRegistry?.getModule(slug);
+  const resolveShelfItem = (slug: string): ShelfItemCatalogSpec | undefined =>
+    options.resolveShelfItem
+      ? options.resolveShelfItem(slug)
+      : fallbackRegistry?.getShelfItem(slug);
 
   const rackH = rackHeightMm(rack.uTotal);
   const faces: FaceOffset[] =
@@ -1218,12 +1261,15 @@ export function composeRackSvg(
 
     // Devices visible on this face (native-face devices render on top of opposite-face full-depth devices)
     const faceDevices = rack.devices
-      .filter(
-        (d) =>
+      .filter((d) => {
+        const meta = d.slug ? resolveMetadata(d.slug) : undefined;
+        return (
           d.face === offset.face ||
           d.isFullDepth === true ||
-          (portsByDeviceFace.get(`${d.id}:${offset.face}`)?.length ?? 0) > 0,
-      )
+          resolveDeviceShelf(d, meta) !== undefined ||
+          (portsByDeviceFace.get(`${d.id}:${offset.face}`)?.length ?? 0) > 0
+        );
+      })
       .slice()
       .sort(
         (a, b) =>
@@ -1240,6 +1286,15 @@ export function composeRackSvg(
         const driveBays = d.driveBays ?? meta?.driveBays;
         const pcieSlots = resolveDevicePcieSlots(d, meta);
         const moduleBays = resolveDeviceModuleBays(d, meta);
+        const shelfSpec = resolveDeviceShelf(d, meta);
+        const shelfGeom = shelfSpec
+          ? computeShelfGeometry({
+              rack,
+              device: d,
+              shelf: shelfSpec,
+              panelLeftMm: panelLeft,
+            })
+          : undefined;
         return renderDeviceOnFace(
           rack,
           d,
@@ -1251,9 +1306,11 @@ export function composeRackSvg(
           driveBays,
           pcieSlots,
           moduleBays,
+          shelfGeom,
           resolveAddInCard,
           resolveStorageDrive,
           resolveModule,
+          resolveShelfItem,
         );
       })
       .join("");
@@ -1265,7 +1322,16 @@ export function composeRackSvg(
       .map((d) => {
         const meta = d.slug ? resolveMetadata(d.slug) : undefined;
         const span = resolveDeviceHorizontalSpan(d, panelLeft, meta);
-        return renderDeviceLabelOverlay(rack, d, offset.face, span);
+        const shelfSpec = resolveDeviceShelf(d, meta);
+        const shelfGeom = shelfSpec
+          ? computeShelfGeometry({
+              rack,
+              device: d,
+              shelf: shelfSpec,
+              panelLeftMm: panelLeft,
+            })
+          : undefined;
+        return renderDeviceLabelOverlay(rack, d, offset.face, span, shelfGeom);
       })
       .join("");
     if (labelsSvg.length > 0) {

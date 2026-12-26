@@ -3,12 +3,14 @@ import type {
   DeviceMetadata,
   ModuleSpec,
   PortOverlay,
+  ShelfItemCatalogSpec,
   StorageDriveSpec,
 } from "../types.js";
 import {
   BUILTIN_ADD_IN_CARDS,
   BUILTIN_DEVICES,
   BUILTIN_MODULES,
+  BUILTIN_SHELF_ITEMS,
   BUILTIN_STORAGE_DRIVES,
 } from "./builtins.js";
 
@@ -22,6 +24,7 @@ export class DeviceRegistry {
   private readonly addInCardsBySlug = new Map<string, AddInCardSpec>();
   private readonly storageDrivesBySlug = new Map<string, StorageDriveSpec>();
   private readonly modulesBySlug = new Map<string, ModuleSpec>();
+  private readonly shelfItemsBySlug = new Map<string, ShelfItemCatalogSpec>();
 
   constructor(options: DeviceRegistryOptions = {}) {
     if (options.includeBuiltins ?? true) {
@@ -37,6 +40,9 @@ export class DeviceRegistry {
       }
       for (const mod of BUILTIN_MODULES) {
         this.registerModule(mod);
+      }
+      for (const item of BUILTIN_SHELF_ITEMS) {
+        this.registerShelfItem(item);
       }
     }
   }
@@ -61,6 +67,10 @@ export class DeviceRegistry {
     this.modulesBySlug.set(mod.slug, mod);
   }
 
+  registerShelfItem(item: ShelfItemCatalogSpec): void {
+    this.shelfItemsBySlug.set(item.slug, item);
+  }
+
   getMetadata(slug: string): DeviceMetadata | undefined {
     return this.metadataBySlug.get(slug);
   }
@@ -81,6 +91,10 @@ export class DeviceRegistry {
     return this.modulesBySlug.get(slug);
   }
 
+  getShelfItem(slug: string): ShelfItemCatalogSpec | undefined {
+    return this.shelfItemsBySlug.get(slug);
+  }
+
   listSlugs(): readonly string[] {
     const slugs = new Set<string>([...this.metadataBySlug.keys(), ...this.overlaysBySlug.keys()]);
     return [...slugs].sort();
@@ -96,6 +110,10 @@ export class DeviceRegistry {
 
   listModuleSlugs(): readonly string[] {
     return [...this.modulesBySlug.keys()].sort();
+  }
+
+  listShelfItemSlugs(): readonly string[] {
+    return [...this.shelfItemsBySlug.keys()].sort();
   }
 }
 

@@ -977,3 +977,146 @@ cables:
     gaugeAwg: 12
     label: UPS -> PDU B
 ```
+
+## Rack Shelves & Desktop Devices
+
+Open rack shelves render bottom mounting support ears, a solid metal deck, and open-air usable headroom above the deck. Here a **2U four-post shelf** (`85.9 mm` usable vertical clearance) holds a `50 mm` tall mini desktop (`generic-mini-desktop-tall`) side-by-side with an ISP modem (`generic-isp-modem`), while a **1U cantilever shelf** (`41.45 mm` usable clearance) holds a `36 mm` low-profile mini desktop (`generic-mini-desktop`), with live rear Ethernet and power cabling to `<shelfId>:<itemId>/<portId>` ports and **0 errors, 0 warnings**.
+
+```rack
+name: Rack Shelves & Desktop Devices (Zero Errors)
+uTotal: 10
+widthMm: 800
+devices:
+  - id: sw-core
+    name: Core 24P Switch
+    slug: generic-switch-24p-poe
+    uStart: 10
+    uHeight: 1
+    face: front
+    isFullDepth: true
+  - id: shelf-2u
+    name: 2U Desktop Shelf
+    slug: generic-2u-shelf
+    uStart: 5
+    uHeight: 2
+    face: front
+    shelfItems:
+      - id: mini-tall
+        slug: generic-mini-desktop-tall
+        name: Tall Mini Desktop
+      - id: modem-1
+        slug: generic-isp-modem
+        name: ISP Fiber ONT
+  - id: shelf-1u
+    name: 1U Cantilever Shelf
+    slug: generic-1u-shelf
+    uStart: 3
+    uHeight: 1
+    face: front
+    shelfItems:
+      - id: mini-low
+        slug: generic-mini-desktop
+        name: Mini Desktop
+  - id: pdu-rear
+    name: Rear 1U PDU
+    slug: generic-pdu-1u
+    uStart: 1
+    uHeight: 1
+    face: rear
+hardware:
+  - id: brush-8
+    kind: brush-passthrough
+    face: both
+    uStart: 8
+    uHeight: 1
+    areaMm2: 1800
+  - id: vduct-left
+    kind: vertical-duct
+    face: front
+    side: left
+    areaMm2: 3600
+    label: Data Duct
+cables:
+  - id: c-mini-tall-eth
+    type: cat6a-utp
+    from: shelf-2u:mini-tall/eth0
+    to: sw-core:eth1
+    viaPassthroughId: brush-8
+    label: Tall Mini 10G
+  - id: c-modem-eth
+    type: cat6a-utp
+    from: shelf-2u:modem-1/eth0
+    to: sw-core:eth2
+    viaPassthroughId: brush-8
+    label: ISP 2.5G
+  - id: c-mini-low-eth
+    type: cat6a-utp
+    from: shelf-1u:mini-low/eth0
+    to: sw-core:eth3
+    viaPassthroughId: brush-8
+    label: Mini 10G
+  - id: c-mini-tall-pwr
+    type: power-ac
+    from: pdu-rear:out1
+    to: shelf-2u:mini-tall/psu0
+    label: Tall Mini AC
+  - id: c-modem-pwr
+    type: power-ac
+    from: pdu-rear:out2
+    to: shelf-2u:modem-1/psu0
+    label: Modem AC
+```
+
+## Rack Shelf Validation Errors
+
+Placing a `50 mm` tall mini desktop on a 1U shelf with only `41.45 mm` usable clearance (`SHELF_HEIGHT_OVERFLOW`), overlapping two items horizontally on the same shelf (`SHELF_ITEM_COLLISION`), and mounting another rack device inside a shelf's reserved upper `clearanceU` headroom (`SHELF_CLEARANCE_COLLISION`) surface actionable error diagnostics automatically.
+
+```rack
+name: Rack Shelf Validation Errors
+uTotal: 6
+widthMm: 800
+devices:
+  - id: shelf-1u-overflow
+    name: 1U Shelf (Height Overflow)
+    slug: generic-1u-shelf
+    uStart: 6
+    uHeight: 1
+    face: front
+    shelfItems:
+      - id: tall-mini
+        slug: generic-mini-desktop-tall
+        name: 50mm Tall Mini
+  - id: shelf-2u-collide
+    name: 2U Shelf (Item Collision)
+    slug: generic-2u-shelf
+    uStart: 3
+    uHeight: 2
+    face: front
+    shelfItems:
+      - id: mini-a
+        slug: generic-mini-desktop
+        name: Mini A
+        xOffsetMm: 20
+      - id: mini-b
+        slug: generic-mini-desktop
+        name: Mini B
+        xOffsetMm: 140
+  - id: shelf-clearance
+    name: 1U Shelf (2U Headroom)
+    slug: generic-1u-shelf
+    uStart: 1
+    uHeight: 1
+    face: front
+    shelf:
+      clearanceU: 2
+    shelfItems:
+      - id: tall-ok
+        slug: generic-mini-desktop-tall
+        name: Tall Mini
+  - id: sw-intruder
+    name: Intruding Switch (U2)
+    slug: generic-switch-24p-poe
+    uStart: 2
+    uHeight: 1
+    face: front
+```
