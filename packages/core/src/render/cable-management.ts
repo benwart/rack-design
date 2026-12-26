@@ -1,0 +1,790 @@
+import { isValidColor } from "../dsl/validators.js";
+import {
+  CLEAR_OPENING_MM,
+  PANEL_WIDTH_MM,
+  rackHeightMm,
+  sideChannelWidthMm,
+  U_HEIGHT_MM,
+  uToTopYMm,
+} from "../standards.js";
+import type {
+  CableManagementItem,
+  CableManagementKind,
+  RackSpec,
+  RoutedSegment,
+  ViewFace,
+} from "../types.js";
+import { escapeXml, fmtNum, sanitizeSvgId, svgEl } from "./svg-escape.js";
+
+const RAIL_WIDTH_MM = (PANEL_WIDTH_MM - CLEAR_OPENING_MM) / 2;
+
+export const HOVER_FADE_HW_KINDS: ReadonlySet<CableManagementKind> = new Set([
+  "brush-passthrough",
+  "finger-duct",
+  "d-ring",
+]);
+
+export function isHoverFadeHardwareKind(kind: CableManagementKind): boolean {
+  return HOVER_FADE_HW_KINDS.has(kind);
+}
+
+function hardwareKindDisplayName(kind: CableManagementKind): string {
+  switch (kind) {
+    case "brush-passthrough":
+      return "Brush Passthrough";
+    case "finger-duct":
+      return "Finger Duct";
+    case "d-ring":
+      return "D-Ring Manager";
+    case "vertical-duct":
+      return "Vertical Duct";
+    case "pdu-0u":
+      return "0U PDU";
+    case "rails-cma":
+      return "Cable Management Arm";
+    case "lighting":
+      return "Rack Lighting";
+    case "velcro":
+      return "Velcro Tie";
+    case "zip-tie":
+      return "Zip Tie";
+  }
+}
+
+export function formatHardwareTooltip(item: CableManagementItem, face: ViewFace): string {
+  const kindName = hardwareKindDisplayName(item.kind);
+  const title = item.label ? `${item.label.trim()} \u2014 ${kindName}` : kindName;
+  const details: string[] = [];
+
+  if (item.kind === "vertical-duct" || item.kind === "pdu-0u") {
+    details.push(`${item.side ?? "right"} side, ${face}`);
+  } else if (item.uStart !== undefined) {
+    const uHeight = item.uHeight ?? 1;
+    const uRange =
+      uHeight > 1 ? `U${item.uStart}\u2013U${item.uStart + uHeight - 1}` : `U${item.uStart}`;
+    details.push(`${uRange}, ${face}`);
+  } else {
+    details.push(face);
+  }
+
+  if (item.areaMm2 !== undefined) {
+    details.push(`${fmtNum(item.areaMm2)} mm\u00b2`);
+  }
+
+  return `${title} (${details.join(" \u2022 ")})`;
+}
+
+function renderMountingScrews(panelLeft: number, yTop: number, heightMm: number): string[] {
+  const leftX = panelLeft + RAIL_WIDTH_MM / 2;
+  const rightX = panelLeft + PANEL_WIDTH_MM - RAIL_WIDTH_MM / 2;
+  const dy = Math.min(8, heightMm * 0.28);
+  const ys = heightMm >= 18 ? [yTop + dy, yTop + heightMm - dy] : [yTop + heightMm / 2];
+  const parts: string[] = [];
+  for (const cy of ys) {
+    parts.push(
+      svgEl("circle", {
+        cx: fmtNum(leftX),
+        cy: fmtNum(cy),
+        r: 1.35,
+        fill: "var(--rack-hw-detail)",
+        "fill-opacity": 0.75,
+      }),
+      svgEl("circle", {
+        cx: fmtNum(rightX),
+        cy: fmtNum(cy),
+        r: 1.35,
+        fill: "var(--rack-hw-detail)",
+        "fill-opacity": 0.75,
+      }),
+    );
+  }
+  return parts;
+}
+
+export function renderBrushPassthrough(params: {
+  readonly item: CableManagementItem;
+  readonly face: ViewFace;
+  readonly panelLeft: number;
+  readonly yTop: number;
+  readonly heightMm: number;
+  readonly fill: string;
+}): string {
+  const { item, face, panelLeft, yTop, heightMm, fill } = params;
+  const hwKey = sanitizeSvgId(`${item.id}_${face}`);
+  const tooltip = formatHardwareTooltip(item, face);
+  const clearLeft = panelLeft + RAIL_WIDTH_MM;
+
+  const apX = clearLeft + 4;
+  const apW = CLEAR_OPENING_MM - 8;
+  const apPadY = Math.max(5.5, Math.min(9.5, heightMm * 0.22));
+  const apY = yTop + apPadY;
+  const apH = Math.max(10, heightMm - apPadY * 2);
+  const midY = apY + apH / 2;
+
+  // Compact single <path> for fine vertical bristles (top and bottom rows meeting at center split)
+  const bristleGap = 0.7;
+  const topStart = apY + 1;
+  const topEnd = midY - bristleGap;
+  const botStart = midY + bristleGap;
+  const botEnd = apY + apH - 1;
+  const pitch = 5;
+  const bristleCmds: string[] = [];
+  for (let bx = apX + 3.5; bx <= apX + apW - 3.5; bx += pitch) {
+    const xStr = fmtNum(bx);
+    bristleCmds.push(
+      `M ${xStr} ${fmtNum(topStart)} V ${fmtNum(topEnd)} M ${xStr} ${fmtNum(botStart)} V ${fmtNum(botEnd)}`,
+    );
+  }
+
+  const parts: string[] = [
+    svgEl("rect", {
+      class: "rack-brush-bezel",
+      x: fmtNum(panelLeft + 1),
+      y: fmtNum(yTop + 1),
+      width: fmtNum(PANEL_WIDTH_MM - 2),
+      height: fmtNum(heightMm - 2),
+      rx: 2,
+      fill,
+      stroke: "var(--rack-hw-stroke)",
+      "stroke-width": 1,
+    }),
+    ...renderMountingScrews(panelLeft, yTop, heightMm),
+    svgEl("rect", {
+      class: "rack-brush-aperture",
+      x: fmtNum(apX),
+      y: fmtNum(apY),
+      width: fmtNum(apW),
+      height: fmtNum(apH),
+      rx: 2.5,
+      fill: "var(--rack-hw-recess)",
+      stroke: "var(--rack-hw-detail)",
+      "stroke-width": 0.8,
+    }),
+    svgEl("path", {
+      class: "rack-brush-bristles",
+      d: bristleCmds.join(" "),
+      fill: "none",
+      stroke: "var(--rack-hw-detail-subtle)",
+      "stroke-width": 0.7,
+      "stroke-opacity": 0.8,
+    }),
+    svgEl("line", {
+      class: "rack-brush-split",
+      x1: fmtNum(apX + 2),
+      y1: fmtNum(midY),
+      x2: fmtNum(apX + apW - 2),
+      y2: fmtNum(midY),
+      stroke: "var(--rack-hw-detail)",
+      "stroke-width": 0.85,
+      "stroke-opacity": 0.65,
+    }),
+  ];
+
+  return svgEl(
+    "g",
+    {
+      id: hwKey,
+      class: "rack-hw rack-hw-brush-passthrough",
+      "data-hw-kind": item.kind,
+      "data-hw-key": hwKey,
+      "data-tooltip": tooltip,
+      tabindex: "0",
+      role: "img",
+      "aria-label": tooltip,
+    },
+    parts.join(""),
+  );
+}
+
+export function renderFingerDuct(params: {
+  readonly item: CableManagementItem;
+  readonly face: ViewFace;
+  readonly panelLeft: number;
+  readonly yTop: number;
+  readonly heightMm: number;
+  readonly fill: string;
+}): string {
+  const { item, face, panelLeft, yTop, heightMm, fill } = params;
+  const hwKey = sanitizeSvgId(`${item.id}_${face}`);
+  const tooltip = formatHardwareTooltip(item, face);
+  const clearLeft = panelLeft + RAIL_WIDTH_MM;
+
+  const chX = clearLeft + 2;
+  const chW = CLEAR_OPENING_MM - 4;
+  const toothH = Math.min(7.5, Math.max(4.5, heightMm * 0.19));
+  const troughY = yTop + toothH + 2;
+  const troughH = Math.max(8, heightMm - (toothH + 2) * 2);
+
+  // Compact single <path> for evenly-spaced top and bottom comb/finger slots
+  const pitch = 18;
+  const slotW = 7;
+  const topOuterY = yTop + 1.5;
+  const topInnerY = troughY;
+  const botOuterY = yTop + heightMm - 1.5;
+  const botInnerY = troughY + troughH;
+  const combCmds: string[] = [];
+
+  for (let sx = chX + 6; sx + slotW <= chX + chW - 6; sx += pitch) {
+    const x1 = fmtNum(sx);
+    const x2 = fmtNum(sx + slotW);
+    combCmds.push(
+      `M ${x1} ${fmtNum(topOuterY)} V ${fmtNum(topInnerY)} H ${x2} V ${fmtNum(topOuterY)}`,
+      `M ${x1} ${fmtNum(botOuterY)} V ${fmtNum(botInnerY)} H ${x2} V ${fmtNum(botOuterY)}`,
+    );
+  }
+
+  const parts: string[] = [
+    svgEl("rect", {
+      class: "rack-finger-duct-body",
+      x: fmtNum(panelLeft + 1),
+      y: fmtNum(yTop + 1),
+      width: fmtNum(PANEL_WIDTH_MM - 2),
+      height: fmtNum(heightMm - 2),
+      rx: 2,
+      fill,
+      stroke: "var(--rack-hw-stroke)",
+      "stroke-width": 1,
+    }),
+    ...renderMountingScrews(panelLeft, yTop, heightMm),
+    svgEl("rect", {
+      class: "rack-finger-duct-trough",
+      x: fmtNum(chX),
+      y: fmtNum(troughY),
+      width: fmtNum(chW),
+      height: fmtNum(troughH),
+      rx: 1.5,
+      fill: "var(--rack-hw-recess)",
+      stroke: "var(--rack-hw-detail-subtle)",
+      "stroke-width": 0.7,
+    }),
+    svgEl("path", {
+      class: "rack-finger-duct-comb",
+      d: combCmds.join(" "),
+      fill: "var(--rack-hw-recess)",
+      stroke: "var(--rack-hw-detail)",
+      "stroke-width": 0.75,
+      "stroke-opacity": 0.85,
+    }),
+  ];
+
+  return svgEl(
+    "g",
+    {
+      id: hwKey,
+      class: "rack-hw rack-hw-finger-duct",
+      "data-hw-kind": item.kind,
+      "data-hw-key": hwKey,
+      "data-tooltip": tooltip,
+      tabindex: "0",
+      role: "img",
+      "aria-label": tooltip,
+    },
+    parts.join(""),
+  );
+}
+
+export function renderDRing(params: {
+  readonly item: CableManagementItem;
+  readonly face: ViewFace;
+  readonly panelLeft: number;
+  readonly yTop: number;
+  readonly heightMm: number;
+  readonly fill: string;
+}): string {
+  const { item, face, panelLeft, yTop, heightMm, fill } = params;
+  const hwKey = sanitizeSvgId(`${item.id}_${face}`);
+  const tooltip = formatHardwareTooltip(item, face);
+  const clearLeft = panelLeft + RAIL_WIDTH_MM;
+  const midY = yTop + heightMm / 2;
+
+  const barH = Math.min(10, Math.max(7, heightMm * 0.24));
+  const barY = midY - barH / 2;
+  const earH = Math.min(heightMm - 6, 26);
+  const earY = midY - earH / 2;
+
+  // 5 evenly-spaced open D-ring wire loops across the clear opening
+  const ringCount = 5;
+  const ringW = 22;
+  const ringH = Math.min(26, Math.max(16, heightMm - 10));
+  const r = 3.5;
+  const gapHalf = 3;
+  const ringTop = midY - ringH / 2;
+  const ringBot = midY + ringH / 2;
+  const loopCmds: string[] = [];
+
+  for (let i = 0; i < ringCount; i++) {
+    const cx = clearLeft + ((i + 0.5) * CLEAR_OPENING_MM) / ringCount;
+    const xL = cx - ringW / 2;
+    const xR = cx + ringW / 2;
+    // Open-top rounded D-ring silhouette (open interior so cables read cleanly through)
+    loopCmds.push(
+      `M ${fmtNum(cx - gapHalf)} ${fmtNum(ringTop)} ` +
+        `H ${fmtNum(xL + r)} Q ${fmtNum(xL)} ${fmtNum(ringTop)} ${fmtNum(xL)} ${fmtNum(ringTop + r)} ` +
+        `V ${fmtNum(ringBot - r)} Q ${fmtNum(xL)} ${fmtNum(ringBot)} ${fmtNum(xL + r)} ${fmtNum(ringBot)} ` +
+        `H ${fmtNum(xR - r)} Q ${fmtNum(xR)} ${fmtNum(ringBot)} ${fmtNum(xR)} ${fmtNum(ringBot - r)} ` +
+        `V ${fmtNum(ringTop + r)} Q ${fmtNum(xR)} ${fmtNum(ringTop)} ${fmtNum(xR - r)} ${fmtNum(ringTop)} ` +
+        `H ${fmtNum(cx + gapHalf)}`,
+    );
+  }
+
+  const parts: string[] = [
+    // Transparent full-slot hover target so pointer/focus reliably hits the D-ring manager
+    svgEl("rect", {
+      x: fmtNum(panelLeft + 1),
+      y: fmtNum(yTop + 1),
+      width: fmtNum(PANEL_WIDTH_MM - 2),
+      height: fmtNum(heightMm - 2),
+      fill: "none",
+      "pointer-events": "all",
+    }),
+    // Left and right mounting ears
+    svgEl("rect", {
+      class: "rack-d-ring-ear",
+      x: fmtNum(panelLeft + 1),
+      y: fmtNum(earY),
+      width: fmtNum(RAIL_WIDTH_MM - 1),
+      height: fmtNum(earH),
+      rx: 1.5,
+      fill,
+      stroke: "var(--rack-hw-stroke)",
+      "stroke-width": 0.9,
+    }),
+    svgEl("rect", {
+      class: "rack-d-ring-ear",
+      x: fmtNum(panelLeft + PANEL_WIDTH_MM - RAIL_WIDTH_MM),
+      y: fmtNum(earY),
+      width: fmtNum(RAIL_WIDTH_MM - 1),
+      height: fmtNum(earH),
+      rx: 1.5,
+      fill,
+      stroke: "var(--rack-hw-stroke)",
+      "stroke-width": 0.9,
+    }),
+    // Slim horizontal mounting bar
+    svgEl("rect", {
+      class: "rack-d-ring-bar",
+      x: fmtNum(panelLeft + 1),
+      y: fmtNum(barY),
+      width: fmtNum(PANEL_WIDTH_MM - 2),
+      height: fmtNum(barH),
+      rx: 1.5,
+      fill,
+      stroke: "var(--rack-hw-stroke)",
+      "stroke-width": 1,
+    }),
+    ...renderMountingScrews(panelLeft, earY, earH),
+    // Open D-ring wire loops
+    svgEl("path", {
+      class: "rack-d-ring-loops",
+      d: loopCmds.join(" "),
+      fill: "none",
+      stroke: "var(--rack-hw-detail)",
+      "stroke-width": 1.5,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+    }),
+  ];
+
+  return svgEl(
+    "g",
+    {
+      id: hwKey,
+      class: "rack-hw rack-hw-d-ring",
+      "data-hw-kind": item.kind,
+      "data-hw-key": hwKey,
+      "data-tooltip": tooltip,
+      tabindex: "0",
+      role: "img",
+      "aria-label": tooltip,
+    },
+    parts.join(""),
+  );
+}
+
+export function renderVerticalDuct(params: {
+  readonly rack: RackSpec;
+  readonly item: CableManagementItem;
+  readonly face: ViewFace;
+  readonly x: number;
+  readonly width: number;
+  readonly ductTopY: number;
+  readonly ductHeight: number;
+  readonly fill: string;
+  readonly badgeX: number;
+}): string {
+  const { item, face, x, width, ductTopY, ductHeight, fill, badgeX } = params;
+  const side = item.side ?? "right";
+  const hwKey = sanitizeSvgId(`${item.id}_${face}`);
+  const tooltip = formatHardwareTooltip(item, face);
+
+  const toothW = Math.min(4.5, Math.max(2.5, width * 0.16));
+  const innerInset = 2;
+  const channelX = side === "left" ? x + innerInset : x + toothW + 1;
+  const channelW = Math.max(4, width - toothW - innerInset - 1);
+
+  // Subtle evenly-spaced inner comb/finger teeth along the rack-facing edge
+  const pitch = 14.8;
+  const slotH = 5.5;
+  const rackEdgeX = side === "left" ? x + width - 0.8 : x + 0.8;
+  const toothTipX = side === "left" ? rackEdgeX - toothW : rackEdgeX + toothW;
+  const combCmds: string[] = [];
+
+  for (let sy = ductTopY + 6; sy + slotH <= ductTopY + ductHeight - 6; sy += pitch) {
+    const y1 = fmtNum(sy);
+    const y2 = fmtNum(sy + slotH);
+    combCmds.push(
+      `M ${fmtNum(rackEdgeX)} ${y1} H ${fmtNum(toothTipX)} V ${y2} H ${fmtNum(rackEdgeX)}`,
+    );
+  }
+
+  const parts: string[] = [
+    svgEl("rect", {
+      class: "rack-vertical-duct-body",
+      x: fmtNum(x),
+      y: ductTopY,
+      width: fmtNum(width),
+      height: fmtNum(ductHeight),
+      rx: 3,
+      fill,
+      stroke: "var(--rack-hw-stroke)",
+      "stroke-width": 1.2,
+    }),
+    svgEl("rect", {
+      class: "rack-vertical-duct-channel",
+      x: fmtNum(channelX),
+      y: fmtNum(ductTopY + 3),
+      width: fmtNum(channelW),
+      height: fmtNum(Math.max(4, ductHeight - 6)),
+      rx: 1.5,
+      fill: "var(--rack-hw-recess)",
+      "fill-opacity": 0.7,
+    }),
+  ];
+
+  if (combCmds.length > 0) {
+    parts.push(
+      svgEl("path", {
+        class: "rack-vertical-duct-comb",
+        d: combCmds.join(" "),
+        fill: "none",
+        stroke: "var(--rack-hw-detail)",
+        "stroke-width": 0.8,
+        "stroke-opacity": 0.75,
+      }),
+    );
+  }
+
+  if (item.label) {
+    let stripLeft = x;
+    let stripRight = x + width;
+    if (side === "left") {
+      // Center rotated label inside the unobstructed left strip clear of U-position badges
+      const clearRight = Math.min(x + width - toothW - 1, badgeX - 2);
+      if (clearRight > x + 6) {
+        stripRight = clearRight;
+      } else {
+        stripLeft = Math.max(2, badgeX - 10);
+        stripRight = Math.max(stripLeft + 6, badgeX - 2);
+      }
+    } else {
+      stripLeft = x + toothW + 1;
+    }
+    const stripWidth = Math.max(6, stripRight - stripLeft);
+    const cx = (stripLeft + stripRight) / 2;
+    const cy = ductTopY + ductHeight / 2;
+    const maxLabelSpan = Math.max(0, ductHeight - 12);
+
+    if (maxLabelSpan >= 10) {
+      const approxCharW = (fs: number): number => fs * 0.56;
+      let fontSize = Math.min(9, Math.max(6, stripWidth * 0.65));
+      const trimmed = item.label.trim();
+      if (trimmed.length * approxCharW(fontSize) > maxLabelSpan) {
+        fontSize = Math.max(6, maxLabelSpan / Math.max(1, trimmed.length * 0.56));
+      }
+      const maxChars = Math.max(1, Math.floor(maxLabelSpan / approxCharW(fontSize)));
+      const displayLabel =
+        trimmed.length > maxChars
+          ? maxChars >= 2
+            ? `${trimmed.slice(0, maxChars - 1)}\u2026`
+            : trimmed.slice(0, 1)
+          : trimmed;
+
+      parts.push(
+        svgEl(
+          "text",
+          {
+            x: fmtNum(cx),
+            y: fmtNum(cy),
+            transform: `rotate(-90, ${fmtNum(cx)}, ${fmtNum(cy)})`,
+            "text-anchor": "middle",
+            "dominant-baseline": "central",
+            "font-size": fmtNum(fontSize),
+            "font-weight": "600",
+            fill: "var(--rack-hw-text)",
+            "pointer-events": "none",
+          },
+          escapeXml(displayLabel),
+        ),
+      );
+    }
+  }
+
+  return svgEl(
+    "g",
+    {
+      id: hwKey,
+      class: "rack-hw rack-hw-vertical-duct",
+      "data-hw-kind": item.kind,
+      "data-hw-key": hwKey,
+      "data-tooltip": tooltip,
+      tabindex: "0",
+      role: "img",
+      "aria-label": tooltip,
+    },
+    parts.join(""),
+  );
+}
+
+export function renderHardwareLabelOverlay(
+  rack: RackSpec,
+  item: CableManagementItem,
+  face: ViewFace,
+  hidden = false,
+): string {
+  if (!isHoverFadeHardwareKind(item.kind) || !item.label || item.label.trim().length === 0) {
+    return "";
+  }
+  const panelLeft = sideChannelWidthMm(rack.widthMm);
+  const uStart = item.uStart ?? 1;
+  const uHeight = item.uHeight ?? 1;
+  const yTop = uToTopYMm(rack.uTotal, uStart, uHeight);
+  const label = item.label.trim();
+  const fontSize = 8.5;
+  const padX = 5;
+  const pillH = 12;
+  const maxPillW = CLEAR_OPENING_MM - 8;
+  const estTextW = Math.max(18, label.length * fontSize * 0.57);
+  const pillW = Math.min(maxPillW, Math.ceil((estTextW + padX * 2) * 10) / 10);
+  const pillX = panelLeft + RAIL_WIDTH_MM + 4;
+  const pillY = yTop + 2.2;
+  const labelKey = sanitizeSvgId(`${item.id}_${face}`);
+
+  const maxChars = Math.max(3, Math.floor((pillW - padX * 2) / (fontSize * 0.57)));
+  const displayLabel =
+    label.length > maxChars ? `${label.slice(0, Math.max(1, maxChars - 1))}\u2026` : label;
+
+  const parts = [
+    svgEl("rect", {
+      x: fmtNum(pillX),
+      y: fmtNum(pillY),
+      width: fmtNum(pillW),
+      height: fmtNum(pillH),
+      rx: 2.5,
+      fill: "var(--rack-label-bg, #0f172a)",
+      stroke: "var(--rack-label-border, #64748b)",
+      "stroke-width": 0.75,
+    }),
+    svgEl(
+      "text",
+      {
+        x: fmtNum(pillX + padX),
+        y: fmtNum(pillY + pillH / 2),
+        "dominant-baseline": "central",
+        "font-size": fmtNum(fontSize),
+        "font-weight": "600",
+        fill: "var(--rack-label-text, #f8fafc)",
+      },
+      escapeXml(displayLabel),
+    ),
+  ];
+
+  return svgEl(
+    "g",
+    {
+      class: "rack-device-label rack-hw-label",
+      "data-label-for": labelKey,
+      "data-hw-id": sanitizeSvgId(item.id),
+      "data-hw-kind": item.kind,
+      "pointer-events": "none",
+      display: hidden ? "none" : undefined,
+    },
+    parts.join(""),
+  );
+}
+
+interface PathSegmentBox {
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minY: number;
+  readonly maxY: number;
+}
+
+function parseSvgPathSegments(d: string): readonly PathSegmentBox[] {
+  const tokens = d.match(/[MmLlHhVvQqCc]|-?\d+(?:\.\d+)?/g);
+  if (!tokens) {
+    return [];
+  }
+  const boxes: PathSegmentBox[] = [];
+  let cmd = "";
+  let x = 0;
+  let y = 0;
+  let i = 0;
+
+  const nextNum = (): number => {
+    const val = Number(tokens[i]);
+    i += 1;
+    return Number.isFinite(val) ? val : 0;
+  };
+
+  const pushBox = (x0: number, y0: number, x1: number, y1: number): void => {
+    boxes.push({
+      minX: Math.min(x0, x1),
+      maxX: Math.max(x0, x1),
+      minY: Math.min(y0, y1),
+      maxY: Math.max(y0, y1),
+    });
+  };
+
+  while (i < tokens.length) {
+    const tok = tokens[i] ?? "";
+    if (/^[MmLlHhVvQqCc]$/.test(tok)) {
+      cmd = tok;
+      i += 1;
+      continue;
+    }
+    if (cmd === "M" || cmd === "m") {
+      const nx = cmd === "m" ? x + nextNum() : nextNum();
+      const ny = cmd === "m" ? y + nextNum() : nextNum();
+      x = nx;
+      y = ny;
+      cmd = cmd === "m" ? "l" : "L";
+    } else if (cmd === "L" || cmd === "l") {
+      const nx = cmd === "l" ? x + nextNum() : nextNum();
+      const ny = cmd === "l" ? y + nextNum() : nextNum();
+      pushBox(x, y, nx, ny);
+      x = nx;
+      y = ny;
+    } else if (cmd === "H" || cmd === "h") {
+      const nx = cmd === "h" ? x + nextNum() : nextNum();
+      pushBox(x, y, nx, y);
+      x = nx;
+    } else if (cmd === "V" || cmd === "v") {
+      const ny = cmd === "v" ? y + nextNum() : nextNum();
+      pushBox(x, y, x, ny);
+      y = ny;
+    } else if (cmd === "Q" || cmd === "q") {
+      const cx = cmd === "q" ? x + nextNum() : nextNum();
+      const cy = cmd === "q" ? y + nextNum() : nextNum();
+      const nx = cmd === "q" ? x + nextNum() : nextNum();
+      const ny = cmd === "q" ? y + nextNum() : nextNum();
+      boxes.push({
+        minX: Math.min(x, cx, nx),
+        maxX: Math.max(x, cx, nx),
+        minY: Math.min(y, cy, ny),
+        maxY: Math.max(y, cy, ny),
+      });
+      x = nx;
+      y = ny;
+    } else if (cmd === "C" || cmd === "c") {
+      const c1x = cmd === "c" ? x + nextNum() : nextNum();
+      const c1y = cmd === "c" ? y + nextNum() : nextNum();
+      const c2x = cmd === "c" ? x + nextNum() : nextNum();
+      const c2y = cmd === "c" ? y + nextNum() : nextNum();
+      const nx = cmd === "c" ? x + nextNum() : nextNum();
+      const ny = cmd === "c" ? y + nextNum() : nextNum();
+      boxes.push({
+        minX: Math.min(x, c1x, c2x, nx),
+        maxX: Math.max(x, c1x, c2x, nx),
+        minY: Math.min(y, c1y, c2y, ny),
+        maxY: Math.max(y, c1y, c2y, ny),
+      });
+      x = nx;
+      y = ny;
+    } else {
+      i += 1;
+    }
+  }
+  return boxes;
+}
+
+export function findCrossedPassthroughLabelKeys(
+  rack: RackSpec,
+  face: ViewFace,
+  segment: RoutedSegment,
+): readonly string[] {
+  const keys = new Set<string>();
+  const panelLeft = sideChannelWidthMm(rack.widthMm);
+  const panelRight = panelLeft + PANEL_WIDTH_MM;
+
+  const facePassthroughs = rack.hardware.filter((hw) => {
+    if (!isHoverFadeHardwareKind(hw.kind)) {
+      return false;
+    }
+    const hwFace = hw.face ?? "front";
+    return hwFace === "both" || hwFace === face;
+  });
+
+  if (facePassthroughs.length === 0) {
+    return [];
+  }
+
+  const passthroughById = new Map<string, CableManagementItem>(
+    facePassthroughs.map((hw) => [hw.id, hw]),
+  );
+
+  for (const marker of segment.portalMarkers) {
+    if (marker.face === face && passthroughById.has(marker.portalId)) {
+      keys.add(sanitizeSvgId(`${marker.portalId}_${face}`));
+    }
+  }
+
+  const segBoxes = parseSvgPathSegments(segment.svgPathD);
+  if (segBoxes.length > 0) {
+    for (const hw of facePassthroughs) {
+      const yTop = uToTopYMm(rack.uTotal, hw.uStart ?? 1, hw.uHeight ?? 1);
+      const yBot = yTop + (hw.uHeight ?? 1) * U_HEIGHT_MM;
+      const intersects = segBoxes.some(
+        (box) =>
+          box.maxX >= panelLeft && box.minX <= panelRight && box.maxY >= yTop && box.minY <= yBot,
+      );
+      if (intersects) {
+        keys.add(sanitizeSvgId(`${hw.id}_${face}`));
+      }
+    }
+  }
+
+  return [...keys].sort();
+}
+
+export function resolveHardwareFill(item: CableManagementItem): string {
+  if (item.color && isValidColor(item.color)) {
+    return item.color;
+  }
+  if (item.kind === "lighting") {
+    return "var(--rack-accessory-fill)";
+  }
+  if (item.kind === "rails-cma") {
+    return "var(--rack-cma-fill)";
+  }
+  return "var(--rack-hw-fill)";
+}
+
+export function verticalDuctFrame(
+  rack: RackSpec,
+  item: CableManagementItem,
+): {
+  readonly x: number;
+  readonly width: number;
+  readonly ductTopY: number;
+  readonly ductHeight: number;
+} {
+  const channelW = sideChannelWidthMm(rack.widthMm);
+  const rackH = rackHeightMm(rack.uTotal);
+  const side = item.side ?? "right";
+  return {
+    x: side === "left" ? 8 : rack.widthMm - channelW + 8,
+    width: Math.max(12, channelW - 16),
+    ductTopY: 8,
+    ductHeight: rackH - 16,
+  };
+}

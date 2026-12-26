@@ -60,6 +60,9 @@ export interface RackThemeTokens {
   readonly hwFill: string;
   readonly hwStroke: string;
   readonly hwText: string;
+  readonly hwRecess: string;
+  readonly hwDetail: string;
+  readonly hwDetailSubtle: string;
   readonly cmaFill: string;
   readonly accessoryFill: string;
   readonly portalBg: string;
@@ -143,6 +146,9 @@ export const THEME_PALETTE: Readonly<{
     hwFill: "#e2e8f0",
     hwStroke: "#64748b",
     hwText: "#0f172a",
+    hwRecess: "#d5dee9",
+    hwDetail: "#94a3b8",
+    hwDetailSubtle: "#aebbc9",
     cmaFill: "#64748b",
     accessoryFill: "#facc15",
     portalBg: "#0f172a",
@@ -229,6 +235,9 @@ export const THEME_PALETTE: Readonly<{
     hwFill: "#263348",
     hwStroke: "#64748b",
     hwText: "#f1f5f9",
+    hwRecess: "#1a2436",
+    hwDetail: "#475569",
+    hwDetailSubtle: "#334155",
     cmaFill: "#475569",
     accessoryFill: "#e0af3b",
     portalBg: "#f8fafc",
@@ -329,6 +338,9 @@ function formatThemeVars(tokens: RackThemeTokens): string[] {
     `  --rack-hw-fill: ${tokens.hwFill};`,
     `  --rack-hw-stroke: ${tokens.hwStroke};`,
     `  --rack-hw-text: ${tokens.hwText};`,
+    `  --rack-hw-recess: ${tokens.hwRecess};`,
+    `  --rack-hw-detail: ${tokens.hwDetail};`,
+    `  --rack-hw-detail-subtle: ${tokens.hwDetailSubtle};`,
     `  --rack-cma-fill: ${tokens.cmaFill};`,
     `  --rack-accessory-fill: ${tokens.accessoryFill};`,
     `  --rack-portal-bg: ${tokens.portalBg};`,
@@ -356,14 +368,19 @@ export function buildThemeStyle(): string {
     '[data-md-color-scheme="slate"] .rack-diagram {',
     ...formatThemeVars(THEME_PALETTE.dark),
     "}",
-    ".rack-diagram .rack-device-label {",
+    ".rack-diagram .rack-device-label,",
+    ".rack-diagram .rack-hw-label {",
     "  transition: opacity 150ms ease;",
     "}",
-    ".rack-diagram .rack-device-label.is-faded {",
+    ".rack-diagram .rack-device-label.is-faded,",
+    ".rack-diagram .rack-device-label.rack-label-faded,",
+    ".rack-diagram .rack-hw-label.is-faded,",
+    ".rack-diagram .rack-hw-label.rack-label-faded {",
     "  opacity: 0.06;",
     "}",
     "@media (prefers-reduced-motion: reduce) {",
-    "  .rack-diagram .rack-device-label {",
+    "  .rack-diagram .rack-device-label,",
+    "  .rack-diagram .rack-hw-label {",
     "    transition: none;",
     "  }",
     "}",

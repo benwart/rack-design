@@ -1,9 +1,11 @@
 import { type Diagnostic, renderRack, type SvgLayerName, type ViewMode } from "@rack-design/core";
 import {
+  applyFadedLabels,
   LAYER_TOGGLES,
   normalizeScheme,
   normalizeYamlText,
   parseInitialView,
+  resolveFadedLabelKeys,
   resolveTooltipText,
   stripInteractiveSvgTitles,
   VIEW_MODES,
@@ -139,33 +141,26 @@ function mountRackWidget(sourceEl: HTMLElement, yamlSource: string): void {
     }
   };
 
-  let activeFadedDeviceKey: string | null = null;
+  let activeFadedKeySig = "";
 
-  const setFadedDeviceLabel = (nextKey: string | null): void => {
-    if (activeFadedDeviceKey === nextKey) {
+  const setFadedLabels = (nextKeys: ReadonlySet<string>): void => {
+    const nextSig = [...nextKeys].sort().join("|");
+    if (activeFadedKeySig === nextSig) {
       return;
     }
-    activeFadedDeviceKey = nextKey;
+    activeFadedKeySig = nextSig;
     const svg = stage.querySelector("svg");
     if (!svg) {
       return;
     }
-    for (const labelEl of svg.querySelectorAll<SVGGElement>(".rack-device-label")) {
-      const matches = nextKey !== null && labelEl.getAttribute("data-label-for") === nextKey;
-      labelEl.classList.toggle("is-faded", matches);
-    }
+    applyFadedLabels(svg, nextKeys);
   };
 
-  const resolveDeviceKey = (target: EventTarget | null): string | null => {
-    const el = (target as Element | null)?.closest?.("[data-device-key]");
-    if (!el || !stage.contains(el)) {
-      return null;
-    }
-    return el.getAttribute("data-device-key");
-  };
+  const resolveKeysForTarget = (target: EventTarget | null): ReadonlySet<string> =>
+    resolveFadedLabelKeys(target as Element | null, (el) => stage.contains(el as unknown as Node));
 
   stage.addEventListener("pointerover", (event) => {
-    setFadedDeviceLabel(resolveDeviceKey(event.target));
+    setFadedLabels(resolveKeysForTarget(event.target));
     const el = (event.target as Element | null)?.closest?.("[data-tooltip]");
     if (el && stage.contains(el)) {
       showTooltipForEl(el, event.clientX, event.clientY);
@@ -185,10 +180,7 @@ function mountRackWidget(sourceEl: HTMLElement, yamlSource: string): void {
   });
 
   stage.addEventListener("pointerout", (event) => {
-    const relatedDeviceKey = resolveDeviceKey(event.relatedTarget);
-    if (relatedDeviceKey !== activeFadedDeviceKey) {
-      setFadedDeviceLabel(relatedDeviceKey);
-    }
+    setFadedLabels(resolveKeysForTarget(event.relatedTarget));
     const related = (event.relatedTarget as Element | null)?.closest?.("[data-tooltip]");
     if (!related || !stage.contains(related)) {
       hideTooltip();
@@ -196,7 +188,7 @@ function mountRackWidget(sourceEl: HTMLElement, yamlSource: string): void {
   });
 
   stage.addEventListener("focusin", (event) => {
-    setFadedDeviceLabel(resolveDeviceKey(event.target));
+    setFadedLabels(resolveKeysForTarget(event.target));
     const el = (event.target as Element | null)?.closest?.("[data-tooltip]");
     if (el && stage.contains(el)) {
       showTooltipForEl(el);
@@ -204,7 +196,7 @@ function mountRackWidget(sourceEl: HTMLElement, yamlSource: string): void {
   });
 
   stage.addEventListener("focusout", (event) => {
-    setFadedDeviceLabel(resolveDeviceKey(event.relatedTarget));
+    setFadedLabels(resolveKeysForTarget(event.relatedTarget));
     hideTooltip();
   });
 
@@ -228,6 +220,14 @@ function mountRackWidget(sourceEl: HTMLElement, yamlSource: string): void {
         group.setAttribute("display", "none");
       } else {
         group.removeAttribute("display");
+      }
+    }
+    const hideHwLabels = hiddenLayers.has("cable-management");
+    for (const hwLabel of svg.querySelectorAll(".rack-hw-label")) {
+      if (hideHwLabels) {
+        hwLabel.setAttribute("display", "none");
+      } else {
+        hwLabel.removeAttribute("display");
       }
     }
   };
@@ -264,7 +264,7 @@ function mountRackWidget(sourceEl: HTMLElement, yamlSource: string): void {
 
     stripInteractiveSvgTitles(svgNode);
     stage.replaceChildren(svgNode, tooltip);
-    activeFadedDeviceKey = null;
+    activeFadedKeySig = "";
     hideTooltip();
     applyLayerVisibility();
     renderDiagnosticsPanel(diagPanel, result.diagnostics);

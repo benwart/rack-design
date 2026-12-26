@@ -1,3 +1,14 @@
+export {
+  findCrossedPassthroughLabelKeys,
+  formatHardwareTooltip,
+  HOVER_FADE_HW_KINDS,
+  isHoverFadeHardwareKind,
+  renderBrushPassthrough,
+  renderDRing,
+  renderFingerDuct,
+  renderHardwareLabelOverlay,
+  renderVerticalDuct,
+} from "./cable-management.js";
 export { composeRackSvg } from "./compose-svg.js";
 export {
   findFreeHorizontalSpan,

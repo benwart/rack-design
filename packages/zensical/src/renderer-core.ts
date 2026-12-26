@@ -60,6 +60,69 @@ export interface QueryableRoot {
  * (including the root rack-name <title>) while preserving the root title text
  * on aria-label so browsers never show delayed native tooltips over the UI.
  */
+export interface HoverableElement {
+  closest?(selector: string): HoverableElement | null;
+  getAttribute(name: string): string | null;
+}
+
+export interface LabelNode {
+  getAttribute(name: string): string | null;
+  classList: {
+    toggle(token: string, force?: boolean): boolean;
+  };
+}
+
+export interface LabelQueryableRoot {
+  querySelectorAll(selector: string): Iterable<LabelNode>;
+}
+
+const HOVER_FADE_SELECTOR =
+  "[data-device-key], [data-hw-key], [data-label-target], [data-crossed-labels]";
+
+/**
+ * Resolves all overlay label keys (`data-label-for` values) that should fade
+ * when hovering/focusing a device, passthrough hardware, portal grommet, or
+ * cable crossing through one or more passthrough U-slots.
+ */
+export function resolveFadedLabelKeys(
+  target: HoverableElement | null | undefined,
+  containsFn?: (el: HoverableElement) => boolean,
+): ReadonlySet<string> {
+  const keys = new Set<string>();
+  const matched = target?.closest?.(HOVER_FADE_SELECTOR);
+  if (!matched || (containsFn && !containsFn(matched))) {
+    return keys;
+  }
+  for (const attr of ["data-device-key", "data-hw-key", "data-label-target"]) {
+    const val = matched.getAttribute(attr)?.trim();
+    if (val) {
+      keys.add(val);
+    }
+  }
+  const crossed = matched.getAttribute("data-crossed-labels")?.trim();
+  if (crossed) {
+    for (const part of crossed.split(/\s+/)) {
+      if (part.length > 0) {
+        keys.add(part);
+      }
+    }
+  }
+  return keys;
+}
+
+/**
+ * Toggles hover-fade classes (`is-faded` and `rack-label-faded`) on all
+ * overlay label pills (`rack-device-label` / `rack-hw-label`).
+ */
+export function applyFadedLabels(svg: LabelQueryableRoot, fadedKeys: ReadonlySet<string>): void {
+  for (const labelEl of svg.querySelectorAll(".rack-device-label, .rack-hw-label")) {
+    const labelFor = labelEl.getAttribute("data-label-for");
+    const matches = labelFor !== null && fadedKeys.has(labelFor);
+    labelEl.classList.toggle("is-faded", matches);
+    labelEl.classList.toggle("rack-label-faded", matches);
+  }
+}
+
 export function stripInteractiveSvgTitles(root: QueryableRoot): number {
   let removed = 0;
   for (const titleEl of root.querySelectorAll("title")) {

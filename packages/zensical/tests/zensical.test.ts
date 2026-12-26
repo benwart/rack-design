@@ -1,6 +1,7 @@
 import { PANEL_WIDTH_MM, U_HEIGHT_MM } from "@rack-design/core";
 import { describe, expect, it } from "vitest";
 import {
+  applyFadedLabels,
   buildPortOverlay,
   formatOverlayJson,
   formatOverlayYaml,
@@ -8,6 +9,7 @@ import {
   normalizeScheme,
   normalizeYamlText,
   parseInitialView,
+  resolveFadedLabelKeys,
   resolveTooltipText,
   sanitizeSlug,
   stampPortGrid,
@@ -183,5 +185,65 @@ describe("@rack-design/zensical renderer helpers", () => {
     expect(count).toBe(2);
     expect(remainingTitles).toHaveLength(0);
     expect(ariaLabel).toBe("Core Lab 12U (800mm)");
+  });
+
+  it("fades device and passthrough overlay labels on hardware, portal, and crossing-cable hover", () => {
+    const makeEl = (attrs: Record<string, string>) => ({
+      getAttribute: (name: string) => attrs[name] ?? null,
+      closest: () => ({
+        getAttribute: (name: string) => attrs[name] ?? null,
+      }),
+    });
+
+    // Hovering passthrough hardware fades its own label
+    expect([...resolveFadedLabelKeys(makeEl({ "data-hw-key": "rd-brush-5_front" }))]).toEqual([
+      "rd-brush-5_front",
+    ]);
+
+    // Hovering a 11x11mm portal grommet fades its passthrough label
+    expect([...resolveFadedLabelKeys(makeEl({ "data-label-target": "rd-brush-5_front" }))]).toEqual(
+      ["rd-brush-5_front"],
+    );
+
+    // Hovering a cable crossing multiple passthrough U-slots fades all crossed passthrough labels
+    const crossedKeys = resolveFadedLabelKeys(
+      makeEl({ "data-crossed-labels": "rd-brush-5_front rd-fduct-4_front" }),
+    );
+    expect([...crossedKeys]).toEqual(["rd-brush-5_front", "rd-fduct-4_front"]);
+
+    // applyFadedLabels toggles both is-faded and rack-label-faded
+    const labelStates = new Map<string, Set<string>>([
+      ["rd-sw-1_front", new Set()],
+      ["rd-brush-5_front", new Set()],
+      ["rd-fduct-4_front", new Set()],
+    ]);
+    const fakeSvg = {
+      querySelectorAll: () =>
+        [...labelStates.entries()].map(([key, classes]) => ({
+          getAttribute: (name: string) => (name === "data-label-for" ? key : null),
+          classList: {
+            toggle: (token: string, force?: boolean) => {
+              if (force) {
+                classes.add(token);
+                return true;
+              }
+              classes.delete(token);
+              return false;
+            },
+          },
+        })),
+    };
+
+    applyFadedLabels(fakeSvg, crossedKeys);
+    expect(labelStates.get("rd-sw-1_front")?.size).toBe(0);
+    expect(labelStates.get("rd-brush-5_front")?.has("is-faded")).toBe(true);
+    expect(labelStates.get("rd-brush-5_front")?.has("rack-label-faded")).toBe(true);
+    expect(labelStates.get("rd-fduct-4_front")?.has("is-faded")).toBe(true);
+    expect(labelStates.get("rd-fduct-4_front")?.has("rack-label-faded")).toBe(true);
+
+    // Clearing hover removes both fade classes
+    applyFadedLabels(fakeSvg, new Set());
+    expect(labelStates.get("rd-brush-5_front")?.size).toBe(0);
+    expect(labelStates.get("rd-fduct-4_front")?.size).toBe(0);
   });
 });

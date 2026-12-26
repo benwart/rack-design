@@ -48,6 +48,16 @@ import type {
   ViewFace,
   ViewMode,
 } from "../types.js";
+import {
+  findCrossedPassthroughLabelKeys,
+  renderBrushPassthrough,
+  renderDRing,
+  renderFingerDuct,
+  renderHardwareLabelOverlay,
+  renderVerticalDuct,
+  resolveHardwareFill,
+  verticalDuctFrame,
+} from "./cable-management.js";
 import { renderDriveBayArray } from "./drive-bays.js";
 import { renderModuleBays } from "./module-bays.js";
 import { renderPcieSlots } from "./pcie-slots.js";
@@ -698,21 +708,24 @@ function renderHardwareItem(rack: RackSpec, item: CableManagementItem, face: Vie
   const channelW = sideChannelWidthMm(rack.widthMm);
   const panelLeft = channelW;
   const rackH = rackHeightMm(rack.uTotal);
-  const fill =
-    item.color && isValidColor(item.color)
-      ? item.color
-      : item.kind === "lighting"
-        ? "var(--rack-accessory-fill)"
-        : item.kind === "rails-cma"
-          ? "var(--rack-cma-fill)"
-          : "var(--rack-hw-fill)";
+  const fill = resolveHardwareFill(item);
 
-  if (item.kind === "vertical-duct" || item.kind === "pdu-0u") {
+  if (item.kind === "vertical-duct") {
+    const { badgeX } = computeUBadgeGeometry(rack);
+    const frame = verticalDuctFrame(rack, item);
+    return renderVerticalDuct({
+      rack,
+      item,
+      face,
+      ...frame,
+      fill,
+      badgeX,
+    });
+  }
+
+  if (item.kind === "pdu-0u") {
     const side = item.side ?? "right";
-    const x = side === "left" ? 8 : rack.widthMm - channelW + 8;
-    const width = Math.max(12, channelW - 16);
-    const ductTopY = 8;
-    const ductHeight = rackH - 16;
+    const { x, width, ductTopY, ductHeight } = verticalDuctFrame(rack, item);
     const parts = [
       svgEl("rect", {
         x: fmtNum(x),
@@ -806,6 +819,16 @@ function renderHardwareItem(rack: RackSpec, item: CableManagementItem, face: Vie
   const yTop = uToTopYMm(rack.uTotal, uStart, uHeight);
   const h = uHeight * U_HEIGHT_MM;
 
+  if (item.kind === "brush-passthrough") {
+    return renderBrushPassthrough({ item, face, panelLeft, yTop, heightMm: h, fill });
+  }
+  if (item.kind === "finger-duct") {
+    return renderFingerDuct({ item, face, panelLeft, yTop, heightMm: h, fill });
+  }
+  if (item.kind === "d-ring") {
+    return renderDRing({ item, face, panelLeft, yTop, heightMm: h, fill });
+  }
+
   const parts: string[] = [
     svgEl("rect", {
       x: fmtNum(panelLeft + 2),
@@ -817,8 +840,7 @@ function renderHardwareItem(rack: RackSpec, item: CableManagementItem, face: Vie
       "fill-opacity": item.kind === "rails-cma" ? 0.18 : undefined,
       stroke: "var(--rack-hw-stroke)",
       "stroke-width": 1,
-      "stroke-dasharray":
-        item.kind === "brush-passthrough" ? "4 2" : item.kind === "rails-cma" ? "6 3" : undefined,
+      "stroke-dasharray": item.kind === "rails-cma" ? "6 3" : undefined,
     }),
   ];
 
@@ -902,6 +924,7 @@ function renderPortalMarker(marker: PortalMarker, cableStroke: string): string {
     {
       class: "rack-portal-marker",
       "data-portal-id": sanitizeSvgId(marker.portalId),
+      "data-label-target": sanitizeSvgId(`${marker.portalId}_${marker.face}`),
       "data-cable-id": sanitizeSvgId(marker.cableId),
       "data-tooltip": tooltip,
       tabindex: "0",
@@ -998,7 +1021,11 @@ function renderAdapterBadge(params: {
   );
 }
 
-function renderCableSegment(segment: RoutedSegment, cable?: CableSpec): string {
+function renderCableSegment(
+  segment: RoutedSegment,
+  cable?: CableSpec,
+  crossedLabelKeys: readonly string[] = [],
+): string {
   if (!isSafeSvgPathD(segment.svgPathD)) {
     return "";
   }
@@ -1041,6 +1068,7 @@ function renderCableSegment(segment: RoutedSegment, cable?: CableSpec): string {
     {
       "data-cable-id": sanitizeSvgId(segment.cableId),
       "data-cable-category": segment.category,
+      ...(crossedLabelKeys.length > 0 ? { "data-crossed-labels": crossedLabelKeys.join(" ") } : {}),
       "data-tooltip": tooltipText,
     },
     parts.join(""),
@@ -1358,6 +1386,7 @@ export function composeRackSvg(
 
     // Hardware items on this face
     const hwByLayer = new Map<SvgLayerName, string[]>();
+    const hwLabelsParts: string[] = [];
     for (const hw of rack.hardware) {
       const hwFace = hw.face ?? "front";
       if (hwFace !== "both" && hwFace !== offset.face) {
@@ -1367,6 +1396,18 @@ export function composeRackSvg(
       const bucket = hwByLayer.get(targetLayer) ?? [];
       bucket.push(renderHardwareItem(rack, hw, offset.face));
       hwByLayer.set(targetLayer, bucket);
+      const hwLabelSvg = renderHardwareLabelOverlay(
+        rack,
+        hw,
+        offset.face,
+        hiddenSet.has("cable-management"),
+      );
+      if (hwLabelSvg.length > 0) {
+        hwLabelsParts.push(hwLabelSvg);
+      }
+    }
+    if (hwLabelsParts.length > 0) {
+      layerContent.get("labels")?.push(wrap(hwLabelsParts.join("")));
     }
     for (const [layer, items] of hwByLayer.entries()) {
       layerContent.get(layer)?.push(wrap(items.join("")));
@@ -1381,7 +1422,8 @@ export function composeRackSvg(
         }
         const targetLayer = layerForCableCategory(seg.category);
         const bucket = segByLayer.get(targetLayer) ?? [];
-        bucket.push(renderCableSegment(seg, cablesById.get(seg.cableId)));
+        const crossedLabels = findCrossedPassthroughLabelKeys(rack, offset.face, seg);
+        bucket.push(renderCableSegment(seg, cablesById.get(seg.cableId), crossedLabels));
         segByLayer.set(targetLayer, bucket);
       }
     }

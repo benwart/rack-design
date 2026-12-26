@@ -1186,7 +1186,7 @@ describe("Hybrid label readability (rotated duct labels & hover-fade device Labe
 
       // Extract left vertical duct text transform & position
       const leftDuctMatch = svg.match(
-        /<g id="rd-duct-left_front" data-hw-kind="vertical-duct">[\s\S]*?<text([^>]*)>([^<]+)<\/text>/,
+        /<g id="rd-duct-left_front"[^>]*data-hw-kind="vertical-duct"[^>]*>[\s\S]*?<text([^>]*)>([^<]+)<\/text>/,
       );
       expect(leftDuctMatch, `${widthMm}mm left duct text`).not.toBeNull();
       const leftAttrs = leftDuctMatch?.[1] ?? "";
@@ -1271,7 +1271,7 @@ describe("Hybrid label readability (rotated duct labels & hover-fade device Labe
     };
     const svg = composeRackSvg(shortRack, new Map(), { view: "front" });
     const match = svg.match(
-      /<g id="rd-vduct-short_front" data-hw-kind="vertical-duct">[\s\S]*?<text([^>]*)>([^<]+)<\/text>/,
+      /<g id="rd-vduct-short_front"[^>]*data-hw-kind="vertical-duct"[^>]*>[\s\S]*?<text([^>]*)>([^<]+)<\/text>/,
     );
     expect(match).not.toBeNull();
     expect(match?.[1] ?? "").toMatch(/transform="rotate\(-90,\s*[\d.]+,\s*[\d.]+\)"/);
@@ -1283,3 +1283,225 @@ describe("Hybrid label readability (rotated duct labels & hover-fade device Labe
 function rightDuctOrPduText(raw: string | undefined): string {
   return (raw ?? "").trim();
 }
+
+describe("Passthrough & cable-management architectural styling and hover-fade labels", () => {
+  const MGMT_RACK: RackSpec = {
+    name: "Cable Management Styling",
+    uTotal: 6,
+    widthMm: 800,
+    devices: [
+      {
+        id: "sw-1",
+        name: "Core Switch",
+        slug: "generic-switch-24p-poe",
+        uStart: 6,
+        uHeight: 1,
+        face: "front",
+      },
+      {
+        id: "srv-1",
+        name: "Compute Node",
+        slug: "generic-server-1u",
+        uStart: 2,
+        uHeight: 1,
+        face: "front",
+        isFullDepth: true,
+      },
+    ],
+    hardware: [
+      {
+        id: "brush-5",
+        kind: "brush-passthrough",
+        face: "both",
+        uStart: 5,
+        uHeight: 1,
+        label: "1U Brush Pass",
+      },
+      {
+        id: "fduct-4",
+        kind: "finger-duct",
+        face: "front",
+        uStart: 4,
+        uHeight: 1,
+        label: "1U Finger Duct",
+      },
+      {
+        id: "dring-3",
+        kind: "d-ring",
+        face: "front",
+        uStart: 3,
+        uHeight: 1,
+        label: "1U D-Ring Bar",
+      },
+      {
+        id: "vduct-l",
+        kind: "vertical-duct",
+        face: "both",
+        side: "left",
+        label: "Left Duct",
+      },
+      {
+        id: "vduct-r",
+        kind: "vertical-duct",
+        face: "front",
+        side: "right",
+        label: "Right Duct",
+      },
+    ],
+    cables: [],
+  };
+
+  it("renders distinct minimal architectural SVG geometry with zero native <title> for all 4 management kinds", () => {
+    const ports = resolvePorts(MGMT_RACK);
+    const svg = composeRackSvg(MGMT_RACK, ports, { view: "side-by-side" });
+
+    // Low-contrast theme tokens emitted for both light and dark (slate) themes
+    for (const token of ["--rack-hw-recess", "--rack-hw-detail", "--rack-hw-detail-subtle"]) {
+      expect(svg).toContain(token);
+    }
+    for (const mode of ["light", "dark"] as const) {
+      const theme = THEME_PALETTE[mode];
+      expect(theme.hwRecess).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(theme.hwDetail).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(theme.hwDetailSubtle).toMatch(/^#[0-9a-f]{6}$/i);
+    }
+
+    // 1. brush-passthrough: bezel, recessed aperture, single compact bristles <path>, center split line
+    const brushGroup =
+      svg.match(
+        /<g id="rd-brush-5_front"[^>]*data-hw-kind="brush-passthrough"[^>]*>([\s\S]*?)<\/g>/,
+      )?.[0] ?? "";
+    expect(brushGroup).toContain('class="rack-hw rack-hw-brush-passthrough"');
+    expect(brushGroup).toContain('class="rack-brush-aperture"');
+    expect(brushGroup).toContain('class="rack-brush-bristles"');
+    expect(brushGroup).toContain('class="rack-brush-split"');
+    expect(brushGroup).toContain('data-hw-key="rd-brush-5_front"');
+    expect(brushGroup).toContain("data-tooltip=");
+    expect(brushGroup).toContain("aria-label=");
+    expect(brushGroup).not.toContain("<title>");
+    expect(brushGroup).not.toContain("<text");
+    // Compact single <path> for bristles, not hundreds of individual <line> elements
+    expect((brushGroup.match(/<path /g) ?? []).length).toBe(1);
+    expect((brushGroup.match(/<line /g) ?? []).length).toBe(1);
+
+    // 2. finger-duct: body, recessed trough, single compact comb/finger slot <path>
+    const fingerGroup =
+      svg.match(
+        /<g id="rd-fduct-4_front"[^>]*data-hw-kind="finger-duct"[^>]*>([\s\S]*?)<\/g>/,
+      )?.[0] ?? "";
+    expect(fingerGroup).toContain('class="rack-hw rack-hw-finger-duct"');
+    expect(fingerGroup).toContain('class="rack-finger-duct-trough"');
+    expect(fingerGroup).toContain('class="rack-finger-duct-comb"');
+    expect(fingerGroup).toContain('data-hw-key="rd-fduct-4_front"');
+    expect(fingerGroup).toContain("data-tooltip=");
+    expect(fingerGroup).not.toContain("<title>");
+    expect(fingerGroup).not.toContain("<text");
+    expect((fingerGroup.match(/<path /g) ?? []).length).toBe(1);
+
+    // 3. d-ring: slim mounting bar + ears + single compact open D-ring wire loops <path>
+    const dRingGroup =
+      svg.match(/<g id="rd-dring-3_front"[^>]*data-hw-kind="d-ring"[^>]*>([\s\S]*?)<\/g>/)?.[0] ??
+      "";
+    expect(dRingGroup).toContain('class="rack-hw rack-hw-d-ring"');
+    expect(dRingGroup).toContain('class="rack-d-ring-bar"');
+    expect(dRingGroup).toContain('class="rack-d-ring-loops"');
+    expect(dRingGroup).toContain('fill="none"');
+    expect(dRingGroup).toContain('data-hw-key="rd-dring-3_front"');
+    expect(dRingGroup).toContain("data-tooltip=");
+    expect(dRingGroup).not.toContain("<title>");
+    expect(dRingGroup).not.toContain("<text");
+    expect((dRingGroup.match(/<path /g) ?? []).length).toBe(1);
+
+    // 4. vertical-duct: outer body, recessed channel, inner comb teeth on rack-facing edge, rotated label
+    const vDuctGroup =
+      svg.match(
+        /<g id="rd-vduct-l_front"[^>]*data-hw-kind="vertical-duct"[^>]*>([\s\S]*?)<\/g>/,
+      )?.[0] ?? "";
+    expect(vDuctGroup).toContain('class="rack-hw rack-hw-vertical-duct"');
+    expect(vDuctGroup).toContain('class="rack-vertical-duct-channel"');
+    expect(vDuctGroup).toContain('class="rack-vertical-duct-comb"');
+    expect(vDuctGroup).toContain("data-tooltip=");
+    expect(vDuctGroup).not.toContain("<title>");
+    expect(vDuctGroup).toContain("rotate(-90,");
+    expect(vDuctGroup).toContain("Left Duct");
+  });
+
+  it("places passthrough labels in the hover-fade labels overlay with pointer-events=none and wires crossing cables & portals", () => {
+    const ports = resolvePorts(MGMT_RACK);
+    const routeResult: RouteResult = {
+      segments: [
+        {
+          cableId: "c-pass",
+          category: "data",
+          face: "front",
+          color: "#2e4fa2",
+          odMm: 6,
+          // Crosses U5 (brush-5: y=[44.45, 88.9]) and U4 (fduct-4: y=[88.9, 133.35])
+          svgPathD: "M 220 22 L 220 66 L 340 66 L 340 110",
+          portalMarkers: [
+            {
+              portalId: "brush-5",
+              cableId: "c-pass",
+              face: "front",
+              xMm: 220,
+              yMm: 66,
+              targetFace: "rear",
+              label: "Uplink",
+            },
+          ],
+          label: "Uplink",
+        },
+      ],
+      diagnostics: [],
+      channelFills: [],
+    };
+
+    const svg = composeRackSvg(MGMT_RACK, ports, {
+      view: "front",
+      routeResult,
+    });
+
+    // CSS includes both .is-faded and .rack-label-faded opacity 0.06 rules for .rack-hw-label
+    expect(svg).toContain(".rack-diagram .rack-hw-label.rack-label-faded");
+    expect(svg).toContain("opacity: 0.06;");
+
+    // Labels overlay contains passthrough pills with pointer-events="none" and data-label-for
+    const labelsLayer =
+      svg.match(
+        /<g[^>]*class="rack-layer-labels"[^>]*data-layer="labels"[^>]*>([\s\S]*?)<\/g>(?=<g class="rack-u-labels"|<g data-layer=)/,
+      )?.[0] ?? "";
+    expect(labelsLayer).toContain('class="rack-device-label rack-hw-label"');
+    expect(labelsLayer).toContain('data-label-for="rd-brush-5_front"');
+    expect(labelsLayer).toContain('data-label-for="rd-fduct-4_front"');
+    expect(labelsLayer).toContain('data-label-for="rd-dring-3_front"');
+    expect(labelsLayer).toContain("1U Brush Pass");
+    expect(labelsLayer).toContain("1U Finger Duct");
+    expect(labelsLayer).toContain("1U D-Ring Bar");
+    expect(labelsLayer).toContain('pointer-events="none"');
+
+    // Portal marker carries data-label-target linking to brush-5_front
+    expect(svg).toContain('data-label-target="rd-brush-5_front"');
+
+    // Crossing cable carries data-crossed-labels for both brush-5_front and fduct-4_front
+    expect(svg).toContain('data-crossed-labels="rd-brush-5_front rd-fduct-4_front"');
+
+    // Hiding labels hides passthrough labels alongside device labels
+    const hiddenLabelsSvg = composeRackSvg(MGMT_RACK, ports, {
+      view: "front",
+      layers: { labels: false },
+    });
+    expect(hiddenLabelsSvg).toMatch(
+      /<g[^>]*class="rack-layer-labels"[^>]*data-layer="labels"[^>]*display="none"/,
+    );
+
+    // Hiding cable-management hides both the cable-management layer and passthrough label pills
+    const hiddenMgmtSvg = composeRackSvg(MGMT_RACK, ports, {
+      view: "front",
+      layers: { "cable-management": false },
+    });
+    expect(hiddenMgmtSvg).toContain('data-layer="cable-management" display="none"');
+    expect(hiddenMgmtSvg).toMatch(
+      /<g[^>]*class="rack-device-label rack-hw-label"[^>]*display="none"/,
+    );
+  });
+});
