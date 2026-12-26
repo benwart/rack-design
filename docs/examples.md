@@ -49,23 +49,19 @@ cables:
     type: cat6a-shielded
     from: sw-edge:eth1
     to: patch-edge:p1
-    color: "#0284c7"
   - id: c-cat6a-2
     type: cat6a-shielded
     from: sw-edge:eth2
     to: patch-edge:p2
-    color: "#0284c7"
   - id: c-cat6a-3
     type: cat6a-shielded
     from: sw-edge:eth3
     to: patch-edge:p3
-    color: "#0284c7"
   - id: c-dac-srv
     type: dac-twinax
     from: sw-edge:sfp1
     to: srv-edge:sfp1
     viaPassthroughId: brush-6
-    color: "#f59e0b"
 ```
 
 ## 800 mm Cabinet with Dedicated Vertical Ducts
@@ -125,20 +121,16 @@ cables:
     type: cat6a-shielded
     from: sw-edge:eth1
     to: patch-edge:p1
-    color: "#0284c7"
   - id: c-cat6a-2
     type: cat6a-shielded
     from: sw-edge:eth2
     to: patch-edge:p2
-    color: "#0284c7"
   - id: c-cat6a-3
     type: cat6a-shielded
     from: sw-edge:eth3
     to: patch-edge:p3
-    color: "#0284c7"
   - id: c-pwr-srv
     type: power-ac
     from: pdu-edge:out1
     to: srv-edge:psu1
-    color: "#dc2626"
 ```

@@ -1,55 +1,192 @@
+import type { CableType } from "../types.js";
+
+export interface RackThemeTokens {
+  readonly bg: string;
+  readonly frame: string;
+  readonly frameStroke: string;
+  readonly channelBg: string;
+  readonly rail: string;
+  readonly railHole: string;
+  readonly uText: string;
+  readonly headerText: string;
+  readonly deviceBg: string;
+  readonly deviceRearBg: string;
+  readonly deviceStroke: string;
+  readonly deviceText: string;
+  readonly portFill: string;
+  readonly portStroke: string;
+  readonly portPower: string;
+  readonly portAv: string;
+  readonly cableHalo: string;
+  readonly hwFill: string;
+  readonly hwStroke: string;
+  readonly hwText: string;
+  readonly cmaFill: string;
+  readonly accessoryFill: string;
+  readonly portalBg: string;
+  readonly portalText: string;
+  readonly portalHalo: string;
+  readonly diagError: string;
+  readonly diagWarn: string;
+  readonly diagInfo: string;
+  readonly cables: Readonly<Record<CableType, string>>;
+}
+
+/**
+ * Perceptually uniform OKLCH (even-Lab) 12-hue palette spaced 30° apart
+ * (L=0.45 C=0.14 for light mode, L=0.78 C=0.14 for dark mode).
+ * Every cable and passthrough token maintains >= 4.5:1 WCAG 2.1 contrast.
+ */
+export const THEME_PALETTE: Readonly<{
+  readonly light: RackThemeTokens;
+  readonly dark: RackThemeTokens;
+}> = {
+  light: {
+    bg: "#f8fafc",
+    frame: "#cbd5e1",
+    frameStroke: "#64748b",
+    channelBg: "#e2e8f0",
+    rail: "#94a3b8",
+    railHole: "#475569",
+    uText: "#334155",
+    headerText: "#0f172a",
+    deviceBg: "#1e293b",
+    deviceRearBg: "#334155",
+    deviceStroke: "#475569",
+    deviceText: "#f8fafc",
+    portFill: "#0f172a",
+    portStroke: "#94a3b8",
+    portPower: "#ef4444",
+    portAv: "#a855f7",
+    cableHalo: "#f8fafc",
+    hwFill: "#e2e8f0",
+    hwStroke: "#64748b",
+    hwText: "#0f172a",
+    cmaFill: "#64748b",
+    accessoryFill: "#facc15",
+    portalBg: "#0f172a",
+    portalText: "#f8fafc",
+    portalHalo: "#f8fafc",
+    diagError: "#dc2626",
+    diagWarn: "#d97706",
+    diagInfo: "#0284c7",
+    cables: {
+      "power-ac": "#932b2a",
+      "sata-sas": "#834100",
+      "fiber-os2": "#6d5000",
+      "cat6-slim": "#545b00",
+      "dac-twinax": "#036819",
+      "cat6a-shielded": "#006453",
+      "fiber-om3-om4": "#006169",
+      "cat6a-utp": "#005d82",
+      cat6: "#2e4fa2",
+      vga: "#5d4099",
+      hdmi: "#7a337f",
+      usb: "#8d2a59",
+    },
+  },
+  dark: {
+    bg: "#0f172a",
+    frame: "#1e293b",
+    frameStroke: "#475569",
+    channelBg: "#111827",
+    rail: "#334155",
+    railHole: "#94a3b8",
+    uText: "#cbd5e1",
+    headerText: "#f1f5f9",
+    deviceBg: "#1e293b",
+    deviceRearBg: "#273449",
+    deviceStroke: "#64748b",
+    deviceText: "#f1f5f9",
+    portFill: "#020617",
+    portStroke: "#cbd5e1",
+    portPower: "#ff958d",
+    portAv: "#bda7ff",
+    cableHalo: "#0f172a",
+    hwFill: "#263348",
+    hwStroke: "#64748b",
+    hwText: "#f1f5f9",
+    cmaFill: "#475569",
+    accessoryFill: "#e0af3b",
+    portalBg: "#f8fafc",
+    portalText: "#0f172a",
+    portalHalo: "#0f172a",
+    diagError: "#dc2626",
+    diagWarn: "#d97706",
+    diagInfo: "#0284c7",
+    cables: {
+      "power-ac": "#ff958d",
+      "sata-sas": "#fb9d59",
+      "fiber-os2": "#e0af3b",
+      "cat6-slim": "#b5c24e",
+      "dac-twinax": "#7acf7e",
+      "cat6a-shielded": "#28d4b2",
+      "fiber-om3-om4": "#00cfe0",
+      "cat6a-utp": "#54c4ff",
+      cat6: "#95b6ff",
+      vga: "#bda7ff",
+      hdmi: "#e497e8",
+      usb: "#fc90bc",
+    },
+  },
+};
+
+const DEFAULT_COLOR_TO_CSS_VAR: ReadonlyMap<string, string> = new Map(
+  (Object.entries(THEME_PALETTE.light.cables) as [CableType, string][]).map(([type, hex]) => [
+    hex.toLowerCase(),
+    `var(--rack-cable-${type}, ${hex})`,
+  ]),
+);
+
+export function resolveCableColorCss(color: string): string {
+  return DEFAULT_COLOR_TO_CSS_VAR.get(color.trim().toLowerCase()) ?? color;
+}
+
+function formatThemeVars(tokens: RackThemeTokens): string[] {
+  const lines = [
+    `  --rack-bg: ${tokens.bg};`,
+    `  --rack-frame: ${tokens.frame};`,
+    `  --rack-frame-stroke: ${tokens.frameStroke};`,
+    `  --rack-channel-bg: ${tokens.channelBg};`,
+    `  --rack-rail: ${tokens.rail};`,
+    `  --rack-rail-hole: ${tokens.railHole};`,
+    `  --rack-u-text: ${tokens.uText};`,
+    `  --rack-header-text: ${tokens.headerText};`,
+    `  --rack-device-bg: ${tokens.deviceBg};`,
+    `  --rack-device-rear-bg: ${tokens.deviceRearBg};`,
+    `  --rack-device-stroke: ${tokens.deviceStroke};`,
+    `  --rack-device-text: ${tokens.deviceText};`,
+    `  --rack-port-fill: ${tokens.portFill};`,
+    `  --rack-port-stroke: ${tokens.portStroke};`,
+    `  --rack-port-power: ${tokens.portPower};`,
+    `  --rack-port-av: ${tokens.portAv};`,
+    `  --rack-cable-halo: ${tokens.cableHalo};`,
+    `  --rack-hw-fill: ${tokens.hwFill};`,
+    `  --rack-hw-stroke: ${tokens.hwStroke};`,
+    `  --rack-hw-text: ${tokens.hwText};`,
+    `  --rack-cma-fill: ${tokens.cmaFill};`,
+    `  --rack-accessory-fill: ${tokens.accessoryFill};`,
+    `  --rack-portal-bg: ${tokens.portalBg};`,
+    `  --rack-portal-text: ${tokens.portalText};`,
+    `  --rack-portal-halo: ${tokens.portalHalo};`,
+    `  --rack-diag-error: ${tokens.diagError};`,
+    `  --rack-diag-warn: ${tokens.diagWarn};`,
+    `  --rack-diag-info: ${tokens.diagInfo};`,
+  ];
+  for (const [cableType, hex] of Object.entries(tokens.cables)) {
+    lines.push(`  --rack-cable-${cableType}: ${hex};`);
+  }
+  return lines;
+}
+
 export function buildThemeStyle(): string {
   return [
     ".rack-diagram {",
-    "  --rack-bg: #f8fafc;",
-    "  --rack-frame: #cbd5e1;",
-    "  --rack-frame-stroke: #64748b;",
-    "  --rack-channel-bg: #e2e8f0;",
-    "  --rack-rail: #94a3b8;",
-    "  --rack-rail-hole: #475569;",
-    "  --rack-u-text: #334155;",
-    "  --rack-header-text: #0f172a;",
-    "  --rack-device-bg: #1e293b;",
-    "  --rack-device-rear-bg: #334155;",
-    "  --rack-device-stroke: #475569;",
-    "  --rack-device-text: #f8fafc;",
-    "  --rack-port-fill: #0f172a;",
-    "  --rack-port-stroke: #94a3b8;",
-    "  --rack-port-power: #ef4444;",
-    "  --rack-port-av: #a855f7;",
-    "  --rack-cable-halo: #f8fafc;",
-    "  --rack-hw-fill: #475569;",
-    "  --rack-hw-stroke: #94a3b8;",
-    "  --rack-cma-fill: #64748b;",
-    "  --rack-accessory-fill: #facc15;",
-    "  --rack-portal-bg: #0f172a;",
-    "  --rack-portal-text: #f8fafc;",
-    "  --rack-diag-error: #dc2626;",
-    "  --rack-diag-warn: #d97706;",
-    "  --rack-diag-info: #0284c7;",
+    ...formatThemeVars(THEME_PALETTE.light),
     "  font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;",
     "}",
     '[data-md-color-scheme="slate"] .rack-diagram {',
-    "  --rack-bg: #0f172a;",
-    "  --rack-frame: #1e293b;",
-    "  --rack-frame-stroke: #475569;",
-    "  --rack-channel-bg: #111827;",
-    "  --rack-rail: #334155;",
-    "  --rack-rail-hole: #94a3b8;",
-    "  --rack-u-text: #cbd5e1;",
-    "  --rack-header-text: #f1f5f9;",
-    "  --rack-device-bg: #1e293b;",
-    "  --rack-device-rear-bg: #273449;",
-    "  --rack-device-stroke: #64748b;",
-    "  --rack-device-text: #f1f5f9;",
-    "  --rack-port-fill: #020617;",
-    "  --rack-port-stroke: #cbd5e1;",
-    "  --rack-cable-halo: #0f172a;",
-    "  --rack-hw-fill: #334155;",
-    "  --rack-hw-stroke: #64748b;",
-    "  --rack-cma-fill: #475569;",
-    "  --rack-portal-bg: #f8fafc;",
-    "  --rack-portal-text: #0f172a;",
+    ...formatThemeVars(THEME_PALETTE.dark),
     "}",
   ].join("\n");
 }

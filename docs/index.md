@@ -101,19 +101,16 @@ cables:
     type: cat6
     from: patch-1:p1
     to: sw-core:eth1
-    color: "#2563eb"
     label: Patch 1
   - id: c-patch-2
     type: cat6
     from: patch-1:p2
     to: sw-core:eth2
-    color: "#2563eb"
     label: Patch 2
   - id: c-app-nic1
     type: cat6a-shielded
     from: sw-core:eth3
     to: srv-app:nic1
-    color: "#0f766e"
     viaPassthroughId: brush-11
     onCma: true
     label: App NIC1
@@ -121,27 +118,23 @@ cables:
     type: fiber-om3-om4
     from: sw-core:sfp1
     to: srv-storage:sfp1
-    color: "#06b6d4"
     viaPassthroughId: brush-11
     label: 10G OM4
   - id: c-kvm-vga
     type: vga
     from: kvm-1:vga-console
     to: srv-app:vga-rear
-    color: "#9333ea"
     label: KVM VGA
   - id: c-pwr-app
     type: power-ac
     from: pdu-rear:out1
     to: srv-app:psu1
-    color: "#dc2626"
     gaugeAwg: 14
     label: App PSU1
   - id: c-pwr-storage
     type: power-ac
     from: pdu-rear:out2
     to: srv-storage:psu1
-    color: "#dc2626"
     gaugeAwg: 14
     label: Storage PSU1
 ```

@@ -24,7 +24,7 @@ import type {
   ViewMode,
 } from "../types.js";
 import { escapeXml, fmtNum, isSafeSvgPathD, sanitizeSvgId, svgEl } from "./svg-escape.js";
-import { buildThemeStyle } from "./theme.js";
+import { buildThemeStyle, resolveCableColorCss } from "./theme.js";
 
 const MARGIN_X_MM = 24;
 const HEADER_HEIGHT_MM = 36;
@@ -400,7 +400,7 @@ function renderHardwareItem(rack: RackSpec, item: CableManagementItem, face: Vie
             y: 22,
             "text-anchor": "middle",
             "font-size": 8,
-            fill: "var(--rack-device-text)",
+            fill: "var(--rack-hw-text)",
           },
           escapeXml(item.label),
         ),
@@ -459,7 +459,7 @@ function renderHardwareItem(rack: RackSpec, item: CableManagementItem, face: Vie
           y: fmtNum(yTop + h / 2 + 3),
           "text-anchor": "middle",
           "font-size": 9,
-          fill: "var(--rack-device-text)",
+          fill: "var(--rack-hw-text)",
         },
         escapeXml(item.label),
       ),
@@ -473,27 +473,66 @@ function renderHardwareItem(rack: RackSpec, item: CableManagementItem, face: Vie
   );
 }
 
-function renderPortalMarker(marker: PortalMarker): string {
+function formatPortalBadgeText(marker: PortalMarker): string {
+  const dirTag = marker.targetFace === "rear" ? "R" : "F";
+  if (!marker.label) {
+    return dirTag;
+  }
+  const trimmed = marker.label.trim();
+  if (trimmed.length === 0) {
+    return dirTag;
+  }
+  const shortLabel = trimmed.length > 10 ? `${trimmed.slice(0, 9)}…` : trimmed;
+  return `${dirTag}·${shortLabel}`;
+}
+
+function renderPortalMarker(marker: PortalMarker, cableStroke: string): string {
+  const badgeText = formatPortalBadgeText(marker);
+  const pillHeight = 16;
+  const pillWidth = Math.max(24, Math.round(badgeText.length * 4.9 + 16));
+  const pillX = marker.xMm - pillWidth / 2;
+  const pillY = marker.yMm - pillHeight / 2;
+  const dotX = pillX + 7;
+  const textX = pillX + 12 + (pillWidth - 14) / 2;
+
   const parts = [
-    svgEl("circle", {
-      cx: fmtNum(marker.xMm),
-      cy: fmtNum(marker.yMm),
-      r: 7,
+    svgEl("rect", {
+      x: fmtNum(pillX),
+      y: fmtNum(pillY),
+      width: fmtNum(pillWidth),
+      height: fmtNum(pillHeight),
+      rx: 8,
+      fill: "none",
+      stroke: "var(--rack-portal-halo)",
+      "stroke-width": 3.5,
+    }),
+    svgEl("rect", {
+      x: fmtNum(pillX),
+      y: fmtNum(pillY),
+      width: fmtNum(pillWidth),
+      height: fmtNum(pillHeight),
+      rx: 8,
       fill: "var(--rack-portal-bg)",
-      stroke: "var(--rack-cable-halo)",
-      "stroke-width": 1.5,
+      stroke: cableStroke,
+      "stroke-width": 1.6,
+    }),
+    svgEl("circle", {
+      cx: fmtNum(dotX),
+      cy: fmtNum(marker.yMm),
+      r: 3.2,
+      fill: cableStroke,
     }),
     svgEl(
       "text",
       {
-        x: fmtNum(marker.xMm),
-        y: fmtNum(marker.yMm + 3),
+        x: fmtNum(textX),
+        y: fmtNum(marker.yMm + 2.7),
         "text-anchor": "middle",
-        "font-size": 7,
+        "font-size": 7.5,
         "font-weight": "700",
         fill: "var(--rack-portal-text)",
       },
-      escapeXml(marker.label ?? (marker.targetFace === "rear" ? "R" : "F")),
+      escapeXml(badgeText),
     ),
   ];
   return svgEl(
@@ -510,7 +549,8 @@ function renderCableSegment(segment: RoutedSegment): string {
   if (!isSafeSvgPathD(segment.svgPathD)) {
     return "";
   }
-  const color = isValidColor(segment.color) ? segment.color : "#2563eb";
+  const rawColor = isValidColor(segment.color) ? segment.color : "#2e4fa2";
+  const color = resolveCableColorCss(rawColor);
   const coreWidth = Math.max(1.5, Math.min(10, segment.odMm * 0.65));
   const haloWidth = coreWidth + 2.6;
 
@@ -539,7 +579,7 @@ function renderCableSegment(segment: RoutedSegment): string {
   }
 
   for (const marker of segment.portalMarkers) {
-    parts.push(renderPortalMarker(marker));
+    parts.push(renderPortalMarker(marker, color));
   }
 
   return svgEl(

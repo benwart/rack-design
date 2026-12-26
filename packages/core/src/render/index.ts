@@ -8,4 +8,4 @@ export {
   svgAttr,
   svgEl,
 } from "./svg-escape.js";
-export { buildThemeStyle } from "./theme.js";
+export { buildThemeStyle, resolveCableColorCss, THEME_PALETTE } from "./theme.js";

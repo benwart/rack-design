@@ -6,7 +6,9 @@ import {
   sanitizeSvgId,
   stripControlChars,
   svgEl,
+  THEME_PALETTE,
 } from "../../src/render/index.js";
+import { CABLE_DEFAULTS, CABLE_TYPES } from "../../src/standards.js";
 import type { RackSpec, RouteResult, RouterFn, SvgLayerName } from "../../src/types.js";
 
 const SAMPLE_RACK: RackSpec = {
@@ -286,5 +288,115 @@ describe("composeRackSvg()", () => {
     const ports = resolvePorts(SAMPLE_RACK);
     const svg = composeRackSvg(SAMPLE_RACK, ports, { view: "rear" });
     expect(svg).toMatch(/data-hw-kind="rails-cma"[^>]*><rect[^>]*fill-opacity="0\.\d+"/);
+  });
+
+  it("renders front-to-rear passthrough portals as high-contrast pill badges with halo and cable accent", () => {
+    const ports = resolvePorts(SAMPLE_RACK);
+    const svg = composeRackSvg(SAMPLE_RACK, ports, {
+      view: "side-by-side",
+      routeResult: FIXTURE_ROUTE_RESULT,
+    });
+    expect(svg).toContain('data-portal-id="rd-brush-5"');
+    expect(svg).toMatch(
+      /data-portal-id="rd-brush-5"[^>]*>.*<rect[^>]*fill="var\(--rack-portal-bg\)"/,
+    );
+    expect(svg).toContain("var(--rack-portal-text)");
+  });
+});
+
+function relativeLuminance(hex: string): number {
+  const clean = hex.replace("#", "");
+  const channels = [0, 2, 4].map((offset) => {
+    const srgb = Number.parseInt(clean.slice(offset, offset + 2), 16) / 255;
+    return srgb <= 0.03928 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * (channels[0] ?? 0) + 0.7152 * (channels[1] ?? 0) + 0.0722 * (channels[2] ?? 0);
+}
+
+function wcagContrast(hexA: string, hexB: string): number {
+  const lumA = relativeLuminance(hexA);
+  const lumB = relativeLuminance(hexB);
+  return (Math.max(lumA, lumB) + 0.05) / (Math.min(lumA, lumB) + 0.05);
+}
+
+function rgbToHueDeg(hex: string): number {
+  const clean = hex.replace("#", "");
+  const r = Number.parseInt(clean.slice(0, 2), 16) / 255;
+  const g = Number.parseInt(clean.slice(2, 4), 16) / 255;
+  const b = Number.parseInt(clean.slice(4, 6), 16) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const delta = max - min;
+  if (delta === 0) {
+    return 0;
+  }
+  let h = 0;
+  if (max === r) {
+    h = ((g - b) / delta) % 6;
+  } else if (max === g) {
+    h = (b - r) / delta + 2;
+  } else {
+    h = (r - g) / delta + 4;
+  }
+  return (h * 60 + 360) % 360;
+}
+
+describe("even-Lab theme palette contrast & hue distinctness", () => {
+  it("achieves >= 4.5:1 WCAG 2.1 contrast for all 12 cable types in both dark and light themes", () => {
+    for (const mode of ["light", "dark"] as const) {
+      const theme = THEME_PALETTE[mode];
+      for (const cableType of CABLE_TYPES) {
+        const cableHex = theme.cables[cableType];
+        expect(cableHex, `${mode} missing ${cableType}`).toMatch(/^#[0-9a-f]{6}$/i);
+        expect(
+          wcagContrast(cableHex, theme.bg),
+          `${mode} ${cableType} vs bg`,
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          wcagContrast(cableHex, theme.frame),
+          `${mode} ${cableType} vs frame`,
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          wcagContrast(cableHex, theme.hwFill),
+          `${mode} ${cableType} vs brush/hw`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+      // Verify CABLE_DEFAULTS defaultColor stays aligned with the light even-Lab palette
+      for (const cableType of CABLE_TYPES) {
+        expect(CABLE_DEFAULTS[cableType].defaultColor).toBe(THEME_PALETTE.light.cables[cableType]);
+      }
+    }
+  });
+
+  it("achieves >= 4.5:1 WCAG 2.1 contrast for passthrough portal badge text, fill, and brush panel in both themes", () => {
+    for (const mode of ["light", "dark"] as const) {
+      const theme = THEME_PALETTE[mode];
+      expect(
+        wcagContrast(theme.portalText, theme.portalBg),
+        `${mode} portal text vs portal bg`,
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        wcagContrast(theme.portalBg, theme.hwFill),
+        `${mode} portal bg vs brush/hw fill`,
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        wcagContrast(theme.hwText, theme.hwFill),
+        `${mode} hw label vs hw fill`,
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("assigns distinct evenly distributed hues across all 12 cable types", () => {
+    for (const mode of ["light", "dark"] as const) {
+      const hues = CABLE_TYPES.map((t) => rgbToHueDeg(THEME_PALETTE[mode].cables[t])).sort(
+        (a, b) => a - b,
+      );
+      for (let i = 0; i < hues.length; i++) {
+        const curr = hues[i] ?? 0;
+        const next = i === hues.length - 1 ? (hues[0] ?? 0) + 360 : (hues[i + 1] ?? 0);
+        const gap = next - curr;
+        expect(gap, `${mode} hue gap at index ${i}`).toBeGreaterThanOrEqual(12);
+      }
+    }
   });
 });

@@ -85,7 +85,7 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     dynamicBendMultiplier: 8,
     minBendRadiusMm: 24,
     bootClearanceMm: 20,
-    defaultColor: "#2563eb",
+    defaultColor: "#2e4fa2",
   },
   "cat6a-utp": {
     type: "cat6a-utp",
@@ -98,7 +98,7 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     dynamicBendMultiplier: 8,
     minBendRadiusMm: 32,
     bootClearanceMm: 25,
-    defaultColor: "#0284c7",
+    defaultColor: "#005d82",
   },
   "cat6a-shielded": {
     type: "cat6a-shielded",
@@ -111,7 +111,7 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     dynamicBendMultiplier: 10,
     minBendRadiusMm: 64,
     bootClearanceMm: 30,
-    defaultColor: "#0f766e",
+    defaultColor: "#006453",
   },
   "cat6-slim": {
     type: "cat6-slim",
@@ -124,7 +124,7 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     dynamicBendMultiplier: 8,
     minBendRadiusMm: 17,
     bootClearanceMm: 15,
-    defaultColor: "#38bdf8",
+    defaultColor: "#545b00",
   },
   "fiber-om3-om4": {
     type: "fiber-om3-om4",
@@ -137,7 +137,7 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     dynamicBendMultiplier: 20,
     minBendRadiusMm: 30,
     bootClearanceMm: 25,
-    defaultColor: "#06b6d4",
+    defaultColor: "#006169",
   },
   "fiber-os2": {
     type: "fiber-os2",
@@ -150,7 +150,7 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     dynamicBendMultiplier: 20,
     minBendRadiusMm: 30,
     bootClearanceMm: 25,
-    defaultColor: "#eab308",
+    defaultColor: "#6d5000",
   },
   hdmi: {
     type: "hdmi",
@@ -163,7 +163,7 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     dynamicBendMultiplier: 10,
     minBendRadiusMm: 50,
     bootClearanceMm: 30,
-    defaultColor: "#9333ea",
+    defaultColor: "#7a337f",
   },
   vga: {
     type: "vga",
@@ -176,7 +176,7 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     dynamicBendMultiplier: 10,
     minBendRadiusMm: 75,
     bootClearanceMm: 40,
-    defaultColor: "#7c3aed",
+    defaultColor: "#5d4099",
   },
   usb: {
     type: "usb",
@@ -189,7 +189,7 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     dynamicBendMultiplier: 10,
     minBendRadiusMm: 27,
     bootClearanceMm: 20,
-    defaultColor: "#ec4899",
+    defaultColor: "#8d2a59",
   },
   "sata-sas": {
     type: "sata-sas",
@@ -202,7 +202,7 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     dynamicBendMultiplier: 10,
     minBendRadiusMm: 33,
     bootClearanceMm: 25,
-    defaultColor: "#f97316",
+    defaultColor: "#834100",
   },
   "dac-twinax": {
     type: "dac-twinax",
@@ -215,7 +215,7 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     dynamicBendMultiplier: 10,
     minBendRadiusMm: 30,
     bootClearanceMm: 40,
-    defaultColor: "#14b8a6",
+    defaultColor: "#036819",
   },
   "power-ac": {
     type: "power-ac",
@@ -228,7 +228,7 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     dynamicBendMultiplier: 8,
     minBendRadiusMm: 48,
     bootClearanceMm: 35,
-    defaultColor: "#dc2626",
+    defaultColor: "#932b2a",
   },
 };
 
