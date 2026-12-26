@@ -51,6 +51,9 @@ export function renderRack(yamlSource: string, options: RenderRackOptions = {}):
 
   const svg = composeRackSvg(spec, ports, {
     ...options,
+    ...(options.registry && !options.resolveDeviceMetadata
+      ? { resolveDeviceMetadata: (slug) => options.registry?.getMetadata(slug) }
+      : {}),
     routeResult,
   });
 

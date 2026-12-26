@@ -66,6 +66,31 @@ export interface DevicePortSpec {
   readonly face?: ViewFace;
 }
 
+export type DriveBayFormFactor = "2.5" | "3.5";
+
+export type DriveBayOrientation = "horizontal" | "vertical";
+
+export type DriveMediaType = "hdd" | "ssd" | "nvme" | "sas" | "sata" | "empty";
+
+export interface DriveBaySlotSpec {
+  readonly bay: number;
+  readonly populated?: boolean;
+  readonly media?: DriveMediaType;
+  readonly label?: string;
+  readonly capacity?: string;
+}
+
+export interface DriveBayArraySpec {
+  readonly formFactor: DriveBayFormFactor;
+  readonly count: number;
+  readonly rows?: number;
+  readonly cols?: number;
+  readonly orientation?: DriveBayOrientation;
+  readonly face?: ViewFace;
+  readonly media?: DriveMediaType;
+  readonly slots?: readonly DriveBaySlotSpec[];
+}
+
 export interface DeviceMetadata {
   readonly slug: string;
   readonly manufacturer?: string;
@@ -77,6 +102,7 @@ export interface DeviceMetadata {
   readonly consolePorts?: readonly DevicePortSpec[];
   readonly frontPorts?: readonly DevicePortSpec[];
   readonly rearPorts?: readonly DevicePortSpec[];
+  readonly driveBays?: DriveBayArraySpec;
 }
 
 export interface PortCoord {
@@ -121,6 +147,7 @@ export interface DevicePlacement {
   readonly rearImageHref?: string;
   readonly color?: string;
   readonly ports?: readonly PortCoord[];
+  readonly driveBays?: DriveBayArraySpec;
   readonly line?: number;
   readonly column?: number;
 }
@@ -265,5 +292,6 @@ export interface RenderOptions {
   readonly allowHttpsImages?: boolean;
   readonly routeResult?: RouteResult;
   readonly router?: RouterFn;
+  readonly resolveDeviceMetadata?: (slug: string) => DeviceMetadata | undefined;
   readonly title?: string;
 }

@@ -364,6 +364,15 @@ function buildServer1U(): BuiltinDeviceEntry {
       powerPorts: toPortSpecs(ports.filter((p) => p.category === "power")),
       frontPorts: toPortSpecs(ports.filter((p) => p.face === "front")),
       rearPorts: toPortSpecs(ports.filter((p) => p.face === "rear")),
+      driveBays: {
+        formFactor: "2.5",
+        count: 10,
+        rows: 1,
+        cols: 10,
+        orientation: "horizontal",
+        face: "front",
+        media: "nvme",
+      },
     },
     overlay: {
       slug: "generic-server-1u",
@@ -522,6 +531,15 @@ function buildServer2U(): BuiltinDeviceEntry {
       powerPorts: toPortSpecs(ports.filter((p) => p.category === "power")),
       frontPorts: toPortSpecs(ports.filter((p) => p.face === "front")),
       rearPorts: toPortSpecs(ports.filter((p) => p.face === "rear")),
+      driveBays: {
+        formFactor: "3.5",
+        count: 12,
+        rows: 3,
+        cols: 4,
+        orientation: "horizontal",
+        face: "front",
+        media: "hdd",
+      },
     },
     overlay: {
       slug: "generic-server-2u",

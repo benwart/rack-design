@@ -1,0 +1,480 @@
+import type {
+  DriveBayArraySpec,
+  DriveBayFormFactor,
+  DriveBayOrientation,
+  DriveBaySlotSpec,
+  DriveMediaType,
+  ResolvedPort,
+  ViewFace,
+} from "../types.js";
+import { portHitBox } from "./port-icons.js";
+import { escapeXml, fmtNum, sanitizeSvgId, svgEl } from "./svg-escape.js";
+
+const MEDIA_LABELS: Readonly<Record<DriveMediaType, string>> = {
+  hdd: "HDD",
+  ssd: "SSD",
+  nvme: "NVMe",
+  sas: "SAS",
+  sata: "SATA",
+  empty: "Empty",
+};
+
+const TITLE_CLEARANCE_MM = 15;
+const BOTTOM_PADDING_MM = 3;
+const SIDE_PADDING_MM = 5;
+const PORT_MARGIN_MM = 5;
+
+export interface DriveBayGrid {
+  readonly rows: number;
+  readonly cols: number;
+  readonly orientation: DriveBayOrientation;
+}
+
+export function formatDriveMediaLabel(media: DriveMediaType): string {
+  return MEDIA_LABELS[media];
+}
+
+export function formatDriveBayTooltip(params: {
+  readonly deviceLabel: string;
+  readonly bay: number;
+  readonly formFactor: DriveBayFormFactor;
+  readonly face: ViewFace;
+  readonly populated: boolean;
+  readonly media?: DriveMediaType;
+  readonly capacity?: string;
+  readonly slotLabel?: string;
+}): string {
+  const bayHead = params.slotLabel ? `Bay ${params.bay}: ${params.slotLabel}` : `Bay ${params.bay}`;
+  if (!params.populated || params.media === "empty") {
+    return `${params.deviceLabel} \u2014 ${bayHead} (${params.formFactor}" Empty, ${params.face})`;
+  }
+  const mediaText = params.media ? formatDriveMediaLabel(params.media) : "Drive";
+  const specText = params.capacity ? `${mediaText} \u2013 ${params.capacity}` : mediaText;
+  return `${params.deviceLabel} \u2014 ${bayHead} (${params.formFactor}" ${specText}, ${params.face})`;
+}
+
+export function resolveDriveBayGrid(spec: DriveBayArraySpec, uHeight: number): DriveBayGrid {
+  const orientation: DriveBayOrientation =
+    spec.orientation ??
+    (spec.formFactor === "2.5" && uHeight >= 2 && spec.count >= 12 ? "vertical" : "horizontal");
+
+  if (spec.rows !== undefined && spec.cols !== undefined) {
+    return { rows: spec.rows, cols: spec.cols, orientation };
+  }
+  if (spec.rows !== undefined) {
+    return { rows: spec.rows, cols: Math.ceil(spec.count / spec.rows), orientation };
+  }
+  if (spec.cols !== undefined) {
+    return { rows: Math.ceil(spec.count / spec.cols), cols: spec.cols, orientation };
+  }
+
+  if (orientation === "vertical") {
+    const rows = uHeight <= 2 ? 1 : Math.max(1, Math.floor(uHeight / 2));
+    return { rows, cols: Math.ceil(spec.count / rows), orientation };
+  }
+
+  if (spec.formFactor === "3.5") {
+    const cols = Math.min(spec.count, 4);
+    return { rows: Math.ceil(spec.count / cols), cols, orientation };
+  }
+
+  // Horizontal 2.5" SFF: up to 10 across in 1U; multi-row for dense 2U+ layouts
+  if (spec.count <= 10 || uHeight <= 1) {
+    return { rows: 1, cols: spec.count, orientation };
+  }
+  const rows = Math.min(uHeight * 2, Math.ceil(spec.count / 8));
+  return { rows, cols: Math.ceil(spec.count / rows), orientation };
+}
+
+interface Interval {
+  readonly start: number;
+  readonly end: number;
+}
+
+/**
+ * Computes the widest contiguous horizontal span inside [minX, maxX] that does not
+ * collide with any rendered port on the same face inside the bay vertical band.
+ */
+export function findFreeHorizontalSpan(
+  minX: number,
+  maxX: number,
+  bayTopY: number,
+  bayBottomY: number,
+  ports: readonly ResolvedPort[],
+): Interval {
+  const blocked: Interval[] = [];
+  for (const port of ports) {
+    const hit = portHitBox(port.connector ?? "rj45");
+    const pTop = port.yMm - hit.height / 2 - 2;
+    const pBot = port.yMm + hit.height / 2 + 2;
+    if (pBot < bayTopY || pTop > bayBottomY) {
+      continue;
+    }
+    const pLeft = Math.max(minX, port.xMm - hit.width / 2 - PORT_MARGIN_MM);
+    const pRight = Math.min(maxX, port.xMm + hit.width / 2 + PORT_MARGIN_MM);
+    if (pRight > pLeft) {
+      blocked.push({ start: pLeft, end: pRight });
+    }
+  }
+
+  if (blocked.length === 0) {
+    return { start: minX, end: maxX };
+  }
+
+  blocked.sort((a, b) => a.start - b.start);
+  const merged: Interval[] = [];
+  for (const b of blocked) {
+    const prev = merged[merged.length - 1];
+    if (prev && b.start <= prev.end) {
+      merged[merged.length - 1] = { start: prev.start, end: Math.max(prev.end, b.end) };
+    } else {
+      merged.push(b);
+    }
+  }
+
+  const free: Interval[] = [];
+  let cursor = minX;
+  for (const b of merged) {
+    if (b.start > cursor) {
+      free.push({ start: cursor, end: b.start });
+    }
+    cursor = Math.max(cursor, b.end);
+  }
+  if (cursor < maxX) {
+    free.push({ start: cursor, end: maxX });
+  }
+
+  let best: Interval = { start: minX, end: minX };
+  for (const span of free) {
+    if (span.end - span.start > best.end - best.start) {
+      best = span;
+    }
+  }
+  return best;
+}
+
+function renderHorizontalBayBody(
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  populated: boolean,
+): string {
+  const parts: string[] = [
+    svgEl("rect", {
+      x: fmtNum(x),
+      y: fmtNum(y),
+      width: fmtNum(w),
+      height: fmtNum(h),
+      rx: 1.2,
+      fill: populated ? "var(--rack-bay-bg)" : "var(--rack-bay-empty-bg)",
+      stroke: populated ? "var(--rack-bay-stroke)" : "var(--rack-bay-empty-stroke)",
+      "stroke-width": 0.9,
+      "stroke-dasharray": populated ? undefined : "2.2 1.4",
+    }),
+  ];
+
+  if (!populated) {
+    if (w >= 12 && h >= 10) {
+      parts.push(
+        svgEl("rect", {
+          x: fmtNum(x + 2.5),
+          y: fmtNum(y + 2.5),
+          width: fmtNum(w - 5),
+          height: fmtNum(h - 5),
+          rx: 0.6,
+          fill: "none",
+          stroke: "var(--rack-bay-empty-stroke)",
+          "stroke-width": 0.5,
+          "stroke-opacity": 0.6,
+        }),
+      );
+    }
+    return parts.join("");
+  }
+
+  // Left release latch handle
+  const latchW = Math.min(Math.max(4.5, w * 0.16), 9);
+  parts.push(
+    svgEl("rect", {
+      x: fmtNum(x + 1.2),
+      y: fmtNum(y + 1.4),
+      width: fmtNum(latchW),
+      height: fmtNum(Math.max(2, h - 2.8)),
+      rx: 0.8,
+      fill: "var(--rack-bay-latch)",
+    }),
+  );
+
+  // Release button accent tab on latch
+  const accentH = Math.min(5, Math.max(2.2, h * 0.28));
+  parts.push(
+    svgEl("rect", {
+      x: fmtNum(x + 2),
+      y: fmtNum(y + (h - accentH) / 2),
+      width: fmtNum(Math.max(1.8, latchW - 2.2)),
+      height: fmtNum(accentH),
+      rx: 0.5,
+      fill: "var(--rack-bay-accent)",
+    }),
+  );
+
+  // Ventilation perforation rows in caddy body
+  const ventLeft = x + latchW + 3.2;
+  const ventRight = x + w - 5.5;
+  const ventW = ventRight - ventLeft;
+  if (ventW >= 6 && h >= 10) {
+    const slotRows = h >= 18 ? 3 : 2;
+    const slotH = 1.4;
+    const bandH = h - 6;
+    const stepY = slotRows > 1 ? (bandH - slotH) / (slotRows - 1) : 0;
+    const topVentY = y + 3;
+    const dashLen = ventW >= 24 ? "3.5 2.2" : "2.2 1.8";
+    for (let r = 0; r < slotRows; r++) {
+      const ly = topVentY + r * stepY + slotH / 2;
+      parts.push(
+        svgEl("line", {
+          x1: fmtNum(ventLeft),
+          y1: fmtNum(ly),
+          x2: fmtNum(ventRight),
+          y2: fmtNum(ly),
+          stroke: "var(--rack-bay-vent)",
+          "stroke-width": fmtNum(slotH),
+          "stroke-dasharray": dashLen,
+          "stroke-linecap": "round",
+        }),
+      );
+    }
+  }
+
+  // Activity / status LED on right side
+  if (w >= 14 && h >= 8) {
+    parts.push(
+      svgEl("circle", {
+        cx: fmtNum(x + w - 2.8),
+        cy: fmtNum(y + 3.2),
+        r: 1.15,
+        fill: "var(--rack-bay-led)",
+      }),
+    );
+  }
+
+  return parts.join("");
+}
+
+function renderVerticalBayBody(
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  populated: boolean,
+): string {
+  const parts: string[] = [
+    svgEl("rect", {
+      x: fmtNum(x),
+      y: fmtNum(y),
+      width: fmtNum(w),
+      height: fmtNum(h),
+      rx: 1.0,
+      fill: populated ? "var(--rack-bay-bg)" : "var(--rack-bay-empty-bg)",
+      stroke: populated ? "var(--rack-bay-stroke)" : "var(--rack-bay-empty-stroke)",
+      "stroke-width": 0.85,
+      "stroke-dasharray": populated ? undefined : "2.0 1.4",
+    }),
+  ];
+
+  if (!populated) {
+    if (w >= 7 && h >= 14) {
+      parts.push(
+        svgEl("rect", {
+          x: fmtNum(x + 2),
+          y: fmtNum(y + 2.5),
+          width: fmtNum(w - 4),
+          height: fmtNum(h - 5),
+          rx: 0.5,
+          fill: "none",
+          stroke: "var(--rack-bay-empty-stroke)",
+          "stroke-width": 0.5,
+          "stroke-opacity": 0.6,
+        }),
+      );
+    }
+    return parts.join("");
+  }
+
+  // Bottom release latch handle
+  const latchH = Math.min(Math.max(5.5, h * 0.16), 10);
+  parts.push(
+    svgEl("rect", {
+      x: fmtNum(x + 1.2),
+      y: fmtNum(y + h - latchH - 1.2),
+      width: fmtNum(Math.max(2, w - 2.4)),
+      height: fmtNum(latchH),
+      rx: 0.7,
+      fill: "var(--rack-bay-latch)",
+    }),
+  );
+
+  // Release accent tab
+  const accentW = Math.min(5, Math.max(2.2, w * 0.4));
+  parts.push(
+    svgEl("rect", {
+      x: fmtNum(x + (w - accentW) / 2),
+      y: fmtNum(y + h - latchH + 0.8),
+      width: fmtNum(accentW),
+      height: fmtNum(Math.max(1.8, latchH - 3.6)),
+      rx: 0.5,
+      fill: "var(--rack-bay-accent)",
+    }),
+  );
+
+  // Top status LED
+  if (w >= 6 && h >= 14) {
+    parts.push(
+      svgEl("circle", {
+        cx: fmtNum(x + w / 2),
+        cy: fmtNum(y + 3.2),
+        r: 1.05,
+        fill: "var(--rack-bay-led)",
+      }),
+    );
+  }
+
+  // Vertical ventilation perforation lines
+  const ventTop = y + 6.2;
+  const ventBot = y + h - latchH - 3.0;
+  if (ventBot - ventTop >= 8 && w >= 6) {
+    const cols = w >= 11 ? 2 : 1;
+    const xStep = cols === 2 ? w / 3 : w / 2;
+    for (let c = 0; c < cols; c++) {
+      const lx = cols === 2 ? x + xStep * (c + 1) : x + w / 2;
+      parts.push(
+        svgEl("line", {
+          x1: fmtNum(lx),
+          y1: fmtNum(ventTop),
+          x2: fmtNum(lx),
+          y2: fmtNum(ventBot),
+          stroke: "var(--rack-bay-vent)",
+          "stroke-width": 1.2,
+          "stroke-dasharray": "2.6 2.0",
+          "stroke-linecap": "round",
+        }),
+      );
+    }
+  }
+
+  return parts.join("");
+}
+
+export interface RenderDriveBaysParams {
+  readonly deviceId: string;
+  readonly deviceLabel: string;
+  readonly uHeight: number;
+  readonly face: ViewFace;
+  readonly clearLeftX: number;
+  readonly clearRightX: number;
+  readonly deviceTopY: number;
+  readonly deviceHeightMm: number;
+  readonly driveBays: DriveBayArraySpec;
+  readonly facePorts: readonly ResolvedPort[];
+}
+
+export function renderDriveBayArray(params: RenderDriveBaysParams): string {
+  const targetFace: ViewFace = params.driveBays.face ?? "front";
+  if (targetFace !== params.face) {
+    return "";
+  }
+
+  const bayTopY = params.deviceTopY + TITLE_CLEARANCE_MM;
+  const bayBottomY = params.deviceTopY + params.deviceHeightMm - BOTTOM_PADDING_MM;
+  const availH = bayBottomY - bayTopY;
+  if (availH < 8) {
+    return "";
+  }
+
+  const span = findFreeHorizontalSpan(
+    params.clearLeftX + SIDE_PADDING_MM,
+    params.clearRightX - SIDE_PADDING_MM,
+    bayTopY,
+    bayBottomY,
+    params.facePorts,
+  );
+  const availW = span.end - span.start;
+  if (availW < 16) {
+    return "";
+  }
+
+  const grid = resolveDriveBayGrid(params.driveBays, params.uHeight);
+  const gapX = grid.cols >= 16 ? 1.2 : grid.cols >= 8 ? 2.2 : 3.0;
+  const gapY = grid.rows >= 3 ? 2.0 : 2.4;
+
+  const cellW = (availW - gapX * (grid.cols - 1)) / grid.cols;
+  const cellH = (availH - gapY * (grid.rows - 1)) / grid.rows;
+  if (cellW < 4 || cellH < 6) {
+    return "";
+  }
+
+  const slotByBay = new Map<number, DriveBaySlotSpec>();
+  for (const slot of params.driveBays.slots ?? []) {
+    slotByBay.set(slot.bay, slot);
+  }
+
+  const defaultMedia = params.driveBays.media;
+  const bayGroups: string[] = [];
+
+  for (let i = 0; i < params.driveBays.count; i++) {
+    const bayNum = i + 1;
+    const row = Math.floor(i / grid.cols);
+    const col = i % grid.cols;
+    const x = span.start + col * (cellW + gapX);
+    const y = bayTopY + row * (cellH + gapY);
+
+    const slot = slotByBay.get(bayNum);
+    const media: DriveMediaType | undefined = slot?.media ?? defaultMedia;
+    const populated = slot?.populated ?? media !== "empty";
+    const effectiveMedia: DriveMediaType | undefined = populated ? media : "empty";
+
+    const tooltip = formatDriveBayTooltip({
+      deviceLabel: params.deviceLabel,
+      bay: bayNum,
+      formFactor: params.driveBays.formFactor,
+      face: params.face,
+      populated,
+      ...(effectiveMedia !== undefined ? { media: effectiveMedia } : {}),
+      ...(slot?.capacity !== undefined ? { capacity: slot.capacity } : {}),
+      ...(slot?.label !== undefined ? { slotLabel: slot.label } : {}),
+    });
+
+    const bodySvg =
+      grid.orientation === "vertical"
+        ? renderVerticalBayBody(x, y, cellW, cellH, populated)
+        : renderHorizontalBayBody(x, y, cellW, cellH, populated);
+
+    bayGroups.push(
+      svgEl(
+        "g",
+        {
+          "data-drive-bay": sanitizeSvgId(`${params.deviceId}_bay_${bayNum}`),
+          "data-bay-index": bayNum,
+          "data-form-factor": params.driveBays.formFactor,
+          "data-populated": String(populated),
+          "data-media": effectiveMedia ?? "drive",
+          "data-tooltip": tooltip,
+          tabindex: "0",
+          role: "img",
+          "aria-label": tooltip,
+        },
+        `${bodySvg}${svgEl("title", {}, escapeXml(tooltip))}`,
+      ),
+    );
+  }
+
+  return svgEl(
+    "g",
+    {
+      "data-drive-bay-array": sanitizeSvgId(`${params.deviceId}_${params.face}`),
+      "data-form-factor": params.driveBays.formFactor,
+    },
+    bayGroups.join(""),
+  );
+}

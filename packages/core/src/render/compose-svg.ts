@@ -1,4 +1,5 @@
 import { isValidColor, validateImageHref } from "../dsl/validators.js";
+import { createDefaultRegistry } from "../registry/registry.js";
 import {
   CLEAR_OPENING_MM,
   MOUNTING_PITCH_MM,
@@ -11,8 +12,10 @@ import {
 } from "../standards.js";
 import type {
   CableManagementItem,
+  DeviceMetadata,
   DevicePlacement,
   Diagnostic,
+  DriveBayArraySpec,
   PortalMarker,
   RackSpec,
   RenderOptions,
@@ -23,6 +26,7 @@ import type {
   ViewFace,
   ViewMode,
 } from "../types.js";
+import { renderDriveBayArray } from "./drive-bays.js";
 import {
   formatPortTooltip,
   type PortConnectionInfo,
@@ -264,6 +268,7 @@ function renderDeviceOnFace(
   devicePorts: readonly ResolvedPort[],
   portTooltips: ReadonlyMap<string, string>,
   allowHttpsImages: boolean,
+  resolvedDriveBays?: DriveBayArraySpec,
 ): string {
   const panelLeft = sideChannelWidthMm(rack.widthMm);
   const yTop = uToTopYMm(rack.uTotal, device.uStart, device.uHeight);
@@ -324,6 +329,25 @@ function renderDeviceOnFace(
       escapeXml(label),
     ),
   );
+
+  // Render server drive bays (non-overlapping with device title and rendered ports)
+  if (resolvedDriveBays) {
+    const baysSvg = renderDriveBayArray({
+      deviceId: device.id,
+      deviceLabel: label,
+      uHeight: device.uHeight,
+      face,
+      clearLeftX: panelLeft + RAIL_WIDTH_MM,
+      clearRightX: panelLeft + PANEL_WIDTH_MM - RAIL_WIDTH_MM,
+      deviceTopY: yTop,
+      deviceHeightMm: heightMm,
+      driveBays: resolvedDriveBays,
+      facePorts: devicePorts,
+    });
+    if (baysSvg.length > 0) {
+      parts.push(baysSvg);
+    }
+  }
 
   // Render ports on this face
   for (const port of devicePorts) {
@@ -647,6 +671,11 @@ export function composeRackSvg(
   const hiddenSet = new Set<SvgLayerName>(options.hiddenLayers ?? []);
   const allowHttpsImages = options.allowHttpsImages ?? false;
   const routeResult = resolveRouteResult(rack, ports, options);
+  const fallbackRegistry = options.resolveDeviceMetadata ? undefined : createDefaultRegistry();
+  const resolveMetadata = (slug: string): DeviceMetadata | undefined =>
+    options.resolveDeviceMetadata
+      ? options.resolveDeviceMetadata(slug)
+      : fallbackRegistry?.getMetadata(slug);
 
   const rackH = rackHeightMm(rack.uTotal);
   const faces: FaceOffset[] =
@@ -758,16 +787,18 @@ export function composeRackSvg(
       );
 
     const devSvg = faceDevices
-      .map((d) =>
-        renderDeviceOnFace(
+      .map((d) => {
+        const driveBays = d.driveBays ?? (d.slug ? resolveMetadata(d.slug)?.driveBays : undefined);
+        return renderDeviceOnFace(
           rack,
           d,
           offset.face,
           portsByDeviceFace.get(`${d.id}:${offset.face}`) ?? [],
           portTooltips,
           allowHttpsImages,
-        ),
-      )
+          driveBays,
+        );
+      })
       .join("");
     if (devSvg.length > 0) {
       layerContent.get(offset.face)?.push(wrap(devSvg));

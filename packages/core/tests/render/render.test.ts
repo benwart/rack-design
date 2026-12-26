@@ -612,3 +612,189 @@ describe("even-Lab theme palette contrast & hue distinctness", () => {
     }
   });
 });
+
+describe("Server drive bay rendering", () => {
+  it('renders 10x 2.5" front bays on a 1U server without overlapping front ports or device title', () => {
+    const rack: RackSpec = {
+      name: "1U NVMe Rack",
+      uTotal: 4,
+      widthMm: 800,
+      devices: [
+        {
+          id: "srv-app",
+          name: "App Server 01 (1U)",
+          slug: "generic-server-1u",
+          uStart: 3,
+          uHeight: 1,
+          face: "front",
+          isFullDepth: true,
+          driveBays: {
+            formFactor: "2.5",
+            count: 10,
+            media: "nvme",
+            slots: [
+              { bay: 1, capacity: "3.84TB" },
+              { bay: 9, populated: false },
+              { bay: 10, media: "empty" },
+            ],
+          },
+        },
+      ],
+      hardware: [],
+      cables: [],
+    };
+
+    const ports = resolvePorts(rack);
+    const svg = composeRackSvg(rack, ports, { view: "side-by-side" });
+
+    // Exactly 10 rendered bay groups on front face
+    const bayMatches = [
+      ...svg.matchAll(
+        /<g[^>]*data-drive-bay="([^"]+)"[^>]*data-form-factor="([^"]+)"[^>]*data-populated="([^"]+)"[^>]*data-tooltip="([^"]+)"/g,
+      ),
+    ];
+    expect(bayMatches.length).toBe(10);
+    expect(bayMatches.every((m) => m[2] === "2.5")).toBe(true);
+
+    // Populated vs empty state
+    const populatedFlags = bayMatches.map((m) => m[3]);
+    expect(populatedFlags.slice(0, 8).every((v) => v === "true")).toBe(true);
+    expect(populatedFlags[8]).toBe("false");
+    expect(populatedFlags[9]).toBe("false");
+
+    // Unicode typography in tooltips (em-dash / en-dash, no raw ASCII --)
+    const tip1 = bayMatches[0]?.[4] ?? "";
+    const tip9 = bayMatches[8]?.[4] ?? "";
+    expect(tip1).toContain("App Server 01 (1U) \u2014 Bay 1");
+    expect(tip1).toContain("NVMe \u2013 3.84TB");
+    expect(tip1).toContain("front");
+    expect(tip1).not.toContain(" -- ");
+    expect(tip9).toContain("App Server 01 (1U) \u2014 Bay 9");
+    expect(tip9).toContain("Empty, front");
+
+    // Verify bays stay below title baseline and strictly to the left of front ports (vga-front at dx=392)
+    const bayRects = [
+      ...svg.matchAll(
+        /<g[^>]*data-drive-bay="[^"]+"[^>]*>[\s\S]*?<rect[^>]*x="([\d.]+)"[^>]*y="([\d.]+)"[^>]*width="([\d.]+)"[^>]*height="([\d.]+)"/g,
+      ),
+    ];
+    expect(bayRects.length).toBe(10);
+
+    const vgaPort = ports.get("srv-app:vga-front");
+    expect(vgaPort).toBeDefined();
+    if (vgaPort) {
+      const vgaLeftEdge = vgaPort.xMm - 10; // VGA hitBox width = 20
+      for (const m of bayRects) {
+        const bx = Number(m[1]);
+        const by = Number(m[2]);
+        const bw = Number(m[3]);
+        expect(bx + bw).toBeLessThanOrEqual(vgaLeftEdge);
+        // 1U device at uStart=3 in 4U rack has yTop = 44.45; title is at yTop+12 = 56.45
+        expect(by).toBeGreaterThanOrEqual(44.45 + 14);
+      }
+    }
+  });
+
+  it('renders 4x 3.5" on 1U and 12x 3.5" (3x4) + 24x 2.5" vertical on 2U servers', () => {
+    const rack: RackSpec = {
+      name: "Mixed Storage Rack",
+      uTotal: 6,
+      widthMm: 800,
+      devices: [
+        {
+          id: "srv-1u-lff",
+          name: "1U LFF Server",
+          slug: "generic-server-1u",
+          uStart: 6,
+          uHeight: 1,
+          face: "front",
+          driveBays: {
+            formFactor: "3.5",
+            count: 4,
+            media: "sata",
+          },
+        },
+        {
+          id: "srv-2u-lff",
+          name: "2U Storage Server",
+          slug: "generic-server-2u",
+          uStart: 4,
+          uHeight: 2,
+          face: "front",
+          driveBays: {
+            formFactor: "3.5",
+            count: 12,
+            rows: 3,
+            cols: 4,
+            media: "hdd",
+            slots: [{ bay: 12, populated: false }],
+          },
+        },
+        {
+          id: "srv-2u-sff",
+          name: "2U All-Flash",
+          slug: "generic-server-2u",
+          uStart: 1,
+          uHeight: 2,
+          face: "front",
+          driveBays: {
+            formFactor: "2.5",
+            count: 24,
+            orientation: "vertical",
+            media: "ssd",
+          },
+        },
+      ],
+      hardware: [],
+      cables: [],
+    };
+
+    const ports = resolvePorts(rack);
+    const svg = composeRackSvg(rack, ports, { view: "front" });
+
+    const countFor = (prefix: string): number =>
+      [...svg.matchAll(new RegExp(`data-drive-bay="rd-${prefix}_bay_\\d+"`, "g"))].length;
+
+    expect(countFor("srv-1u-lff")).toBe(4);
+    expect(countFor("srv-2u-lff")).toBe(12);
+    expect(countFor("srv-2u-sff")).toBe(24);
+    expect(svg).toContain('data-form-factor="3.5"');
+    expect(svg).toContain('data-form-factor="2.5"');
+    expect(svg).not.toContain("NaN");
+    expect(svg).not.toContain("Infinity");
+  });
+
+  it("renders optional rear drive bays on the rear face only", () => {
+    const rack: RackSpec = {
+      name: "Rear Boot Bay Server",
+      uTotal: 4,
+      widthMm: 800,
+      devices: [
+        {
+          id: "srv-rear-bays",
+          name: "Compute Node",
+          uStart: 2,
+          uHeight: 1,
+          face: "front",
+          isFullDepth: true,
+          driveBays: {
+            formFactor: "2.5",
+            count: 2,
+            face: "rear",
+            media: "ssd",
+          },
+        },
+      ],
+      hardware: [],
+      cables: [],
+    };
+
+    const ports = resolvePorts(rack);
+    const frontSvg = composeRackSvg(rack, ports, { view: "front" });
+    const rearSvg = composeRackSvg(rack, ports, { view: "rear" });
+
+    expect(frontSvg).not.toContain("data-drive-bay=");
+    expect([...rearSvg.matchAll(/data-drive-bay=/g)].length).toBe(2);
+    expect(rearSvg).toContain("rear");
+  });
+});

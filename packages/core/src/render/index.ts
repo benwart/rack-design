@@ -1,5 +1,12 @@
 export { composeRackSvg } from "./compose-svg.js";
 export {
+  findFreeHorizontalSpan,
+  formatDriveBayTooltip,
+  formatDriveMediaLabel,
+  renderDriveBayArray,
+  resolveDriveBayGrid,
+} from "./drive-bays.js";
+export {
   escapeXml,
   fmtNum,
   isSafeSvgPathD,

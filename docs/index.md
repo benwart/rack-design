@@ -39,6 +39,31 @@ devices:
     uHeight: 1
     face: front
     isFullDepth: true
+    driveBays:
+      formFactor: "2.5"
+      count: 10
+      media: nvme
+      slots:
+        - bay: 1
+          capacity: 3.84TB
+        - bay: 2
+          capacity: 3.84TB
+        - bay: 3
+          capacity: 3.84TB
+        - bay: 4
+          capacity: 3.84TB
+        - bay: 5
+          capacity: 3.84TB
+        - bay: 6
+          capacity: 3.84TB
+        - bay: 7
+          capacity: 3.84TB
+        - bay: 8
+          capacity: 3.84TB
+        - bay: 9
+          populated: false
+        - bay: 10
+          populated: false
   - id: srv-storage
     name: Storage Node 01 (2U)
     slug: generic-server-2u
@@ -46,6 +71,37 @@ devices:
     uHeight: 2
     face: front
     isFullDepth: true
+    driveBays:
+      formFactor: "3.5"
+      count: 12
+      rows: 3
+      cols: 4
+      media: hdd
+      slots:
+        - bay: 1
+          capacity: 18TB
+        - bay: 2
+          capacity: 18TB
+        - bay: 3
+          capacity: 18TB
+        - bay: 4
+          capacity: 18TB
+        - bay: 5
+          capacity: 18TB
+        - bay: 6
+          capacity: 18TB
+        - bay: 7
+          capacity: 18TB
+        - bay: 8
+          capacity: 18TB
+        - bay: 9
+          capacity: 18TB
+        - bay: 10
+          capacity: 18TB
+        - bay: 11
+          populated: false
+        - bay: 12
+          populated: false
   - id: pdu-rear
     name: Rear 1U Switched PDU
     slug: generic-pdu-1u

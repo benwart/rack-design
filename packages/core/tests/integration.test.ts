@@ -370,6 +370,14 @@ cables:
     expect(result.ok).toBe(true);
     expect(result.diagnostics).toEqual([]);
 
+    const svg = result.svg ?? "";
+    expect([...svg.matchAll(/data-drive-bay="rd-srv-app_bay_\d+"/g)].length).toBe(10);
+    expect([...svg.matchAll(/data-drive-bay="rd-srv-storage_bay_\d+"/g)].length).toBe(12);
+    expect(svg).toContain('data-form-factor="2.5"');
+    expect(svg).toContain('data-form-factor="3.5"');
+    expect(svg).toContain('data-populated="true"');
+    expect(svg).toContain('data-populated="false"');
+
     const spec = result.spec;
     expect(spec).toBeDefined();
     if (!spec) {

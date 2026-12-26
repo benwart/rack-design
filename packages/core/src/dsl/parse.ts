@@ -19,6 +19,11 @@ import type {
   CableType,
   DevicePlacement,
   Diagnostic,
+  DriveBayArraySpec,
+  DriveBayFormFactor,
+  DriveBayOrientation,
+  DriveBaySlotSpec,
+  DriveMediaType,
   ExitDirection,
   PortConnector,
   PortCoord,
@@ -31,9 +36,11 @@ import type {
 import {
   FORBIDDEN_KEYS,
   isValidColor,
+  isValidDriveBayText,
   isValidId,
   MAX_CABLES,
   MAX_DEVICES,
+  MAX_DRIVE_BAYS,
   MAX_HARDWARE,
   MAX_YAML_ALIAS_COUNT,
   MAX_YAML_BYTES,
@@ -57,6 +64,16 @@ const VALID_FACES: ReadonlySet<string> = new Set(["front", "rear"]);
 const VALID_HW_FACES: ReadonlySet<string> = new Set(["front", "rear", "both"]);
 const VALID_SIDES: ReadonlySet<string> = new Set(["left", "right", "both", "top", "bottom"]);
 const VALID_EXIT_DIRS: ReadonlySet<string> = new Set(["up", "down", "left", "right", "out"]);
+const VALID_DRIVE_FORM_FACTORS: ReadonlySet<string> = new Set(["2.5", "3.5"]);
+const VALID_DRIVE_ORIENTATIONS: ReadonlySet<string> = new Set(["horizontal", "vertical"]);
+const VALID_DRIVE_MEDIA: ReadonlySet<string> = new Set([
+  "hdd",
+  "ssd",
+  "nvme",
+  "sas",
+  "sata",
+  "empty",
+]);
 const VALID_HW_KINDS: ReadonlySet<string> = new Set([
   "brush-passthrough",
   "finger-duct",
@@ -354,6 +371,271 @@ function parsePortCoords(ctx: ParseContext, seqNode: Node | undefined): PortCoor
   return ports;
 }
 
+function parseDriveBaySlots(
+  ctx: ParseContext,
+  seqNode: Node | undefined,
+  maxBayCount: number,
+): DriveBaySlotSpec[] | undefined {
+  if (!seqNode) {
+    return undefined;
+  }
+  if (!isSeq(seqNode)) {
+    addError(ctx, "INVALID_TYPE", "Field 'slots' must be a sequence", seqNode);
+    return undefined;
+  }
+
+  const slots: DriveBaySlotSpec[] = [];
+  const seenBays = new Set<number>();
+
+  for (const item of seqNode.items) {
+    if (!isMap(item)) {
+      addError(ctx, "INVALID_TYPE", "Drive bay slot entry must be a mapping", item);
+      continue;
+    }
+
+    const bayField = readNumber(ctx, item, ["bay"], true);
+    let bayValid = false;
+    if (bayField.value !== undefined) {
+      if (
+        !Number.isInteger(bayField.value) ||
+        bayField.value < 1 ||
+        (maxBayCount >= 1 && bayField.value > maxBayCount)
+      ) {
+        addError(
+          ctx,
+          "INVALID_DRIVE_BAY_SLOT",
+          `Drive bay number must be an integer between 1 and ${Math.max(1, maxBayCount)}, got ${bayField.value}`,
+          bayField.node,
+        );
+      } else if (seenBays.has(bayField.value)) {
+        addError(
+          ctx,
+          "DUPLICATE_DRIVE_BAY_SLOT",
+          `Duplicate drive bay slot '${bayField.value}'`,
+          bayField.node,
+        );
+      } else {
+        seenBays.add(bayField.value);
+        bayValid = true;
+      }
+    }
+
+    const populated = readBoolean(ctx, item, ["populated"]).value;
+
+    const mediaField = readString(ctx, item, ["media"]);
+    let media: DriveMediaType | undefined;
+    if (mediaField.value !== undefined) {
+      if (VALID_DRIVE_MEDIA.has(mediaField.value)) {
+        media = mediaField.value as DriveMediaType;
+      } else {
+        addError(
+          ctx,
+          "INVALID_DRIVE_MEDIA",
+          `Invalid drive media '${mediaField.value}'`,
+          mediaField.node,
+        );
+      }
+    }
+
+    const labelField = readString(ctx, item, ["label"]);
+    let label: string | undefined;
+    if (labelField.value !== undefined) {
+      if (isValidDriveBayText(labelField.value)) {
+        label = labelField.value.trim();
+      } else {
+        addError(
+          ctx,
+          "INVALID_DRIVE_BAY_TEXT",
+          "Drive bay label must be 1..64 XML-safe characters without '<', '>', or control characters",
+          labelField.node,
+        );
+      }
+    }
+
+    const capacityField = readString(ctx, item, ["capacity"]);
+    let capacity: string | undefined;
+    if (capacityField.value !== undefined) {
+      if (isValidDriveBayText(capacityField.value)) {
+        capacity = capacityField.value.trim();
+      } else {
+        addError(
+          ctx,
+          "INVALID_DRIVE_BAY_TEXT",
+          "Drive bay capacity must be 1..64 XML-safe characters without '<', '>', or control characters",
+          capacityField.node,
+        );
+      }
+    }
+
+    if (bayValid && bayField.value !== undefined) {
+      slots.push({
+        bay: bayField.value,
+        ...(populated !== undefined ? { populated } : {}),
+        ...(media !== undefined ? { media } : {}),
+        ...(label !== undefined ? { label } : {}),
+        ...(capacity !== undefined ? { capacity } : {}),
+      });
+    }
+  }
+
+  return slots;
+}
+
+function parseDriveBays(ctx: ParseContext, node: Node | undefined): DriveBayArraySpec | undefined {
+  if (!node) {
+    return undefined;
+  }
+  if (!isMap(node)) {
+    addError(ctx, "INVALID_TYPE", "Field 'driveBays' must be a mapping", node);
+    return undefined;
+  }
+
+  // Accept string ("2.5" / "3.5") or numeric YAML scalar (2.5 / 3.5)
+  const ffNode = getFieldNode(node, ["formFactor", "form_factor"]);
+  let formFactor: DriveBayFormFactor | undefined;
+  if (!ffNode) {
+    addError(ctx, "MISSING_FIELD", "Missing required field 'formFactor'", node);
+  } else if (
+    isScalar(ffNode) &&
+    (typeof ffNode.value === "string" || typeof ffNode.value === "number")
+  ) {
+    const normalized = String(ffNode.value);
+    if (VALID_DRIVE_FORM_FACTORS.has(normalized)) {
+      formFactor = normalized as DriveBayFormFactor;
+    } else {
+      addError(
+        ctx,
+        "INVALID_DRIVE_FORM_FACTOR",
+        `Invalid drive bay formFactor '${normalized}'; expected '2.5' or '3.5'`,
+        ffNode,
+      );
+    }
+  } else {
+    addError(ctx, "INVALID_TYPE", "Field 'formFactor' must be '2.5' or '3.5'", ffNode);
+  }
+
+  const countField = readNumber(ctx, node, ["count"], true);
+  let count: number | undefined;
+  if (countField.value !== undefined) {
+    if (
+      !Number.isInteger(countField.value) ||
+      countField.value < 1 ||
+      countField.value > MAX_DRIVE_BAYS
+    ) {
+      addError(
+        ctx,
+        "INVALID_DRIVE_BAY_COUNT",
+        `Drive bay count must be an integer between 1 and ${MAX_DRIVE_BAYS}, got ${countField.value}`,
+        countField.node,
+      );
+    } else {
+      count = countField.value;
+    }
+  }
+
+  const rowsField = readNumber(ctx, node, ["rows"]);
+  let rows: number | undefined;
+  if (rowsField.value !== undefined) {
+    if (!Number.isInteger(rowsField.value) || rowsField.value < 1) {
+      addError(
+        ctx,
+        "INVALID_DRIVE_BAY_GRID",
+        `Drive bay rows must be a positive integer, got ${rowsField.value}`,
+        rowsField.node,
+      );
+    } else {
+      rows = rowsField.value;
+    }
+  }
+
+  const colsField = readNumber(ctx, node, ["cols"]);
+  let cols: number | undefined;
+  if (colsField.value !== undefined) {
+    if (!Number.isInteger(colsField.value) || colsField.value < 1) {
+      addError(
+        ctx,
+        "INVALID_DRIVE_BAY_GRID",
+        `Drive bay cols must be a positive integer, got ${colsField.value}`,
+        colsField.node,
+      );
+    } else {
+      cols = colsField.value;
+    }
+  }
+
+  const effectiveCount = count ?? countField.value ?? 0;
+  if (
+    rows !== undefined &&
+    cols !== undefined &&
+    effectiveCount > 0 &&
+    rows * cols < effectiveCount
+  ) {
+    addError(
+      ctx,
+      "INVALID_DRIVE_BAY_GRID",
+      `Drive bay grid (${rows}x${cols} = ${rows * cols}) is smaller than count (${effectiveCount})`,
+      node,
+    );
+  }
+
+  const orientField = readString(ctx, node, ["orientation"]);
+  let orientation: DriveBayOrientation | undefined;
+  if (orientField.value !== undefined) {
+    if (VALID_DRIVE_ORIENTATIONS.has(orientField.value)) {
+      orientation = orientField.value as DriveBayOrientation;
+    } else {
+      addError(
+        ctx,
+        "INVALID_DRIVE_BAY_ORIENTATION",
+        `Invalid drive bay orientation '${orientField.value}'`,
+        orientField.node,
+      );
+    }
+  }
+
+  const faceField = readString(ctx, node, ["face"]);
+  let face: ViewFace | undefined;
+  if (faceField.value !== undefined) {
+    if (VALID_FACES.has(faceField.value)) {
+      face = faceField.value as ViewFace;
+    } else {
+      addError(ctx, "INVALID_FACE", `Invalid drive bay face '${faceField.value}'`, faceField.node);
+    }
+  }
+
+  const mediaField = readString(ctx, node, ["media"]);
+  let media: DriveMediaType | undefined;
+  if (mediaField.value !== undefined) {
+    if (VALID_DRIVE_MEDIA.has(mediaField.value)) {
+      media = mediaField.value as DriveMediaType;
+    } else {
+      addError(
+        ctx,
+        "INVALID_DRIVE_MEDIA",
+        `Invalid drive media '${mediaField.value}'`,
+        mediaField.node,
+      );
+    }
+  }
+
+  const slots = parseDriveBaySlots(ctx, getFieldNode(node, ["slots"]), count ?? MAX_DRIVE_BAYS);
+
+  if (formFactor === undefined || count === undefined) {
+    return undefined;
+  }
+
+  return {
+    formFactor,
+    count,
+    ...(rows !== undefined ? { rows } : {}),
+    ...(cols !== undefined ? { cols } : {}),
+    ...(orientation !== undefined ? { orientation } : {}),
+    ...(face !== undefined ? { face } : {}),
+    ...(media !== undefined ? { media } : {}),
+    ...(slots !== undefined ? { slots } : {}),
+  };
+}
+
 function parseDevices(
   ctx: ParseContext,
   seqNode: Node | undefined,
@@ -429,6 +711,7 @@ function parseDevices(
       "rearImage",
     ]);
     const ports = parsePortCoords(ctx, getFieldNode(item, ["ports"]));
+    const driveBays = parseDriveBays(ctx, getFieldNode(item, ["driveBays", "drive_bays"]));
 
     if (idField.value !== undefined) {
       devices.push({
@@ -443,6 +726,7 @@ function parseDevices(
         ...(rearImageHref !== undefined ? { rearImageHref } : {}),
         ...(color !== undefined ? { color } : {}),
         ...(ports !== undefined ? { ports } : {}),
+        ...(driveBays !== undefined ? { driveBays } : {}),
         line: pos.line,
         column: pos.column,
       });

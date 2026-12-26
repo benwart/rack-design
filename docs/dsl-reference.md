@@ -21,11 +21,63 @@ Rack diagrams are authored inside ` ```rack ` fenced blocks in Markdown or passe
 | `generic-switch-24p-poe` | 1U | Front: `eth1`–`eth24`, `sfp1`–`sfp4`, `console`; Rear: `psu1` |
 | `generic-switch-48p` | 1U | Front: `eth1`–`eth48`, `sfp1`–`sfp4`; Rear: `psu1`, `psu2` |
 | `generic-patch-panel-24p` | 1U | Front: `p1`–`p24`; Rear: `rear-p1`–`rear-p24` |
-| `generic-server-1u` | 1U | Front: `usb-front`, `vga-front`; Rear: `ipmi`, `nic1`–`nic2`, `sfp1`–`sfp2`, `vga-rear`, `usb-rear`, `psu1`–`psu2` |
-| `generic-server-2u` | 2U | Front: `usb-front`, `vga-front`; Rear: `ipmi`, `nic1`–`nic4`, `sfp1`–`sfp2`, `sas1`–`sas2`, `vga-rear`, `usb-rear`, `psu1`–`psu2` |
+| `generic-server-1u` | 1U | Front: 10x 2.5" NVMe bays, `usb-front`, `vga-front`; Rear: `ipmi`, `nic1`–`nic2`, `sfp1`–`sfp2`, `vga-rear`, `usb-rear`, `psu1`–`psu2` |
+| `generic-server-2u` | 2U | Front: 12x 3.5" (3x4) HDD bays, `usb-front`, `vga-front`; Rear: `ipmi`, `nic1`–`nic4`, `sfp1`–`sfp2`, `sas1`–`sas2`, `vga-rear`, `usb-rear`, `psu1`–`psu2` |
 | `generic-pdu-1u` | 1U | `out1`–`out8`, `inlet` |
 | `generic-kvm-1u` | 1U | `hdmi1`–`hdmi8`, `usb1`–`usb8`, `usb-front`, `vga-console`, `mgmt`, `psu1` |
 | `generic-ups-2u` | 2U | `out1`–`out6`, `mgmt`, `usb`, `inlet` |
+
+## Server Drive Bays (`driveBays`)
+
+Any device can declare front (or optional rear) hot-swap HDD/SSD/NVMe drive bays via `driveBays` (or `drive_bays`). Built-in server slugs (`generic-server-1u`, `generic-server-2u`) include default drive bay arrays that can be overridden per device.
+
+| Field | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| `formFactor` | `"2.5" \| "3.5"` | Yes | SFF (`"2.5"`) or LFF (`"3.5"`) drive bay form factor |
+| `count` | `number` | Yes | Total number of bays (`1`–`64`) |
+| `rows` | `number` | No | Grid row count (positive integer; `rows * cols >= count`) |
+| `cols` | `number` | No | Grid column count (positive integer; `rows * cols >= count`) |
+| `orientation` | `"horizontal" \| "vertical"` | No | Caddy orientation (auto-inferred from form factor, count, and U height) |
+| `face` | `"front" \| "rear"` | No | Face on which bays are rendered (default: `"front"`) |
+| `media` | `"hdd" \| "ssd" \| "nvme" \| "sas" \| "sata" \| "empty"` | No | Default media type for all bays |
+| `slots` | `DriveBaySlotSpec[]` | No | Per-bay overrides (`bay`, `populated`, `media`, `label`, `capacity`) |
+
+Example (1U 10x 2.5" NVMe + 2U 12x 3.5" storage):
+
+```yaml
+devices:
+  - id: srv-app
+    name: App Server 01 (1U)
+    slug: generic-server-1u
+    uStart: 6
+    uHeight: 1
+    face: front
+    isFullDepth: true
+    driveBays:
+      formFactor: "2.5"
+      count: 10
+      media: nvme
+      slots:
+        - bay: 1
+          capacity: 3.84TB
+        - bay: 9
+          populated: false
+        - bay: 10
+          media: empty
+  - id: srv-storage
+    name: Storage Node 01 (2U)
+    slug: generic-server-2u
+    uStart: 4
+    uHeight: 2
+    face: front
+    isFullDepth: true
+    driveBays:
+      formFactor: "3.5"
+      count: 12
+      rows: 3
+      cols: 4
+      media: hdd
+```
 
 ## Cable-Management Hardware Kinds
 

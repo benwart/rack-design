@@ -20,6 +20,14 @@ export interface RackThemeTokens {
   readonly portStroke: string;
   readonly portPower: string;
   readonly portAv: string;
+  readonly bayBg: string;
+  readonly bayStroke: string;
+  readonly bayLatch: string;
+  readonly bayAccent: string;
+  readonly bayVent: string;
+  readonly bayLed: string;
+  readonly bayEmptyBg: string;
+  readonly bayEmptyStroke: string;
   readonly cableHalo: string;
   readonly hwFill: string;
   readonly hwStroke: string;
@@ -64,6 +72,14 @@ export const THEME_PALETTE: Readonly<{
     portStroke: "#94a3b8",
     portPower: "#ef4444",
     portAv: "#a855f7",
+    bayBg: "#0f172a",
+    bayStroke: "#64748b",
+    bayLatch: "#334155",
+    bayAccent: "#38bdf8",
+    bayVent: "#475569",
+    bayLed: "#22c55e",
+    bayEmptyBg: "#162032",
+    bayEmptyStroke: "#475569",
     cableHalo: "#f8fafc",
     hwFill: "#e2e8f0",
     hwStroke: "#64748b",
@@ -111,6 +127,14 @@ export const THEME_PALETTE: Readonly<{
     portStroke: "#cbd5e1",
     portPower: "#ff958d",
     portAv: "#bda7ff",
+    bayBg: "#0b1120",
+    bayStroke: "#94a3b8",
+    bayLatch: "#334155",
+    bayAccent: "#38bdf8",
+    bayVent: "#64748b",
+    bayLed: "#4ade80",
+    bayEmptyBg: "#172033",
+    bayEmptyStroke: "#475569",
     cableHalo: "#0f172a",
     hwFill: "#263348",
     hwStroke: "#64748b",
@@ -172,6 +196,14 @@ function formatThemeVars(tokens: RackThemeTokens): string[] {
     `  --rack-port-stroke: ${tokens.portStroke};`,
     `  --rack-port-power: ${tokens.portPower};`,
     `  --rack-port-av: ${tokens.portAv};`,
+    `  --rack-bay-bg: ${tokens.bayBg};`,
+    `  --rack-bay-stroke: ${tokens.bayStroke};`,
+    `  --rack-bay-latch: ${tokens.bayLatch};`,
+    `  --rack-bay-accent: ${tokens.bayAccent};`,
+    `  --rack-bay-vent: ${tokens.bayVent};`,
+    `  --rack-bay-led: ${tokens.bayLed};`,
+    `  --rack-bay-empty-bg: ${tokens.bayEmptyBg};`,
+    `  --rack-bay-empty-stroke: ${tokens.bayEmptyStroke};`,
     `  --rack-cable-halo: ${tokens.cableHalo};`,
     `  --rack-hw-fill: ${tokens.hwFill};`,
     `  --rack-hw-stroke: ${tokens.hwStroke};`,

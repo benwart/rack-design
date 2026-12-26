@@ -3,9 +3,13 @@ export const MAX_YAML_ALIAS_COUNT = 25;
 export const MAX_DEVICES = 200;
 export const MAX_HARDWARE = 200;
 export const MAX_CABLES = 1000;
+export const MAX_DRIVE_BAYS = 64;
+export const MAX_DRIVE_BAY_TEXT_LEN = 64;
 
 export const ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
 export const HEX_COLOR_PATTERN = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: intentional security validation for ASCII control chars
+const UNSAFE_DRIVE_TEXT_PATTERN = /[<>]|[\u0000-\u001F\u007F]/;
 
 export const FORBIDDEN_KEYS: ReadonlySet<string> = new Set([
   "__proto__",
@@ -116,6 +120,14 @@ export function utf8ByteLength(text: string): number {
 
 export function isValidId(value: string): boolean {
   return ID_PATTERN.test(value);
+}
+
+export function isValidDriveBayText(value: string): boolean {
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || trimmed.length > MAX_DRIVE_BAY_TEXT_LEN) {
+    return false;
+  }
+  return !UNSAFE_DRIVE_TEXT_PATTERN.test(value);
 }
 
 export function isValidColor(value: string): boolean {

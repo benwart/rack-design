@@ -299,4 +299,152 @@ cables:
       expect(d.line).toBeGreaterThanOrEqual(1);
     }
   });
+
+  it('parses valid 2.5" and 3.5" driveBays specs including slot overrides and numeric formFactor scalars', () => {
+    const yaml = `
+name: Storage Rack
+uTotal: 6
+widthMm: 800
+devices:
+  - id: srv-1u
+    name: App Server 01 (1U)
+    slug: generic-server-1u
+    uStart: 5
+    uHeight: 1
+    face: front
+    driveBays:
+      formFactor: "2.5"
+      count: 10
+      rows: 1
+      cols: 10
+      orientation: horizontal
+      face: front
+      media: nvme
+      slots:
+        - bay: 1
+          populated: true
+          media: nvme
+          capacity: 3.84TB
+          label: OS-0
+        - bay: 9
+          populated: false
+        - bay: 10
+          media: empty
+  - id: srv-2u
+    name: Storage Node 01 (2U)
+    slug: generic-server-2u
+    uStart: 2
+    uHeight: 2
+    face: front
+    drive_bays:
+      form_factor: 3.5
+      count: 12
+      rows: 3
+      cols: 4
+      media: hdd
+      slots:
+        - bay: 1
+          capacity: 18TB
+        - bay: 12
+          populated: false
+`;
+    const result = parseRackYaml(yaml);
+    expect(result.ok).toBe(true);
+    expect(result.diagnostics).toEqual([]);
+
+    const srv1 = result.spec?.devices[0];
+    expect(srv1?.driveBays).toEqual({
+      formFactor: "2.5",
+      count: 10,
+      rows: 1,
+      cols: 10,
+      orientation: "horizontal",
+      face: "front",
+      media: "nvme",
+      slots: [
+        { bay: 1, populated: true, media: "nvme", capacity: "3.84TB", label: "OS-0" },
+        { bay: 9, populated: false },
+        { bay: 10, media: "empty" },
+      ],
+    });
+
+    const srv2 = result.spec?.devices[1];
+    expect(srv2?.driveBays).toEqual({
+      formFactor: "3.5",
+      count: 12,
+      rows: 3,
+      cols: 4,
+      media: "hdd",
+      slots: [
+        { bay: 1, capacity: "18TB" },
+        { bay: 12, populated: false },
+      ],
+    });
+  });
+
+  it("rejects invalid driveBays counts, grid dimensions, enums, slot bounds, XSS labels, and prototype pollution keys", () => {
+    const badCountsAndEnums = `
+uTotal: 6
+widthMm: 800
+devices:
+  - id: srv-bad-1
+    uStart: 1
+    uHeight: 1
+    driveBays:
+      formFactor: "5.25"
+      count: 65
+      rows: 2
+      cols: 2
+      orientation: diagonal
+      face: side
+      media: tape
+      slots:
+        - bay: 0
+          label: "<script>alert(1)</script>"
+          capacity: "10TB<img src=x>"
+        - bay: 1
+        - bay: 1
+  - id: srv-bad-2
+    uStart: 2
+    uHeight: 1
+    driveBays:
+      formFactor: "2.5"
+      count: 0
+      rows: 0
+      cols: -1
+`;
+    const res = parseRackYaml(badCountsAndEnums);
+    expect(res.ok).toBe(false);
+    const codes = new Set(res.diagnostics.map((d) => d.code));
+    expect(codes.has("INVALID_DRIVE_FORM_FACTOR")).toBe(true);
+    expect(codes.has("INVALID_DRIVE_BAY_COUNT")).toBe(true);
+    expect(codes.has("INVALID_DRIVE_BAY_GRID")).toBe(true);
+    expect(codes.has("INVALID_DRIVE_BAY_ORIENTATION")).toBe(true);
+    expect(codes.has("INVALID_FACE")).toBe(true);
+    expect(codes.has("INVALID_DRIVE_MEDIA")).toBe(true);
+    expect(codes.has("INVALID_DRIVE_BAY_SLOT")).toBe(true);
+    expect(codes.has("DUPLICATE_DRIVE_BAY_SLOT")).toBe(true);
+    expect(codes.has("INVALID_DRIVE_BAY_TEXT")).toBe(true);
+
+    const protoPollute = `
+uTotal: 4
+widthMm: 800
+devices:
+  - id: srv-proto
+    uStart: 1
+    uHeight: 1
+    driveBays:
+      formFactor: "2.5"
+      count: 4
+      __proto__:
+        polluted: true
+      slots:
+        - bay: 1
+          constructor: bad
+          prototype: bad
+`;
+    const protoRes = parseRackYaml(protoPollute);
+    expect(protoRes.ok).toBe(false);
+    expect(protoRes.diagnostics.some((d) => d.code === "FORBIDDEN_KEY")).toBe(true);
+  });
 });
