@@ -1,0 +1,839 @@
+import {
+  isAlias,
+  isMap,
+  isNode,
+  isPair,
+  isScalar,
+  isSeq,
+  LineCounter,
+  type Node,
+  parseDocument,
+  type YAMLMap,
+} from "yaml";
+import { CABLE_TYPES } from "../standards.js";
+import type {
+  CableCategory,
+  CableManagementItem,
+  CableManagementKind,
+  CableSpec,
+  CableType,
+  DevicePlacement,
+  Diagnostic,
+  ExitDirection,
+  PortConnector,
+  PortCoord,
+  PortRef,
+  RackSide,
+  RackSpec,
+  RackWidthMm,
+  ViewFace,
+} from "../types.js";
+import {
+  FORBIDDEN_KEYS,
+  isValidColor,
+  isValidId,
+  MAX_CABLES,
+  MAX_DEVICES,
+  MAX_HARDWARE,
+  MAX_YAML_ALIAS_COUNT,
+  MAX_YAML_BYTES,
+  utf8ByteLength,
+  validateImageHref,
+} from "./validators.js";
+
+export interface ParseRackOptions {
+  readonly allowHttpsImages?: boolean;
+}
+
+export interface ParseRackResult {
+  readonly ok: boolean;
+  readonly spec?: RackSpec;
+  readonly diagnostics: readonly Diagnostic[];
+}
+
+const VALID_CABLE_TYPES: ReadonlySet<string> = new Set(CABLE_TYPES);
+const VALID_CATEGORIES: ReadonlySet<string> = new Set(["data", "power", "av"]);
+const VALID_FACES: ReadonlySet<string> = new Set(["front", "rear"]);
+const VALID_HW_FACES: ReadonlySet<string> = new Set(["front", "rear", "both"]);
+const VALID_SIDES: ReadonlySet<string> = new Set(["left", "right", "both", "top", "bottom"]);
+const VALID_EXIT_DIRS: ReadonlySet<string> = new Set(["up", "down", "left", "right", "out"]);
+const VALID_HW_KINDS: ReadonlySet<string> = new Set([
+  "brush-passthrough",
+  "finger-duct",
+  "d-ring",
+  "vertical-duct",
+  "pdu-0u",
+  "velcro",
+  "zip-tie",
+  "rails-cma",
+  "lighting",
+]);
+const VALID_CONNECTORS: ReadonlySet<string> = new Set([
+  "rj45",
+  "sfp",
+  "sfp+",
+  "qsfp",
+  "lc",
+  "sc",
+  "hdmi",
+  "vga",
+  "usb-a",
+  "usb-c",
+  "sata",
+  "mini-sas",
+  "c13",
+  "c14",
+  "c19",
+  "c20",
+  "nema-5-15",
+  "console",
+  "other",
+]);
+
+interface SourcePos {
+  readonly line: number;
+  readonly column: number;
+}
+
+interface ParseContext {
+  readonly lineCounter: LineCounter;
+  readonly diagnostics: Diagnostic[];
+  readonly allowHttpsImages: boolean;
+}
+
+function posOf(ctx: ParseContext, node: unknown): SourcePos {
+  if (isNode(node) && node.range) {
+    const lc = ctx.lineCounter.linePos(node.range[0]);
+    return { line: lc.line, column: lc.col };
+  }
+  return { line: 1, column: 1 };
+}
+
+function addError(ctx: ParseContext, code: string, message: string, node?: unknown): void {
+  const pos = posOf(ctx, node);
+  ctx.diagnostics.push({
+    severity: "error",
+    code,
+    message,
+    line: pos.line,
+    column: pos.column,
+  });
+}
+
+function scanAstSecurity(ctx: ParseContext, root: unknown): void {
+  let aliasCount = 0;
+
+  const visit = (node: unknown): void => {
+    if (isAlias(node)) {
+      aliasCount += 1;
+      if (aliasCount > MAX_YAML_ALIAS_COUNT) {
+        addError(
+          ctx,
+          "YAML_ALIAS_LIMIT",
+          `YAML alias count exceeds maximum of ${MAX_YAML_ALIAS_COUNT}`,
+          node,
+        );
+      }
+      return;
+    }
+    if (isMap(node)) {
+      for (const pair of node.items) {
+        if (isPair(pair)) {
+          if (isScalar(pair.key) && typeof pair.key.value === "string") {
+            if (FORBIDDEN_KEYS.has(pair.key.value)) {
+              addError(
+                ctx,
+                "FORBIDDEN_KEY",
+                `Forbidden key '${pair.key.value}' is not allowed`,
+                pair.key,
+              );
+            }
+          }
+          visit(pair.value);
+        }
+      }
+      return;
+    }
+    if (isSeq(node)) {
+      for (const item of node.items) {
+        visit(item);
+      }
+    }
+  };
+
+  visit(root);
+}
+
+function getFieldNode(map: YAMLMap, keys: readonly string[]): Node | undefined {
+  for (const pair of map.items) {
+    if (isPair(pair) && isScalar(pair.key) && typeof pair.key.value === "string") {
+      if (keys.includes(pair.key.value) && isNode(pair.value)) {
+        return pair.value;
+      }
+    }
+  }
+  return undefined;
+}
+
+function readString(
+  ctx: ParseContext,
+  map: YAMLMap,
+  keys: readonly string[],
+  required = false,
+): { readonly value?: string; readonly node?: Node } {
+  const node = getFieldNode(map, keys);
+  if (!node) {
+    if (required) {
+      addError(ctx, "MISSING_FIELD", `Missing required field '${keys[0]}'`, map);
+    }
+    return {};
+  }
+  if (!isScalar(node) || typeof node.value !== "string") {
+    addError(ctx, "INVALID_TYPE", `Field '${keys[0]}' must be a string`, node);
+    return { node };
+  }
+  return { value: node.value, node };
+}
+
+function readNumber(
+  ctx: ParseContext,
+  map: YAMLMap,
+  keys: readonly string[],
+  required = false,
+): { readonly value?: number; readonly node?: Node } {
+  const node = getFieldNode(map, keys);
+  if (!node) {
+    if (required) {
+      addError(ctx, "MISSING_FIELD", `Missing required field '${keys[0]}'`, map);
+    }
+    return {};
+  }
+  if (!isScalar(node) || typeof node.value !== "number" || !Number.isFinite(node.value)) {
+    addError(ctx, "INVALID_TYPE", `Field '${keys[0]}' must be a finite number`, node);
+    return { node };
+  }
+  return { value: node.value, node };
+}
+
+function readBoolean(
+  ctx: ParseContext,
+  map: YAMLMap,
+  keys: readonly string[],
+): { readonly value?: boolean; readonly node?: Node } {
+  const node = getFieldNode(map, keys);
+  if (!node) {
+    return {};
+  }
+  if (!isScalar(node) || typeof node.value !== "boolean") {
+    addError(ctx, "INVALID_TYPE", `Field '${keys[0]}' must be a boolean`, node);
+    return { node };
+  }
+  return { value: node.value, node };
+}
+
+function validateOptionalColor(
+  ctx: ParseContext,
+  map: YAMLMap,
+  keys: readonly string[],
+): string | undefined {
+  const { value, node } = readString(ctx, map, keys);
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!isValidColor(value)) {
+    addError(ctx, "INVALID_COLOR", `Invalid color '${value}'`, node);
+    return undefined;
+  }
+  return value;
+}
+
+function validateOptionalImageHref(
+  ctx: ParseContext,
+  map: YAMLMap,
+  keys: readonly string[],
+): string | undefined {
+  const { value, node } = readString(ctx, map, keys);
+  if (value === undefined) {
+    return undefined;
+  }
+  const check = validateImageHref(value, ctx.allowHttpsImages);
+  if (!check.ok) {
+    addError(ctx, "INVALID_IMAGE_HREF", check.reason, node);
+    return undefined;
+  }
+  return check.value;
+}
+
+function readViewFace(ctx: ParseContext, map: YAMLMap, label: string): ViewFace {
+  const faceField = readString(ctx, map, ["face"]);
+  if (faceField.value === undefined) {
+    return "front";
+  }
+  if (VALID_FACES.has(faceField.value)) {
+    return faceField.value as ViewFace;
+  }
+  addError(ctx, "INVALID_FACE", `Invalid ${label} '${faceField.value}'`, faceField.node);
+  return "front";
+}
+
+function parsePortCoords(ctx: ParseContext, seqNode: Node | undefined): PortCoord[] | undefined {
+  if (!seqNode) {
+    return undefined;
+  }
+  if (!isSeq(seqNode)) {
+    addError(ctx, "INVALID_TYPE", "Field 'ports' must be a sequence", seqNode);
+    return undefined;
+  }
+  const ports: PortCoord[] = [];
+  for (const item of seqNode.items) {
+    if (!isMap(item)) {
+      addError(ctx, "INVALID_TYPE", "Port entry must be a mapping", item);
+      continue;
+    }
+    const portIdField = readString(ctx, item, ["portId", "port_id", "id", "name"], true);
+    if (portIdField.value !== undefined && !isValidId(portIdField.value)) {
+      addError(ctx, "INVALID_ID", `Invalid portId '${portIdField.value}'`, portIdField.node);
+    }
+
+    const face = readViewFace(ctx, item, "port face");
+
+    const connField = readString(ctx, item, ["connector"]);
+    let connector: PortConnector | undefined;
+    if (connField.value !== undefined) {
+      if (VALID_CONNECTORS.has(connField.value)) {
+        connector = connField.value as PortConnector;
+      } else {
+        addError(
+          ctx,
+          "INVALID_CONNECTOR",
+          `Invalid port connector '${connField.value}'`,
+          connField.node,
+        );
+      }
+    }
+
+    const catField = readString(ctx, item, ["category"]);
+    let category: CableCategory | undefined;
+    if (catField.value !== undefined) {
+      if (VALID_CATEGORIES.has(catField.value)) {
+        category = catField.value as CableCategory;
+      } else {
+        addError(ctx, "INVALID_CATEGORY", `Invalid category '${catField.value}'`, catField.node);
+      }
+    }
+
+    const exitField = readString(ctx, item, ["exitDir", "exit_dir"]);
+    let exitDir: ExitDirection | undefined;
+    if (exitField.value !== undefined) {
+      if (VALID_EXIT_DIRS.has(exitField.value)) {
+        exitDir = exitField.value as ExitDirection;
+      } else {
+        addError(ctx, "INVALID_EXIT_DIR", `Invalid exitDir '${exitField.value}'`, exitField.node);
+      }
+    }
+
+    const dxMm = readNumber(ctx, item, ["dxMm", "dx_mm"]).value;
+    const dyMm = readNumber(ctx, item, ["dyMm", "dy_mm"]).value;
+    const nx = readNumber(ctx, item, ["nx"]).value;
+    const ny = readNumber(ctx, item, ["ny"]).value;
+
+    if (portIdField.value !== undefined) {
+      ports.push({
+        portId: portIdField.value,
+        face,
+        ...(connector !== undefined ? { connector } : {}),
+        ...(category !== undefined ? { category } : {}),
+        ...(dxMm !== undefined ? { dxMm } : {}),
+        ...(dyMm !== undefined ? { dyMm } : {}),
+        ...(nx !== undefined ? { nx } : {}),
+        ...(ny !== undefined ? { ny } : {}),
+        ...(exitDir !== undefined ? { exitDir } : {}),
+      });
+    }
+  }
+  return ports;
+}
+
+function parseDevices(
+  ctx: ParseContext,
+  seqNode: Node | undefined,
+  uTotal: number,
+): DevicePlacement[] {
+  if (!seqNode) {
+    return [];
+  }
+  if (!isSeq(seqNode)) {
+    addError(ctx, "INVALID_TYPE", "Field 'devices' must be a sequence", seqNode);
+    return [];
+  }
+  if (seqNode.items.length > MAX_DEVICES) {
+    addError(
+      ctx,
+      "MAX_DEVICES_EXCEEDED",
+      `Device count (${seqNode.items.length}) exceeds maximum of ${MAX_DEVICES}`,
+      seqNode,
+    );
+    return [];
+  }
+
+  const devices: DevicePlacement[] = [];
+  const seenIds = new Set<string>();
+
+  for (const item of seqNode.items) {
+    if (!isMap(item)) {
+      addError(ctx, "INVALID_TYPE", "Device entry must be a mapping", item);
+      continue;
+    }
+    const pos = posOf(ctx, item);
+    const idField = readString(ctx, item, ["id"], true);
+    if (idField.value !== undefined) {
+      if (!isValidId(idField.value)) {
+        addError(ctx, "INVALID_ID", `Invalid device id '${idField.value}'`, idField.node);
+      } else if (seenIds.has(idField.value)) {
+        addError(ctx, "DUPLICATE_ID", `Duplicate device id '${idField.value}'`, idField.node);
+      } else {
+        seenIds.add(idField.value);
+      }
+    }
+
+    const uStartField = readNumber(ctx, item, ["uStart", "u_start", "u"], true);
+    const uHeightField = readNumber(ctx, item, ["uHeight", "u_height", "height"]);
+    const uStart = uStartField.value ?? 1;
+    const uHeight = uHeightField.value ?? 1;
+
+    if (
+      !Number.isInteger(uStart) ||
+      !Number.isInteger(uHeight) ||
+      uStart < 1 ||
+      uHeight < 1 ||
+      uStart + uHeight - 1 > uTotal
+    ) {
+      addError(
+        ctx,
+        "OUT_OF_BOUNDS_U",
+        `Device U span (${uStart}..${uStart + uHeight - 1}) is out of rack bounds 1..${uTotal}`,
+        uStartField.node ?? item,
+      );
+    }
+
+    const face = readViewFace(ctx, item, "face");
+
+    const name = readString(ctx, item, ["name"]).value;
+    const slug = readString(ctx, item, ["slug"]).value;
+    const isFullDepth = readBoolean(ctx, item, ["isFullDepth", "is_full_depth"]).value;
+    const color = validateOptionalColor(ctx, item, ["color"]);
+    const imageHref = validateOptionalImageHref(ctx, item, ["imageHref", "image_href", "image"]);
+    const rearImageHref = validateOptionalImageHref(ctx, item, [
+      "rearImageHref",
+      "rear_image_href",
+      "rearImage",
+    ]);
+    const ports = parsePortCoords(ctx, getFieldNode(item, ["ports"]));
+
+    if (idField.value !== undefined) {
+      devices.push({
+        id: idField.value,
+        ...(name !== undefined ? { name } : {}),
+        ...(slug !== undefined ? { slug } : {}),
+        uStart,
+        uHeight,
+        face,
+        ...(isFullDepth !== undefined ? { isFullDepth } : {}),
+        ...(imageHref !== undefined ? { imageHref } : {}),
+        ...(rearImageHref !== undefined ? { rearImageHref } : {}),
+        ...(color !== undefined ? { color } : {}),
+        ...(ports !== undefined ? { ports } : {}),
+        line: pos.line,
+        column: pos.column,
+      });
+    }
+  }
+
+  return devices;
+}
+
+function parseHardware(
+  ctx: ParseContext,
+  seqNode: Node | undefined,
+  uTotal: number,
+): CableManagementItem[] {
+  if (!seqNode) {
+    return [];
+  }
+  if (!isSeq(seqNode)) {
+    addError(ctx, "INVALID_TYPE", "Field 'hardware' must be a sequence", seqNode);
+    return [];
+  }
+  if (seqNode.items.length > MAX_HARDWARE) {
+    addError(
+      ctx,
+      "MAX_HARDWARE_EXCEEDED",
+      `Hardware count (${seqNode.items.length}) exceeds maximum of ${MAX_HARDWARE}`,
+      seqNode,
+    );
+    return [];
+  }
+
+  const items: CableManagementItem[] = [];
+  const seenIds = new Set<string>();
+
+  for (const item of seqNode.items) {
+    if (!isMap(item)) {
+      addError(ctx, "INVALID_TYPE", "Hardware entry must be a mapping", item);
+      continue;
+    }
+    const pos = posOf(ctx, item);
+    const idField = readString(ctx, item, ["id"], true);
+    if (idField.value !== undefined) {
+      if (!isValidId(idField.value)) {
+        addError(ctx, "INVALID_ID", `Invalid hardware id '${idField.value}'`, idField.node);
+      } else if (seenIds.has(idField.value)) {
+        addError(ctx, "DUPLICATE_ID", `Duplicate hardware id '${idField.value}'`, idField.node);
+      } else {
+        seenIds.add(idField.value);
+      }
+    }
+
+    const kindField = readString(ctx, item, ["kind"], true);
+    let kind: CableManagementKind | undefined;
+    if (kindField.value !== undefined) {
+      if (VALID_HW_KINDS.has(kindField.value)) {
+        kind = kindField.value as CableManagementKind;
+      } else {
+        addError(
+          ctx,
+          "INVALID_HARDWARE_KIND",
+          `Invalid hardware kind '${kindField.value}'`,
+          kindField.node,
+        );
+      }
+    }
+
+    const faceField = readString(ctx, item, ["face"]);
+    let face: ViewFace | "both" | undefined;
+    if (faceField.value !== undefined) {
+      if (VALID_HW_FACES.has(faceField.value)) {
+        face = faceField.value as ViewFace | "both";
+      } else {
+        addError(ctx, "INVALID_FACE", `Invalid hardware face '${faceField.value}'`, faceField.node);
+      }
+    }
+
+    const sideField = readString(ctx, item, ["side"]);
+    let side: RackSide | undefined;
+    if (sideField.value !== undefined) {
+      if (VALID_SIDES.has(sideField.value)) {
+        side = sideField.value as RackSide;
+      } else {
+        addError(ctx, "INVALID_SIDE", `Invalid hardware side '${sideField.value}'`, sideField.node);
+      }
+    }
+
+    const uStartField = readNumber(ctx, item, ["uStart", "u_start", "u"]);
+    const uHeightField = readNumber(ctx, item, ["uHeight", "u_height", "height"]);
+    if (uStartField.value !== undefined) {
+      const h = uHeightField.value ?? 1;
+      if (
+        !Number.isInteger(uStartField.value) ||
+        !Number.isInteger(h) ||
+        uStartField.value < 1 ||
+        h < 1 ||
+        uStartField.value + h - 1 > uTotal
+      ) {
+        addError(
+          ctx,
+          "OUT_OF_BOUNDS_U",
+          `Hardware U span exceeds rack bounds 1..${uTotal}`,
+          uStartField.node ?? item,
+        );
+      }
+    }
+
+    const areaMm2 = readNumber(ctx, item, ["areaMm2", "area_mm2"]).value;
+    const label = readString(ctx, item, ["label"]).value;
+    const color = validateOptionalColor(ctx, item, ["color"]);
+
+    if (idField.value !== undefined && kind !== undefined) {
+      items.push({
+        id: idField.value,
+        kind,
+        ...(face !== undefined ? { face } : {}),
+        ...(uStartField.value !== undefined ? { uStart: uStartField.value } : {}),
+        ...(uHeightField.value !== undefined ? { uHeight: uHeightField.value } : {}),
+        ...(side !== undefined ? { side } : {}),
+        ...(areaMm2 !== undefined ? { areaMm2 } : {}),
+        ...(label !== undefined ? { label } : {}),
+        ...(color !== undefined ? { color } : {}),
+        line: pos.line,
+        column: pos.column,
+      });
+    }
+  }
+
+  return items;
+}
+
+function parsePortRef(
+  ctx: ParseContext,
+  node: Node | undefined,
+  fieldName: string,
+): PortRef | undefined {
+  if (!node) {
+    addError(ctx, "MISSING_FIELD", `Missing required field '${fieldName}'`);
+    return undefined;
+  }
+  if (isScalar(node) && typeof node.value === "string") {
+    const parts = node.value.split(":");
+    if (parts.length !== 2 || !parts[0] || !parts[1]) {
+      addError(
+        ctx,
+        "INVALID_PORT_REF",
+        `Port ref '${node.value}' must have 'deviceId:portId' format`,
+        node,
+      );
+      return undefined;
+    }
+    const [deviceId, portId] = parts;
+    if (!isValidId(deviceId) || !isValidId(portId)) {
+      addError(ctx, "INVALID_ID", `Invalid port reference '${node.value}'`, node);
+      return undefined;
+    }
+    return { deviceId, portId };
+  }
+  if (isMap(node)) {
+    const deviceField = readString(ctx, node, ["deviceId", "device_id", "device"], true);
+    const portField = readString(ctx, node, ["portId", "port_id", "port"], true);
+    if (deviceField.value !== undefined && !isValidId(deviceField.value)) {
+      addError(ctx, "INVALID_ID", `Invalid deviceId '${deviceField.value}'`, deviceField.node);
+    }
+    if (portField.value !== undefined && !isValidId(portField.value)) {
+      addError(ctx, "INVALID_ID", `Invalid portId '${portField.value}'`, portField.node);
+    }
+    if (deviceField.value && portField.value) {
+      return { deviceId: deviceField.value, portId: portField.value };
+    }
+    return undefined;
+  }
+  addError(ctx, "INVALID_PORT_REF", `Field '${fieldName}' must be 'device:port' or mapping`, node);
+  return undefined;
+}
+
+function parseCables(ctx: ParseContext, seqNode: Node | undefined): CableSpec[] {
+  if (!seqNode) {
+    return [];
+  }
+  if (!isSeq(seqNode)) {
+    addError(ctx, "INVALID_TYPE", "Field 'cables' must be a sequence", seqNode);
+    return [];
+  }
+  if (seqNode.items.length > MAX_CABLES) {
+    addError(
+      ctx,
+      "MAX_CABLES_EXCEEDED",
+      `Cable count (${seqNode.items.length}) exceeds maximum of ${MAX_CABLES}`,
+      seqNode,
+    );
+    return [];
+  }
+
+  const cables: CableSpec[] = [];
+  const seenIds = new Set<string>();
+
+  for (const item of seqNode.items) {
+    if (!isMap(item)) {
+      addError(ctx, "INVALID_TYPE", "Cable entry must be a mapping", item);
+      continue;
+    }
+    const pos = posOf(ctx, item);
+    const idField = readString(ctx, item, ["id"], true);
+    if (idField.value !== undefined) {
+      if (!isValidId(idField.value)) {
+        addError(ctx, "INVALID_ID", `Invalid cable id '${idField.value}'`, idField.node);
+      } else if (seenIds.has(idField.value)) {
+        addError(ctx, "DUPLICATE_ID", `Duplicate cable id '${idField.value}'`, idField.node);
+      } else {
+        seenIds.add(idField.value);
+      }
+    }
+
+    const typeField = readString(ctx, item, ["type"], true);
+    let type: CableType | undefined;
+    if (typeField.value !== undefined) {
+      if (VALID_CABLE_TYPES.has(typeField.value)) {
+        type = typeField.value as CableType;
+      } else {
+        addError(
+          ctx,
+          "INVALID_CABLE_TYPE",
+          `Invalid cable type '${typeField.value}'`,
+          typeField.node,
+        );
+      }
+    }
+
+    const catField = readString(ctx, item, ["category"]);
+    let category: CableCategory | undefined;
+    if (catField.value !== undefined) {
+      if (VALID_CATEGORIES.has(catField.value)) {
+        category = catField.value as CableCategory;
+      } else {
+        addError(
+          ctx,
+          "INVALID_CATEGORY",
+          `Invalid cable category '${catField.value}'`,
+          catField.node,
+        );
+      }
+    }
+
+    const from = parsePortRef(ctx, getFieldNode(item, ["from"]), "from");
+    const to = parsePortRef(ctx, getFieldNode(item, ["to"]), "to");
+    const color = validateOptionalColor(ctx, item, ["color"]);
+    const odMm = readNumber(ctx, item, ["odMm", "od_mm"]).value;
+    const minBendRadiusMm = readNumber(ctx, item, ["minBendRadiusMm", "min_bend_radius_mm"]).value;
+    const gaugeAwg = readNumber(ctx, item, ["gaugeAwg", "gauge_awg"]).value;
+    const label = readString(ctx, item, ["label"]).value;
+    const viaField = readString(ctx, item, ["viaPassthroughId", "via_passthrough_id", "via"]);
+    if (viaField.value !== undefined && !isValidId(viaField.value)) {
+      addError(ctx, "INVALID_ID", `Invalid viaPassthroughId '${viaField.value}'`, viaField.node);
+    }
+    const onCma = readBoolean(ctx, item, ["onCma", "on_cma"]).value;
+
+    if (idField.value !== undefined && type !== undefined && from && to) {
+      cables.push({
+        id: idField.value,
+        type,
+        ...(category !== undefined ? { category } : {}),
+        from,
+        to,
+        ...(color !== undefined ? { color } : {}),
+        ...(odMm !== undefined ? { odMm } : {}),
+        ...(minBendRadiusMm !== undefined ? { minBendRadiusMm } : {}),
+        ...(gaugeAwg !== undefined ? { gaugeAwg } : {}),
+        ...(label !== undefined ? { label } : {}),
+        ...(viaField.value !== undefined ? { viaPassthroughId: viaField.value } : {}),
+        ...(onCma !== undefined ? { onCma } : {}),
+        line: pos.line,
+        column: pos.column,
+      });
+    }
+  }
+
+  return cables;
+}
+
+export function parseRackYaml(yamlText: string, options: ParseRackOptions = {}): ParseRackResult {
+  const lineCounter = new LineCounter();
+  const ctx: ParseContext = {
+    lineCounter,
+    diagnostics: [],
+    allowHttpsImages: options.allowHttpsImages ?? false,
+  };
+
+  if (utf8ByteLength(yamlText) > MAX_YAML_BYTES) {
+    ctx.diagnostics.push({
+      severity: "error",
+      code: "YAML_SIZE_LIMIT",
+      message: `YAML input exceeds maximum size of ${MAX_YAML_BYTES} bytes`,
+      line: 1,
+      column: 1,
+    });
+    return { ok: false, diagnostics: ctx.diagnostics };
+  }
+
+  const doc = parseDocument(yamlText, {
+    lineCounter,
+    uniqueKeys: true,
+  });
+
+  for (const err of doc.errors) {
+    const pos = err.linePos?.[0];
+    ctx.diagnostics.push({
+      severity: "error",
+      code: "YAML_SYNTAX_ERROR",
+      message: err.message,
+      line: pos?.line ?? 1,
+      column: pos?.col ?? 1,
+    });
+  }
+
+  for (const warn of doc.warnings) {
+    const pos = warn.linePos?.[0];
+    ctx.diagnostics.push({
+      severity: "warning",
+      code: "YAML_WARNING",
+      message: warn.message,
+      line: pos?.line ?? 1,
+      column: pos?.col ?? 1,
+    });
+  }
+
+  if (doc.errors.length > 0) {
+    return { ok: false, diagnostics: ctx.diagnostics };
+  }
+
+  if (!isMap(doc.contents)) {
+    addError(ctx, "INVALID_ROOT", "Rack YAML root document must be a mapping", doc.contents);
+    return { ok: false, diagnostics: ctx.diagnostics };
+  }
+
+  scanAstSecurity(ctx, doc.contents);
+
+  const rootMap = doc.contents;
+  const rackSubNode = getFieldNode(rootMap, ["rack"]);
+  const headerMap = isMap(rackSubNode) ? rackSubNode : rootMap;
+
+  const name = readString(ctx, headerMap, ["name"]).value;
+  const uTotalField = readNumber(ctx, headerMap, ["uTotal", "u_total", "units"], true);
+  const uTotal = uTotalField.value ?? 42;
+  if (!Number.isInteger(uTotal) || uTotal < 1 || uTotal > 60) {
+    addError(
+      ctx,
+      "INVALID_U_TOTAL",
+      `uTotal must be an integer between 1 and 60, got ${uTotal}`,
+      uTotalField.node ?? headerMap,
+    );
+  }
+
+  const widthField = readNumber(ctx, headerMap, ["widthMm", "width_mm", "width"]);
+  let widthMm: RackWidthMm = 600;
+  if (widthField.value !== undefined) {
+    if (widthField.value === 600 || widthField.value === 800) {
+      widthMm = widthField.value;
+    } else {
+      addError(
+        ctx,
+        "INVALID_WIDTH",
+        `widthMm must be 600 or 800, got ${widthField.value}`,
+        widthField.node,
+      );
+    }
+  }
+
+  const depthMm = readNumber(ctx, headerMap, ["depthMm", "depth_mm", "depth"]).value;
+
+  const devices = parseDevices(ctx, getFieldNode(rootMap, ["devices"]), uTotal);
+  const hardware = parseHardware(
+    ctx,
+    getFieldNode(rootMap, ["hardware", "cable_management", "cableManagement"]),
+    uTotal,
+  );
+  const cables = parseCables(ctx, getFieldNode(rootMap, ["cables"]));
+
+  const hasErrors = ctx.diagnostics.some((d) => d.severity === "error");
+  if (hasErrors) {
+    return { ok: false, diagnostics: ctx.diagnostics };
+  }
+
+  const spec: RackSpec = {
+    ...(name !== undefined ? { name } : {}),
+    uTotal,
+    widthMm,
+    ...(depthMm !== undefined ? { depthMm } : {}),
+    devices,
+    hardware,
+    cables,
+  };
+
+  return { ok: true, spec, diagnostics: ctx.diagnostics };
+}

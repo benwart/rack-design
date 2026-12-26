@@ -1,0 +1,153 @@
+import { PANEL_WIDTH_MM, sideChannelWidthMm, U_HEIGHT_MM, uToTopYMm } from "../standards.js";
+import type {
+  DeviceMetadata,
+  DevicePlacement,
+  DevicePortSpec,
+  PortCoord,
+  RackSpec,
+  ResolvedPort,
+  ViewFace,
+} from "../types.js";
+import { createDefaultRegistry, type DeviceRegistry } from "./registry.js";
+
+const EDGE_MARGIN_MM = 28;
+
+function synthesizeCoordsFromMetadata(
+  meta: DeviceMetadata,
+  defaultFace: ViewFace,
+): readonly PortCoord[] {
+  const specs: DevicePortSpec[] = [
+    ...meta.interfaces,
+    ...(meta.consolePorts ?? []),
+    ...(meta.powerPorts ?? []),
+    ...(meta.frontPorts ?? []),
+    ...(meta.rearPorts ?? []),
+  ];
+
+  const byFace = new Map<ViewFace, DevicePortSpec[]>();
+  byFace.set("front", []);
+  byFace.set("rear", []);
+
+  const seen = new Set<string>();
+  for (const spec of specs) {
+    if (seen.has(spec.name)) {
+      continue;
+    }
+    seen.add(spec.name);
+    const face = spec.face ?? defaultFace;
+    byFace.get(face)?.push(spec);
+  }
+
+  const coords: PortCoord[] = [];
+  for (const [face, faceSpecs] of byFace.entries()) {
+    const count = faceSpecs.length;
+    if (count === 0) {
+      continue;
+    }
+    const usableWidth = PANEL_WIDTH_MM - 2 * EDGE_MARGIN_MM;
+    const step = count === 1 ? 0 : usableWidth / (count - 1);
+    for (let i = 0; i < count; i++) {
+      const spec = faceSpecs[i];
+      if (!spec) {
+        continue;
+      }
+      const dxMm = count === 1 ? PANEL_WIDTH_MM / 2 : EDGE_MARGIN_MM + i * step;
+      coords.push({
+        portId: spec.name,
+        face,
+        ...(spec.connector !== undefined ? { connector: spec.connector } : {}),
+        ...(spec.category !== undefined ? { category: spec.category } : {}),
+        dxMm: Number(dxMm.toFixed(2)),
+        ny: 0.5,
+        exitDir: "out",
+      });
+    }
+  }
+  return coords;
+}
+
+function collectDevicePortCoords(
+  device: DevicePlacement,
+  registry: DeviceRegistry,
+): readonly PortCoord[] {
+  const merged = new Map<string, PortCoord>();
+
+  if (device.slug) {
+    const overlay = registry.getOverlay(device.slug);
+    if (overlay) {
+      for (const port of overlay.ports) {
+        merged.set(port.portId, port);
+      }
+    } else {
+      const meta = registry.getMetadata(device.slug);
+      if (meta) {
+        for (const port of synthesizeCoordsFromMetadata(meta, device.face)) {
+          merged.set(port.portId, port);
+        }
+      }
+    }
+  }
+
+  if (device.ports) {
+    for (const port of device.ports) {
+      merged.set(port.portId, port);
+    }
+  }
+
+  return [...merged.values()];
+}
+
+function resolveCoord(
+  device: DevicePlacement,
+  coord: PortCoord,
+  panelLeftMm: number,
+  deviceTopYMm: number,
+  deviceHeightMm: number,
+): ResolvedPort {
+  const localX =
+    coord.dxMm !== undefined
+      ? coord.dxMm
+      : coord.nx !== undefined
+        ? coord.nx * PANEL_WIDTH_MM
+        : PANEL_WIDTH_MM / 2;
+  const localY =
+    coord.dyMm !== undefined
+      ? coord.dyMm
+      : coord.ny !== undefined
+        ? coord.ny * deviceHeightMm
+        : deviceHeightMm / 2;
+
+  const key = `${device.id}:${coord.portId}`;
+  return {
+    key,
+    deviceId: device.id,
+    portId: coord.portId,
+    face: coord.face,
+    xMm: Number((panelLeftMm + localX).toFixed(3)),
+    yMm: Number((deviceTopYMm + localY).toFixed(3)),
+    exitDir: coord.exitDir ?? "out",
+    ...(coord.connector !== undefined ? { connector: coord.connector } : {}),
+    ...(coord.category !== undefined ? { category: coord.category } : {}),
+  };
+}
+
+export function resolvePorts(
+  rack: RackSpec,
+  registry: DeviceRegistry = createDefaultRegistry(),
+): ReadonlyMap<string, ResolvedPort> {
+  const resolved = new Map<string, ResolvedPort>();
+  const panelLeftMm = sideChannelWidthMm(rack.widthMm);
+
+  for (const device of rack.devices) {
+    const deviceTopYMm = uToTopYMm(rack.uTotal, device.uStart, device.uHeight);
+    const deviceHeightMm = device.uHeight * U_HEIGHT_MM;
+    const coords = collectDevicePortCoords(device, registry);
+
+    for (const coord of coords) {
+      const port = resolveCoord(device, coord, panelLeftMm, deviceTopYMm, deviceHeightMm);
+      resolved.set(port.key, port);
+    }
+  }
+
+  return resolved;
+}

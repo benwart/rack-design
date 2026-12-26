@@ -1,0 +1,781 @@
+import { isValidColor, validateImageHref } from "../dsl/validators.js";
+import {
+  CLEAR_OPENING_MM,
+  MOUNTING_PITCH_MM,
+  PANEL_WIDTH_MM,
+  rackHeightMm,
+  sideChannelWidthMm,
+  U_HEIGHT_MM,
+  uToTopYMm,
+  VERTICAL_HOLE_PITCH_MM,
+} from "../standards.js";
+import type {
+  CableManagementItem,
+  DevicePlacement,
+  Diagnostic,
+  PortalMarker,
+  RackSpec,
+  RenderOptions,
+  ResolvedPort,
+  RoutedSegment,
+  RouteResult,
+  SvgLayerName,
+  ViewFace,
+  ViewMode,
+} from "../types.js";
+import { escapeXml, fmtNum, isSafeSvgPathD, sanitizeSvgId, svgEl } from "./svg-escape.js";
+import { buildThemeStyle } from "./theme.js";
+
+const MARGIN_X_MM = 24;
+const HEADER_HEIGHT_MM = 36;
+const FOOTER_MARGIN_MM = 20;
+const SIDE_BY_SIDE_GAP_MM = 64;
+const RAIL_WIDTH_MM = (PANEL_WIDTH_MM - CLEAR_OPENING_MM) / 2;
+
+const ALL_LAYERS: readonly SvgLayerName[] = [
+  "front",
+  "rear",
+  "cable-management",
+  "rails-cma",
+  "accessories",
+  "cables-data",
+  "cables-power",
+  "cables-av",
+  "diagnostics",
+];
+
+interface FaceOffset {
+  readonly face: ViewFace;
+  readonly offsetX: number;
+  readonly offsetY: number;
+}
+
+function resolveRouteResult(
+  rack: RackSpec,
+  ports: ReadonlyMap<string, ResolvedPort>,
+  options: RenderOptions,
+): RouteResult | undefined {
+  if (options.routeResult) {
+    return options.routeResult;
+  }
+  if (options.router) {
+    return options.router({
+      rack,
+      ports,
+      hardware: rack.hardware,
+      cables: rack.cables,
+    });
+  }
+  return undefined;
+}
+
+function renderRackFrame(rack: RackSpec, offset: FaceOffset): string {
+  const heightMm = rackHeightMm(rack.uTotal);
+  const channelW = sideChannelWidthMm(rack.widthMm);
+  const panelLeft = channelW;
+  const panelRight = channelW + PANEL_WIDTH_MM;
+  const parts: string[] = [];
+
+  // Header label (FRONT / REAR)
+  parts.push(
+    svgEl(
+      "text",
+      {
+        x: fmtNum(rack.widthMm / 2),
+        y: fmtNum(-12),
+        "text-anchor": "middle",
+        "font-size": 16,
+        "font-weight": "700",
+        fill: "var(--rack-header-text)",
+      },
+      offset.face.toUpperCase(),
+    ),
+  );
+
+  // Outer cabinet body
+  parts.push(
+    svgEl("rect", {
+      x: 0,
+      y: 0,
+      width: fmtNum(rack.widthMm),
+      height: fmtNum(heightMm),
+      rx: 4,
+      fill: "var(--rack-frame)",
+      stroke: "var(--rack-frame-stroke)",
+      "stroke-width": 2,
+    }),
+  );
+
+  // Left & right side channels (600mm or 800mm)
+  parts.push(
+    svgEl("rect", {
+      x: 2,
+      y: 2,
+      width: fmtNum(Math.max(0, channelW - 4)),
+      height: fmtNum(heightMm - 4),
+      fill: "var(--rack-channel-bg)",
+      "data-channel": "left",
+    }),
+  );
+  parts.push(
+    svgEl("rect", {
+      x: fmtNum(panelRight + 2),
+      y: 2,
+      width: fmtNum(Math.max(0, channelW - 4)),
+      height: fmtNum(heightMm - 4),
+      fill: "var(--rack-channel-bg)",
+      "data-channel": "right",
+    }),
+  );
+
+  // Vertical 19-inch mounting rails
+  parts.push(
+    svgEl("rect", {
+      x: fmtNum(panelLeft),
+      y: 0,
+      width: fmtNum(RAIL_WIDTH_MM),
+      height: fmtNum(heightMm),
+      fill: "var(--rack-rail)",
+    }),
+  );
+  parts.push(
+    svgEl("rect", {
+      x: fmtNum(panelRight - RAIL_WIDTH_MM),
+      y: 0,
+      width: fmtNum(RAIL_WIDTH_MM),
+      height: fmtNum(heightMm),
+      fill: "var(--rack-rail)",
+    }),
+  );
+
+  // EIA-310 U dividers, 3-hole mounting pattern, and U-number labels
+  const leftHoleX = channelW + (PANEL_WIDTH_MM - MOUNTING_PITCH_MM) / 2;
+  const rightHoleX = channelW + PANEL_WIDTH_MM - (PANEL_WIDTH_MM - MOUNTING_PITCH_MM) / 2;
+
+  for (let u = 1; u <= rack.uTotal; u++) {
+    const yTop = uToTopYMm(rack.uTotal, u, 1);
+    parts.push(
+      svgEl("line", {
+        x1: fmtNum(panelLeft),
+        y1: fmtNum(yTop),
+        x2: fmtNum(panelRight),
+        y2: fmtNum(yTop),
+        stroke: "var(--rack-frame-stroke)",
+        "stroke-width": 0.6,
+        "stroke-opacity": 0.5,
+      }),
+    );
+
+    // 3 mounting holes per U on left & right rails
+    const holeOffsets = [
+      VERTICAL_HOLE_PITCH_MM[2] / 2,
+      VERTICAL_HOLE_PITCH_MM[2] / 2 + VERTICAL_HOLE_PITCH_MM[0],
+      VERTICAL_HOLE_PITCH_MM[2] / 2 + VERTICAL_HOLE_PITCH_MM[0] + VERTICAL_HOLE_PITCH_MM[1],
+    ];
+    for (const dy of holeOffsets) {
+      parts.push(
+        svgEl("circle", {
+          cx: fmtNum(leftHoleX),
+          cy: fmtNum(yTop + dy),
+          r: 1.8,
+          fill: "var(--rack-rail-hole)",
+        }),
+      );
+      parts.push(
+        svgEl("circle", {
+          cx: fmtNum(rightHoleX),
+          cy: fmtNum(yTop + dy),
+          r: 1.8,
+          fill: "var(--rack-rail-hole)",
+        }),
+      );
+    }
+
+    // U number on left side of rail
+    parts.push(
+      svgEl(
+        "text",
+        {
+          x: fmtNum(panelLeft - 6),
+          y: fmtNum(yTop + U_HEIGHT_MM / 2 + 3.5),
+          "text-anchor": "end",
+          "font-size": 10,
+          fill: "var(--rack-u-text)",
+        },
+        `${u}`,
+      ),
+    );
+  }
+
+  return svgEl(
+    "g",
+    {
+      transform: `translate(${fmtNum(offset.offsetX)}, ${fmtNum(offset.offsetY)})`,
+      "data-rack-frame": offset.face,
+    },
+    parts.join(""),
+  );
+}
+
+function renderPortIcon(port: ResolvedPort): string {
+  const cx = port.xMm;
+  const cy = port.yMm;
+  const stroke =
+    port.category === "power"
+      ? "var(--rack-port-power)"
+      : port.category === "av"
+        ? "var(--rack-port-av)"
+        : "var(--rack-port-stroke)";
+
+  const connector = port.connector ?? "rj45";
+  const attrs = {
+    "data-port-id": sanitizeSvgId(`${port.deviceId}_${port.portId}`),
+    fill: "var(--rack-port-fill)",
+    stroke,
+    "stroke-width": 1.2,
+  };
+
+  if (connector === "sfp" || connector === "sfp+" || connector === "qsfp") {
+    return svgEl("rect", {
+      ...attrs,
+      x: fmtNum(cx - 5.5),
+      y: fmtNum(cy - 3.5),
+      width: 11,
+      height: 7,
+      rx: 1,
+    });
+  }
+  if (
+    connector === "c13" ||
+    connector === "c14" ||
+    connector === "c19" ||
+    connector === "c20" ||
+    connector === "nema-5-15"
+  ) {
+    return svgEl("rect", {
+      ...attrs,
+      x: fmtNum(cx - 7),
+      y: fmtNum(cy - 5),
+      width: 14,
+      height: 10,
+      rx: 2,
+    });
+  }
+  if (connector === "lc" || connector === "sc") {
+    return svgEl("circle", {
+      ...attrs,
+      cx: fmtNum(cx),
+      cy: fmtNum(cy),
+      r: 3.5,
+    });
+  }
+  // Default RJ45 / USB / HDMI / VGA compact jack
+  return svgEl("rect", {
+    ...attrs,
+    x: fmtNum(cx - 4.5),
+    y: fmtNum(cy - 4),
+    width: 9,
+    height: 8,
+    rx: 1,
+  });
+}
+
+function renderDeviceOnFace(
+  rack: RackSpec,
+  device: DevicePlacement,
+  face: ViewFace,
+  devicePorts: readonly ResolvedPort[],
+  allowHttpsImages: boolean,
+): string {
+  const panelLeft = sideChannelWidthMm(rack.widthMm);
+  const yTop = uToTopYMm(rack.uTotal, device.uStart, device.uHeight);
+  const heightMm = device.uHeight * U_HEIGHT_MM;
+  const fill =
+    device.color && isValidColor(device.color)
+      ? device.color
+      : face === "rear"
+        ? "var(--rack-device-rear-bg)"
+        : "var(--rack-device-bg)";
+
+  const parts: string[] = [];
+
+  // Main chassis faceplate
+  parts.push(
+    svgEl("rect", {
+      x: fmtNum(panelLeft + 1),
+      y: fmtNum(yTop + 1),
+      width: fmtNum(PANEL_WIDTH_MM - 2),
+      height: fmtNum(heightMm - 2),
+      rx: 2,
+      fill,
+      stroke: "var(--rack-device-stroke)",
+      "stroke-width": 1.2,
+    }),
+  );
+
+  // Safe BYO raster image overlay if present and valid
+  const rawHref = face === "front" ? device.imageHref : device.rearImageHref;
+  if (rawHref) {
+    const check = validateImageHref(rawHref, allowHttpsImages);
+    if (check.ok) {
+      parts.push(
+        svgEl("image", {
+          href: check.value,
+          x: fmtNum(panelLeft + RAIL_WIDTH_MM),
+          y: fmtNum(yTop + 2),
+          width: fmtNum(CLEAR_OPENING_MM),
+          height: fmtNum(heightMm - 4),
+          preserveAspectRatio: "xMidYMid meet",
+        }),
+      );
+    }
+  }
+
+  // Device label
+  const label = device.name ?? device.id;
+  parts.push(
+    svgEl(
+      "text",
+      {
+        x: fmtNum(panelLeft + RAIL_WIDTH_MM + 6),
+        y: fmtNum(yTop + 12),
+        "font-size": 9,
+        "font-weight": "600",
+        fill: "var(--rack-device-text)",
+      },
+      escapeXml(label),
+    ),
+  );
+
+  // Render ports on this face
+  for (const port of devicePorts) {
+    parts.push(renderPortIcon(port));
+  }
+
+  return svgEl(
+    "g",
+    {
+      id: sanitizeSvgId(`${device.id}_${face}`),
+      "data-device-id": sanitizeSvgId(device.id),
+    },
+    parts.join(""),
+  );
+}
+
+function renderHardwareItem(rack: RackSpec, item: CableManagementItem, face: ViewFace): string {
+  const channelW = sideChannelWidthMm(rack.widthMm);
+  const panelLeft = channelW;
+  const rackH = rackHeightMm(rack.uTotal);
+  const fill =
+    item.color && isValidColor(item.color)
+      ? item.color
+      : item.kind === "lighting"
+        ? "var(--rack-accessory-fill)"
+        : item.kind === "rails-cma"
+          ? "var(--rack-cma-fill)"
+          : "var(--rack-hw-fill)";
+
+  if (item.kind === "vertical-duct" || item.kind === "pdu-0u") {
+    const side = item.side ?? "right";
+    const x = side === "left" ? 8 : rack.widthMm - channelW + 8;
+    const width = Math.max(12, channelW - 16);
+    const parts = [
+      svgEl("rect", {
+        x: fmtNum(x),
+        y: 8,
+        width: fmtNum(width),
+        height: fmtNum(rackH - 16),
+        rx: 3,
+        fill,
+        stroke: "var(--rack-hw-stroke)",
+        "stroke-width": 1.2,
+      }),
+    ];
+    if (item.label) {
+      parts.push(
+        svgEl(
+          "text",
+          {
+            x: fmtNum(x + width / 2),
+            y: 22,
+            "text-anchor": "middle",
+            "font-size": 8,
+            fill: "var(--rack-device-text)",
+          },
+          escapeXml(item.label),
+        ),
+      );
+    }
+    return svgEl(
+      "g",
+      { id: sanitizeSvgId(`${item.id}_${face}`), "data-hw-kind": item.kind },
+      parts.join(""),
+    );
+  }
+
+  if (item.kind === "lighting") {
+    const y = item.side === "bottom" ? rackH - 10 : 4;
+    return svgEl(
+      "g",
+      { id: sanitizeSvgId(`${item.id}_${face}`), "data-hw-kind": item.kind },
+      svgEl("rect", {
+        x: fmtNum(panelLeft + RAIL_WIDTH_MM),
+        y: fmtNum(y),
+        width: fmtNum(CLEAR_OPENING_MM),
+        height: 6,
+        rx: 2,
+        fill,
+      }),
+    );
+  }
+
+  const uStart = item.uStart ?? 1;
+  const uHeight = item.uHeight ?? 1;
+  const yTop = uToTopYMm(rack.uTotal, uStart, uHeight);
+  const h = uHeight * U_HEIGHT_MM;
+
+  const parts: string[] = [
+    svgEl("rect", {
+      x: fmtNum(panelLeft + 2),
+      y: fmtNum(yTop + 2),
+      width: fmtNum(PANEL_WIDTH_MM - 4),
+      height: fmtNum(h - 4),
+      rx: 2,
+      fill,
+      stroke: "var(--rack-hw-stroke)",
+      "stroke-width": 1,
+      "stroke-dasharray": item.kind === "brush-passthrough" ? "4 2" : undefined,
+    }),
+  ];
+
+  if (item.label) {
+    parts.push(
+      svgEl(
+        "text",
+        {
+          x: fmtNum(panelLeft + PANEL_WIDTH_MM / 2),
+          y: fmtNum(yTop + h / 2 + 3),
+          "text-anchor": "middle",
+          "font-size": 9,
+          fill: "var(--rack-device-text)",
+        },
+        escapeXml(item.label),
+      ),
+    );
+  }
+
+  return svgEl(
+    "g",
+    { id: sanitizeSvgId(`${item.id}_${face}`), "data-hw-kind": item.kind },
+    parts.join(""),
+  );
+}
+
+function renderPortalMarker(marker: PortalMarker): string {
+  const parts = [
+    svgEl("circle", {
+      cx: fmtNum(marker.xMm),
+      cy: fmtNum(marker.yMm),
+      r: 7,
+      fill: "var(--rack-portal-bg)",
+      stroke: "var(--rack-cable-halo)",
+      "stroke-width": 1.5,
+    }),
+    svgEl(
+      "text",
+      {
+        x: fmtNum(marker.xMm),
+        y: fmtNum(marker.yMm + 3),
+        "text-anchor": "middle",
+        "font-size": 7,
+        "font-weight": "700",
+        fill: "var(--rack-portal-text)",
+      },
+      escapeXml(marker.label ?? (marker.targetFace === "rear" ? "R" : "F")),
+    ),
+  ];
+  return svgEl(
+    "g",
+    {
+      "data-portal-id": sanitizeSvgId(marker.portalId),
+      "data-cable-id": sanitizeSvgId(marker.cableId),
+    },
+    parts.join(""),
+  );
+}
+
+function renderCableSegment(segment: RoutedSegment): string {
+  if (!isSafeSvgPathD(segment.svgPathD)) {
+    return "";
+  }
+  const color = isValidColor(segment.color) ? segment.color : "#2563eb";
+  const coreWidth = Math.max(1.5, Math.min(10, segment.odMm * 0.65));
+  const haloWidth = coreWidth + 2.6;
+
+  const parts: string[] = [
+    // Two-stroke halo under-path for visual separation over rack & other cables
+    svgEl("path", {
+      d: segment.svgPathD,
+      fill: "none",
+      stroke: "var(--rack-cable-halo)",
+      "stroke-width": fmtNum(haloWidth),
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+    }),
+    svgEl("path", {
+      d: segment.svgPathD,
+      fill: "none",
+      stroke: color,
+      "stroke-width": fmtNum(coreWidth),
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+    }),
+  ];
+
+  if (segment.label) {
+    parts.push(svgEl("title", {}, escapeXml(segment.label)));
+  }
+
+  for (const marker of segment.portalMarkers) {
+    parts.push(renderPortalMarker(marker));
+  }
+
+  return svgEl(
+    "g",
+    {
+      "data-cable-id": sanitizeSvgId(segment.cableId),
+      "data-cable-category": segment.category,
+    },
+    parts.join(""),
+  );
+}
+
+function renderDiagnosticMarker(diag: Diagnostic): string {
+  if (!diag.location) {
+    return "";
+  }
+  const fill =
+    diag.severity === "error"
+      ? "var(--rack-diag-error)"
+      : diag.severity === "warning"
+        ? "var(--rack-diag-warn)"
+        : "var(--rack-diag-info)";
+  const badgeText = diag.severity === "error" ? "!" : diag.severity === "warning" ? "W" : "i";
+  const parts = [
+    svgEl("circle", {
+      cx: fmtNum(diag.location.xMm),
+      cy: fmtNum(diag.location.yMm),
+      r: 8,
+      fill,
+      stroke: "var(--rack-cable-halo)",
+      "stroke-width": 1.5,
+    }),
+    svgEl(
+      "text",
+      {
+        x: fmtNum(diag.location.xMm),
+        y: fmtNum(diag.location.yMm + 3),
+        "text-anchor": "middle",
+        "font-size": 9,
+        "font-weight": "700",
+        fill: "#ffffff",
+      },
+      badgeText,
+    ),
+    svgEl("title", {}, escapeXml(`[${diag.code}] ${diag.message}`)),
+  ];
+  return svgEl("g", { "data-diagnostic-code": sanitizeSvgId(diag.code) }, parts.join(""));
+}
+
+function layerForHardware(kind: CableManagementItem["kind"]): SvgLayerName {
+  if (kind === "rails-cma") {
+    return "rails-cma";
+  }
+  if (kind === "lighting") {
+    return "accessories";
+  }
+  return "cable-management";
+}
+
+function layerForCableCategory(category: RoutedSegment["category"]): SvgLayerName {
+  if (category === "power") {
+    return "cables-power";
+  }
+  if (category === "av") {
+    return "cables-av";
+  }
+  return "cables-data";
+}
+
+export function composeRackSvg(
+  rack: RackSpec,
+  ports: ReadonlyMap<string, ResolvedPort>,
+  options: RenderOptions = {},
+): string {
+  const view: ViewMode = options.view ?? "front";
+  const hiddenSet = new Set<SvgLayerName>(options.hiddenLayers ?? []);
+  const allowHttpsImages = options.allowHttpsImages ?? false;
+  const routeResult = resolveRouteResult(rack, ports, options);
+
+  const rackH = rackHeightMm(rack.uTotal);
+  const faces: FaceOffset[] =
+    view === "side-by-side"
+      ? [
+          { face: "front", offsetX: MARGIN_X_MM, offsetY: HEADER_HEIGHT_MM },
+          {
+            face: "rear",
+            offsetX: MARGIN_X_MM + rack.widthMm + SIDE_BY_SIDE_GAP_MM,
+            offsetY: HEADER_HEIGHT_MM,
+          },
+        ]
+      : [{ face: view, offsetX: MARGIN_X_MM, offsetY: HEADER_HEIGHT_MM }];
+
+  const totalWidth =
+    view === "side-by-side"
+      ? MARGIN_X_MM * 2 + rack.widthMm * 2 + SIDE_BY_SIDE_GAP_MM
+      : MARGIN_X_MM * 2 + rack.widthMm;
+  const totalHeight = HEADER_HEIGHT_MM + rackH + FOOTER_MARGIN_MM;
+
+  // Group ports by deviceId + face for deterministic rendering
+  const portsByDeviceFace = new Map<string, ResolvedPort[]>();
+  for (const port of ports.values()) {
+    const key = `${port.deviceId}:${port.face}`;
+    const list = portsByDeviceFace.get(key) ?? [];
+    list.push(port);
+    portsByDeviceFace.set(key, list);
+  }
+  for (const list of portsByDeviceFace.values()) {
+    list.sort((a, b) => a.portId.localeCompare(b.portId));
+  }
+
+  // Bucket elements per semantic layer
+  const layerContent = new Map<SvgLayerName, string[]>();
+  for (const layer of ALL_LAYERS) {
+    layerContent.set(layer, []);
+  }
+
+  const framesMarkup: string[] = [];
+  for (const offset of faces) {
+    framesMarkup.push(renderRackFrame(rack, offset));
+
+    const wrap = (inner: string): string =>
+      inner.length === 0
+        ? ""
+        : svgEl(
+            "g",
+            { transform: `translate(${fmtNum(offset.offsetX)}, ${fmtNum(offset.offsetY)})` },
+            inner,
+          );
+
+    // Devices visible on this face
+    const faceDevices = rack.devices
+      .filter(
+        (d) =>
+          d.face === offset.face ||
+          d.isFullDepth === true ||
+          (portsByDeviceFace.get(`${d.id}:${offset.face}`)?.length ?? 0) > 0,
+      )
+      .slice()
+      .sort((a, b) => b.uStart - a.uStart || a.id.localeCompare(b.id));
+
+    const devSvg = faceDevices
+      .map((d) =>
+        renderDeviceOnFace(
+          rack,
+          d,
+          offset.face,
+          portsByDeviceFace.get(`${d.id}:${offset.face}`) ?? [],
+          allowHttpsImages,
+        ),
+      )
+      .join("");
+    if (devSvg.length > 0) {
+      layerContent.get(offset.face)?.push(wrap(devSvg));
+    }
+
+    // Hardware items on this face
+    const hwByLayer = new Map<SvgLayerName, string[]>();
+    for (const hw of rack.hardware) {
+      const hwFace = hw.face ?? "front";
+      if (hwFace !== "both" && hwFace !== offset.face) {
+        continue;
+      }
+      const targetLayer = layerForHardware(hw.kind);
+      const bucket = hwByLayer.get(targetLayer) ?? [];
+      bucket.push(renderHardwareItem(rack, hw, offset.face));
+      hwByLayer.set(targetLayer, bucket);
+    }
+    for (const [layer, items] of hwByLayer.entries()) {
+      layerContent.get(layer)?.push(wrap(items.join("")));
+    }
+
+    // Routed cable segments on this face
+    if (routeResult) {
+      const segByLayer = new Map<SvgLayerName, string[]>();
+      for (const seg of routeResult.segments) {
+        if (seg.face !== offset.face) {
+          continue;
+        }
+        const targetLayer = layerForCableCategory(seg.category);
+        const bucket = segByLayer.get(targetLayer) ?? [];
+        bucket.push(renderCableSegment(seg));
+        segByLayer.set(targetLayer, bucket);
+      }
+      for (const [layer, items] of segByLayer.entries()) {
+        layerContent.get(layer)?.push(wrap(items.join("")));
+      }
+
+      // Diagnostics located on this face
+      const diagItems = routeResult.diagnostics
+        .filter((d) => d.location && (d.location.face ?? "front") === offset.face)
+        .map((d) => renderDiagnosticMarker(d))
+        .join("");
+      if (diagItems.length > 0) {
+        layerContent.get("diagnostics")?.push(wrap(diagItems));
+      }
+    }
+  }
+
+  const rootChildren: string[] = [];
+  const titleText = options.title ?? rack.name;
+  if (titleText) {
+    rootChildren.push(svgEl("title", {}, escapeXml(titleText)));
+  }
+  rootChildren.push(svgEl("style", {}, buildThemeStyle()));
+  rootChildren.push(
+    svgEl("rect", {
+      x: 0,
+      y: 0,
+      width: fmtNum(totalWidth),
+      height: fmtNum(totalHeight),
+      fill: "var(--rack-bg)",
+    }),
+  );
+  rootChildren.push(framesMarkup.join(""));
+
+  for (const layer of ALL_LAYERS) {
+    const content = (layerContent.get(layer) ?? []).join("");
+    rootChildren.push(
+      svgEl(
+        "g",
+        {
+          "data-layer": layer,
+          display: hiddenSet.has(layer) ? "none" : undefined,
+        },
+        content,
+      ),
+    );
+  }
+
+  return svgEl(
+    "svg",
+    {
+      xmlns: "http://www.w3.org/2000/svg",
+      class: "rack-diagram",
+      viewBox: `0 0 ${fmtNum(totalWidth)} ${fmtNum(totalHeight)}`,
+      role: "img",
+      "aria-label": titleText ?? `${rack.uTotal}U Rack Diagram`,
+    },
+    rootChildren.join(""),
+  );
+}

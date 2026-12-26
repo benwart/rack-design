@@ -1,0 +1,178 @@
+export const MAX_YAML_BYTES = 256 * 1024;
+export const MAX_YAML_ALIAS_COUNT = 25;
+export const MAX_DEVICES = 200;
+export const MAX_HARDWARE = 200;
+export const MAX_CABLES = 1000;
+
+export const ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
+export const HEX_COLOR_PATTERN = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+
+export const FORBIDDEN_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
+export const SAFE_CSS_COLORS: ReadonlySet<string> = new Set([
+  "aqua",
+  "black",
+  "blue",
+  "coral",
+  "crimson",
+  "cyan",
+  "darkblue",
+  "darkcyan",
+  "darkgray",
+  "darkgreen",
+  "darkgrey",
+  "darkorange",
+  "darkred",
+  "darkslategray",
+  "darkslategrey",
+  "dimgray",
+  "dimgrey",
+  "dodgerblue",
+  "firebrick",
+  "forestgreen",
+  "fuchsia",
+  "gold",
+  "goldenrod",
+  "gray",
+  "green",
+  "grey",
+  "indigo",
+  "ivory",
+  "khaki",
+  "lavender",
+  "lightblue",
+  "lightgray",
+  "lightgreen",
+  "lightgrey",
+  "lightslategray",
+  "lightslategrey",
+  "lime",
+  "limegreen",
+  "magenta",
+  "maroon",
+  "mediumblue",
+  "mediumseagreen",
+  "mediumslateblue",
+  "navy",
+  "olive",
+  "orange",
+  "orangered",
+  "orchid",
+  "plum",
+  "purple",
+  "red",
+  "royalblue",
+  "salmon",
+  "seagreen",
+  "sienna",
+  "silver",
+  "skyblue",
+  "slateblue",
+  "slategray",
+  "slategrey",
+  "steelblue",
+  "tan",
+  "teal",
+  "tomato",
+  "turquoise",
+  "violet",
+  "white",
+  "yellow",
+  "yellowgreen",
+]);
+
+const RASTER_EXT_PATTERN = /\.(?:png|jpe?g|webp)$/i;
+const HTTPS_RASTER_PATTERN =
+  /^https:\/\/[a-zA-Z0-9.-]+(?::\d{1,5})?\/[a-zA-Z0-9._~/-]+\.(?:png|jpe?g|webp)$/i;
+const RELATIVE_RASTER_PATTERN = /^(?:\.\/)?[a-zA-Z0-9._~/-]+\.(?:png|jpe?g|webp)$/i;
+const BLOCKED_SCHEME_PATTERN = /^(?:javascript|vbscript|file|data|blob|http):/i;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: intentional security validation for ASCII control chars
+const CONTROL_OR_SPACE_PATTERN = /[\u0000-\u0020\u007F]/;
+
+export type ImageHrefValidation =
+  { readonly ok: true; readonly value: string } | { readonly ok: false; readonly reason: string };
+
+export function utf8ByteLength(text: string): number {
+  let bytes = 0;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code <= 0x7f) {
+      bytes += 1;
+    } else if (code <= 0x7ff) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff) {
+      bytes += 4;
+      i += 1;
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+}
+
+export function isValidId(value: string): boolean {
+  return ID_PATTERN.test(value);
+}
+
+export function isValidColor(value: string): boolean {
+  const trimmed = value.trim();
+  if (trimmed !== value || trimmed.length === 0) {
+    return false;
+  }
+  if (HEX_COLOR_PATTERN.test(trimmed)) {
+    return true;
+  }
+  return SAFE_CSS_COLORS.has(trimmed.toLowerCase());
+}
+
+export function validateImageHref(href: string, allowHttps = false): ImageHrefValidation {
+  if (href.length === 0 || href.length > 512) {
+    return { ok: false, reason: "Image href must be 1..512 characters" };
+  }
+  if (CONTROL_OR_SPACE_PATTERN.test(href)) {
+    return { ok: false, reason: "Image href must not contain whitespace or control characters" };
+  }
+  if (href.includes("\\")) {
+    return { ok: false, reason: "Image href must not contain backslashes" };
+  }
+  if (href.startsWith("//")) {
+    return { ok: false, reason: "Protocol-relative image URLs are blocked" };
+  }
+  if (BLOCKED_SCHEME_PATTERN.test(href)) {
+    return { ok: false, reason: "Blocked URI scheme in image href" };
+  }
+  if (href.includes("?") || href.includes("#")) {
+    return { ok: false, reason: "Query strings and fragments are not allowed in image href" };
+  }
+  if (href.toLowerCase().includes(".svg")) {
+    return { ok: false, reason: "SVG image hrefs are blocked" };
+  }
+  if (href.includes("..")) {
+    return { ok: false, reason: "Path traversal ('..') is not allowed in image href" };
+  }
+  if (!RASTER_EXT_PATTERN.test(href)) {
+    return { ok: false, reason: "Image href must end with .png, .jpg, .jpeg, or .webp" };
+  }
+
+  if (href.toLowerCase().startsWith("https://")) {
+    if (!allowHttps) {
+      return { ok: false, reason: "HTTPS image hrefs require allowHttpsImages option" };
+    }
+    if (!HTTPS_RASTER_PATTERN.test(href)) {
+      return { ok: false, reason: "Malformed HTTPS raster image URL" };
+    }
+    return { ok: true, value: href };
+  }
+
+  if (href.includes(":") || href.startsWith("/")) {
+    return { ok: false, reason: "Image href must be a safe relative raster path" };
+  }
+  if (!RELATIVE_RASTER_PATTERN.test(href)) {
+    return { ok: false, reason: "Invalid characters in relative image href" };
+  }
+  return { ok: true, value: href };
+}
