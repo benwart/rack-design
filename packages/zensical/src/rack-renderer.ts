@@ -179,7 +179,16 @@ function mountRackWidget(sourceEl: HTMLElement, yamlSource: string): void {
     btn.className = "rack-btn rack-layer-btn is-active";
     btn.dataset.layerToggle = def.layer;
     btn.setAttribute("aria-pressed", "true");
-    btn.textContent = def.label;
+    btn.style.setProperty("--rack-layer-color", `var(${def.colorVar})`);
+
+    const swatch = document.createElement("span");
+    swatch.className = "rack-btn-swatch";
+    swatch.setAttribute("aria-hidden", "true");
+
+    const labelSpan = document.createElement("span");
+    labelSpan.textContent = def.label;
+
+    btn.append(swatch, labelSpan);
     btn.addEventListener("click", () => {
       if (hiddenLayers.has(def.layer)) {
         hiddenLayers.delete(def.layer);

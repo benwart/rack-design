@@ -302,6 +302,74 @@ describe("composeRackSvg()", () => {
     );
     expect(svg).toContain("var(--rack-portal-text)");
   });
+
+  it("renders distinct realistic vector port shapes centered at (xMm, yMm) per connector type", () => {
+    const connectors = [
+      "rj45",
+      "console",
+      "sfp+",
+      "qsfp",
+      "lc",
+      "hdmi",
+      "vga",
+      "usb-a",
+      "usb-c",
+      "sata",
+      "mini-sas",
+      "c13",
+      "c19",
+      "nema-5-15",
+    ] as const;
+
+    const rack: RackSpec = {
+      name: "Connector Shapes",
+      uTotal: 2,
+      widthMm: 800,
+      devices: [
+        {
+          id: "test-dev",
+          uStart: 1,
+          uHeight: 2,
+          face: "front",
+          ports: connectors.map((connector, idx) => ({
+            portId: `p-${idx}`,
+            face: "front",
+            connector,
+            dxMm: 30 + idx * 30,
+            dyMm: 44,
+          })),
+        },
+      ],
+      hardware: [],
+      cables: [],
+    };
+
+    const ports = resolvePorts(rack);
+    const svg = composeRackSvg(rack, ports, { view: "front" });
+
+    for (const [idx, connector] of connectors.entries()) {
+      const port = ports.get(`test-dev:p-${idx}`);
+      expect(port).toBeDefined();
+      expect(svg).toContain(`data-connector="${connector}"`);
+      expect(svg).toContain(`data-port-cx="${Number((port?.xMm ?? 0).toFixed(2))}"`);
+      expect(svg).toContain(`data-port-cy="${Number((port?.yMm ?? 0).toFixed(2))}"`);
+    }
+
+    // Specific realistic shape features
+    // HDMI & VGA & C13 use polygon trapezoids
+    expect(svg).toMatch(/data-connector="hdmi"[^>]*>.*<polygon /);
+    expect(svg).toMatch(/data-connector="vga"[^>]*>.*<polygon /);
+    expect(svg).toMatch(/data-connector="c13"[^>]*>.*<polygon /);
+    // RJ45 uses notched modular jack path
+    expect(svg).toMatch(/data-connector="rj45"[^>]*>.*<path /);
+    // USB-C uses pill rx
+    expect(svg).toMatch(/data-connector="usb-c"[^>]*>.*rx="2\.1"/);
+    // NEMA-5-15 includes round ground hole circle
+    expect(svg).toMatch(/data-connector="nema-5-15"[^>]*>.*<circle /);
+    // LC duplex includes two inner square sockets
+    const lcGroup = svg.match(/<g[^>]*data-connector="lc"[^>]*>([\s\S]*?)<\/g>/)?.[1] ?? "";
+    expect((lcGroup.match(/<rect /g) ?? []).length).toBeGreaterThanOrEqual(3);
+  });
 });
 
 function relativeLuminance(hex: string): number {

@@ -43,6 +43,15 @@
   --rack-diag-error: #dc2626;
   --rack-diag-warn: #d97706;
   --rack-diag-info: #0284c7;
+  /* Even-Lab layer category tokens matching SVG cable/layer colors (WCAG >= 4.5:1) */
+  --rack-cat-data: #2e4fa2;
+  --rack-cat-power: #932b2a;
+  --rack-cat-av: #7a337f;
+  --rack-cat-mgmt: #475569;
+  --rack-cat-cma: #52525b;
+  --rack-cat-accessories: #6d5000;
+  --rack-cat-diag: #92400e;
+  --rack-layer-active-text: #ffffff;
 }
 
 [data-md-color-scheme="slate"] {
@@ -56,6 +65,15 @@
   --rack-diag-error: #f87171;
   --rack-diag-warn: #fbbf24;
   --rack-diag-info: #38bdf8;
+  /* Even-Lab dark layer category tokens matching SVG cable/layer colors (WCAG >= 4.5:1) */
+  --rack-cat-data: #95b6ff;
+  --rack-cat-power: #ff958d;
+  --rack-cat-av: #e497e8;
+  --rack-cat-mgmt: #94a3b8;
+  --rack-cat-cma: #a1a1aa;
+  --rack-cat-accessories: #e0af3b;
+  --rack-cat-diag: #fbbf24;
+  --rack-layer-active-text: #0f172a;
 }
 
 /* Interactive Rack Diagram Widget */
@@ -86,6 +104,9 @@
 }
 
 .rack-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
   appearance: none;
   border: 1px solid var(--rack-ui-border);
   border-radius: 5px;
@@ -103,13 +124,37 @@
 }
 
 .rack-btn:hover {
-  border-color: var(--rack-ui-accent);
+  border-color: var(--rack-layer-color, var(--rack-ui-accent));
 }
 
 .rack-btn.is-active {
   background: var(--rack-ui-accent);
   border-color: var(--rack-ui-accent);
   color: var(--rack-ui-accent-text);
+}
+
+.rack-layer-btn {
+  color: var(--rack-ui-muted);
+}
+
+.rack-layer-btn.is-active {
+  background: var(--rack-layer-color, var(--rack-ui-accent));
+  border-color: var(--rack-layer-color, var(--rack-ui-accent));
+  color: var(--rack-layer-active-text);
+}
+
+.rack-btn-swatch {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 999px;
+  background: var(--rack-layer-color, var(--rack-ui-accent));
+  flex-shrink: 0;
+  opacity: 0.6;
+}
+
+.rack-layer-btn.is-active .rack-btn-swatch {
+  opacity: 1;
+  box-shadow: 0 0 0 1.5px var(--rack-layer-active-text);
 }
 
 .rack-stage {

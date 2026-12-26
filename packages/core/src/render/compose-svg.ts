@@ -23,6 +23,7 @@ import type {
   ViewFace,
   ViewMode,
 } from "../types.js";
+import { renderPortIcon } from "./port-icons.js";
 import { escapeXml, fmtNum, isSafeSvgPathD, sanitizeSvgId, svgEl } from "./svg-escape.js";
 import { buildThemeStyle, resolveCableColorCss } from "./theme.js";
 
@@ -215,69 +216,6 @@ function renderRackFrame(rack: RackSpec, offset: FaceOffset): string {
     },
     parts.join(""),
   );
-}
-
-function renderPortIcon(port: ResolvedPort): string {
-  const cx = port.xMm;
-  const cy = port.yMm;
-  const stroke =
-    port.category === "power"
-      ? "var(--rack-port-power)"
-      : port.category === "av"
-        ? "var(--rack-port-av)"
-        : "var(--rack-port-stroke)";
-
-  const connector = port.connector ?? "rj45";
-  const attrs = {
-    "data-port-id": sanitizeSvgId(`${port.deviceId}_${port.portId}`),
-    fill: "var(--rack-port-fill)",
-    stroke,
-    "stroke-width": 1.2,
-  };
-
-  if (connector === "sfp" || connector === "sfp+" || connector === "qsfp") {
-    return svgEl("rect", {
-      ...attrs,
-      x: fmtNum(cx - 5.5),
-      y: fmtNum(cy - 3.5),
-      width: 11,
-      height: 7,
-      rx: 1,
-    });
-  }
-  if (
-    connector === "c13" ||
-    connector === "c14" ||
-    connector === "c19" ||
-    connector === "c20" ||
-    connector === "nema-5-15"
-  ) {
-    return svgEl("rect", {
-      ...attrs,
-      x: fmtNum(cx - 7),
-      y: fmtNum(cy - 5),
-      width: 14,
-      height: 10,
-      rx: 2,
-    });
-  }
-  if (connector === "lc" || connector === "sc") {
-    return svgEl("circle", {
-      ...attrs,
-      cx: fmtNum(cx),
-      cy: fmtNum(cy),
-      r: 3.5,
-    });
-  }
-  // Default RJ45 / USB / HDMI / VGA compact jack
-  return svgEl("rect", {
-    ...attrs,
-    x: fmtNum(cx - 4.5),
-    y: fmtNum(cy - 4),
-    width: 9,
-    height: 8,
-    rx: 1,
-  });
 }
 
 function renderDeviceOnFace(

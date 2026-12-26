@@ -231,16 +231,7 @@ describe("renderRack() end-to-end integration", () => {
     function parseRenderedPortCenters(svg: string): Map<string, { x: number; y: number }> {
       const centers = new Map<string, { x: number; y: number }>();
       for (const m of svg.matchAll(
-        /<rect[^>]*data-port-id="([^"]+)"[^>]*x="([\d.+-]+)"[^>]*y="([\d.+-]+)"[^>]*width="([\d.+-]+)"[^>]*height="([\d.+-]+)"/g,
-      )) {
-        const id = m[1] as string;
-        centers.set(id, {
-          x: Number(m[2]) + Number(m[4]) / 2,
-          y: Number(m[3]) + Number(m[5]) / 2,
-        });
-      }
-      for (const m of svg.matchAll(
-        /<circle[^>]*data-port-id="([^"]+)"[^>]*cx="([\d.+-]+)"[^>]*cy="([\d.+-]+)"/g,
+        /<g[^>]*data-port-id="([^"]+)"[^>]*data-port-cx="([\d.+-]+)"[^>]*data-port-cy="([\d.+-]+)"/g,
       )) {
         centers.set(m[1] as string, { x: Number(m[2]), y: Number(m[3]) });
       }

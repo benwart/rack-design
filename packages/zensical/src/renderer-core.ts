@@ -3,6 +3,7 @@ import type { SvgLayerName, ViewMode } from "@rack-design/core";
 export interface LayerToggleDef {
   readonly layer: SvgLayerName;
   readonly label: string;
+  readonly colorVar: string;
 }
 
 export const VIEW_MODES: readonly { readonly mode: ViewMode; readonly label: string }[] = [
@@ -12,13 +13,13 @@ export const VIEW_MODES: readonly { readonly mode: ViewMode; readonly label: str
 ];
 
 export const LAYER_TOGGLES: readonly LayerToggleDef[] = [
-  { layer: "cables-data", label: "Data" },
-  { layer: "cables-power", label: "Power" },
-  { layer: "cables-av", label: "AV" },
-  { layer: "cable-management", label: "Cable Mgmt" },
-  { layer: "rails-cma", label: "Rails/CMA" },
-  { layer: "accessories", label: "Accessories" },
-  { layer: "diagnostics", label: "Diagnostics" },
+  { layer: "cables-data", label: "Data", colorVar: "--rack-cat-data" },
+  { layer: "cables-power", label: "Power", colorVar: "--rack-cat-power" },
+  { layer: "cables-av", label: "AV", colorVar: "--rack-cat-av" },
+  { layer: "cable-management", label: "Cable Mgmt", colorVar: "--rack-cat-mgmt" },
+  { layer: "rails-cma", label: "Rails/CMA", colorVar: "--rack-cat-cma" },
+  { layer: "accessories", label: "Accessories", colorVar: "--rack-cat-accessories" },
+  { layer: "diagnostics", label: "Diagnostics", colorVar: "--rack-cat-diag" },
 ];
 
 export function normalizeScheme(raw: string | null | undefined): "slate" | "default" {

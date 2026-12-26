@@ -1,0 +1,498 @@
+import type { PortConnector, ResolvedPort } from "../types.js";
+import { fmtNum, sanitizeSvgId, svgEl } from "./svg-escape.js";
+
+function portStrokeColor(port: ResolvedPort): string {
+  if (port.category === "power") {
+    return "var(--rack-port-power)";
+  }
+  if (port.category === "av") {
+    return "var(--rack-port-av)";
+  }
+  return "var(--rack-port-stroke)";
+}
+
+function renderRj45Shape(cx: number, cy: number, stroke: string): string {
+  // 8P8C modular jack: wide lower body with centered top latch-tab notch
+  const xL = fmtNum(cx - 4.8);
+  const xR = fmtNum(cx + 4.8);
+  const xNL = fmtNum(cx - 2.2);
+  const xNR = fmtNum(cx + 2.2);
+  const yTop = fmtNum(cy - 4.2);
+  const yStep = fmtNum(cy - 2.2);
+  const yBot = fmtNum(cy + 4.2);
+  const d = `M ${xNL} ${yTop} L ${xNR} ${yTop} L ${xNR} ${yStep} L ${xR} ${yStep} L ${xR} ${yBot} L ${xL} ${yBot} L ${xL} ${yStep} L ${xNL} ${yStep} Z`;
+  return [
+    svgEl("path", {
+      d,
+      fill: "var(--rack-port-fill)",
+      stroke,
+      "stroke-width": 1.1,
+      "stroke-linejoin": "round",
+    }),
+    svgEl("line", {
+      x1: fmtNum(cx - 3.2),
+      y1: fmtNum(cy + 2.4),
+      x2: fmtNum(cx + 3.2),
+      y2: fmtNum(cy + 2.4),
+      stroke,
+      "stroke-width": 0.9,
+      "stroke-dasharray": "0.8 0.8",
+    }),
+  ].join("");
+}
+
+function renderSfpShape(cx: number, cy: number, stroke: string, isQsfp: boolean): string {
+  const w = isQsfp ? 15 : 12;
+  const h = isQsfp ? 8 : 7.4;
+  const parts = [
+    svgEl("rect", {
+      x: fmtNum(cx - w / 2),
+      y: fmtNum(cy - h / 2),
+      width: fmtNum(w),
+      height: fmtNum(h),
+      rx: 0.8,
+      fill: "var(--rack-port-fill)",
+      stroke,
+      "stroke-width": 1.1,
+    }),
+    svgEl("line", {
+      x1: fmtNum(cx - w / 2 + 1.5),
+      y1: fmtNum(cy - 1.2),
+      x2: fmtNum(cx + w / 2 - 1.5),
+      y2: fmtNum(cy - 1.2),
+      stroke,
+      "stroke-width": 0.8,
+    }),
+  ];
+  if (isQsfp) {
+    parts.push(
+      svgEl("line", {
+        x1: fmtNum(cx),
+        y1: fmtNum(cy - h / 2 + 1),
+        x2: fmtNum(cx),
+        y2: fmtNum(cy + h / 2 - 1),
+        stroke,
+        "stroke-width": 0.8,
+      }),
+    );
+  } else {
+    parts.push(
+      svgEl("rect", {
+        x: fmtNum(cx - 2),
+        y: fmtNum(cy + 0.5),
+        width: 4,
+        height: 1.8,
+        fill: stroke,
+      }),
+    );
+  }
+  return parts.join("");
+}
+
+function renderDuplexFiberShape(cx: number, cy: number, stroke: string): string {
+  // Duplex LC / SC twin square optical sockets
+  return [
+    svgEl("rect", {
+      x: fmtNum(cx - 5.2),
+      y: fmtNum(cy - 3.3),
+      width: 10.4,
+      height: 6.6,
+      rx: 0.8,
+      fill: "var(--rack-port-fill)",
+      stroke,
+      "stroke-width": 1.0,
+    }),
+    svgEl("rect", {
+      x: fmtNum(cx - 4.0),
+      y: fmtNum(cy - 1.8),
+      width: 3.4,
+      height: 3.6,
+      rx: 0.4,
+      fill: "none",
+      stroke,
+      "stroke-width": 0.9,
+    }),
+    svgEl("rect", {
+      x: fmtNum(cx + 0.6),
+      y: fmtNum(cy - 1.8),
+      width: 3.4,
+      height: 3.6,
+      rx: 0.4,
+      fill: "none",
+      stroke,
+      "stroke-width": 0.9,
+    }),
+  ].join("");
+}
+
+function renderHdmiShape(cx: number, cy: number, stroke: string): string {
+  // Type-A HDMI: flat top, chamfered lower corners, centered horizontal contact bar
+  const points = [
+    `${fmtNum(cx - 5.8)},${fmtNum(cy - 2.8)}`,
+    `${fmtNum(cx + 5.8)},${fmtNum(cy - 2.8)}`,
+    `${fmtNum(cx + 5.8)},${fmtNum(cy + 0.6)}`,
+    `${fmtNum(cx + 4.1)},${fmtNum(cy + 2.8)}`,
+    `${fmtNum(cx - 4.1)},${fmtNum(cy + 2.8)}`,
+    `${fmtNum(cx - 5.8)},${fmtNum(cy + 0.6)}`,
+  ].join(" ");
+  return [
+    svgEl("polygon", {
+      points,
+      fill: "var(--rack-port-fill)",
+      stroke,
+      "stroke-width": 1.1,
+      "stroke-linejoin": "round",
+    }),
+    svgEl("line", {
+      x1: fmtNum(cx - 3.6),
+      y1: fmtNum(cy),
+      x2: fmtNum(cx + 3.6),
+      y2: fmtNum(cy),
+      stroke,
+      "stroke-width": 1.1,
+    }),
+  ].join("");
+}
+
+function renderVgaShape(cx: number, cy: number, stroke: string): string {
+  // DE-15 D-sub trapezoid + left/right thumbscrew mounting holes
+  const points = [
+    `${fmtNum(cx - 6.6)},${fmtNum(cy - 3.4)}`,
+    `${fmtNum(cx + 6.6)},${fmtNum(cy - 3.4)}`,
+    `${fmtNum(cx + 5.4)},${fmtNum(cy + 3.4)}`,
+    `${fmtNum(cx - 5.4)},${fmtNum(cy + 3.4)}`,
+  ].join(" ");
+  return [
+    svgEl("circle", {
+      cx: fmtNum(cx - 8.4),
+      cy: fmtNum(cy),
+      r: 1.2,
+      fill: "var(--rack-port-fill)",
+      stroke,
+      "stroke-width": 0.8,
+    }),
+    svgEl("circle", {
+      cx: fmtNum(cx + 8.4),
+      cy: fmtNum(cy),
+      r: 1.2,
+      fill: "var(--rack-port-fill)",
+      stroke,
+      "stroke-width": 0.8,
+    }),
+    svgEl("polygon", {
+      points,
+      fill: "var(--rack-port-fill)",
+      stroke,
+      "stroke-width": 1.1,
+      "stroke-linejoin": "round",
+    }),
+    svgEl("line", {
+      x1: fmtNum(cx - 4.2),
+      y1: fmtNum(cy - 1.1),
+      x2: fmtNum(cx + 4.2),
+      y2: fmtNum(cy - 1.1),
+      stroke,
+      "stroke-width": 0.9,
+      "stroke-dasharray": "0.9 1.1",
+    }),
+    svgEl("line", {
+      x1: fmtNum(cx - 3.8),
+      y1: fmtNum(cy + 1.1),
+      x2: fmtNum(cx + 3.8),
+      y2: fmtNum(cy + 1.1),
+      stroke,
+      "stroke-width": 0.9,
+      "stroke-dasharray": "0.9 1.1",
+    }),
+  ].join("");
+}
+
+function renderUsbAShape(cx: number, cy: number, stroke: string): string {
+  return [
+    svgEl("rect", {
+      x: fmtNum(cx - 5.5),
+      y: fmtNum(cy - 2.6),
+      width: 11,
+      height: 5.2,
+      rx: 0.6,
+      fill: "var(--rack-port-fill)",
+      stroke,
+      "stroke-width": 1.1,
+    }),
+    svgEl("rect", {
+      x: fmtNum(cx - 4.3),
+      y: fmtNum(cy - 1.6),
+      width: 8.6,
+      height: 1.6,
+      fill: stroke,
+    }),
+  ].join("");
+}
+
+function renderUsbCShape(cx: number, cy: number, stroke: string): string {
+  return [
+    svgEl("rect", {
+      x: fmtNum(cx - 4.3),
+      y: fmtNum(cy - 2.1),
+      width: 8.6,
+      height: 4.2,
+      rx: 2.1,
+      fill: "var(--rack-port-fill)",
+      stroke,
+      "stroke-width": 1.1,
+    }),
+    svgEl("line", {
+      x1: fmtNum(cx - 2.6),
+      y1: fmtNum(cy),
+      x2: fmtNum(cx + 2.6),
+      y2: fmtNum(cy),
+      stroke,
+      "stroke-width": 1.0,
+    }),
+  ].join("");
+}
+
+function renderSataShape(cx: number, cy: number, stroke: string): string {
+  const lKey = `M ${fmtNum(cx - 4.4)} ${fmtNum(cy - 0.8)} L ${fmtNum(cx + 3.6)} ${fmtNum(cy - 0.8)} L ${fmtNum(cx + 3.6)} ${fmtNum(cy + 1.1)}`;
+  return [
+    svgEl("rect", {
+      x: fmtNum(cx - 6),
+      y: fmtNum(cy - 2.2),
+      width: 12,
+      height: 4.4,
+      rx: 0.6,
+      fill: "var(--rack-port-fill)",
+      stroke,
+      "stroke-width": 1.0,
+    }),
+    svgEl("path", {
+      d: lKey,
+      fill: "none",
+      stroke,
+      "stroke-width": 1.0,
+    }),
+  ].join("");
+}
+
+function renderMiniSasShape(cx: number, cy: number, stroke: string): string {
+  // SFF-8087 / SFF-8643 square outline with right-side alignment key notch
+  const d = [
+    `M ${fmtNum(cx - 4.6)} ${fmtNum(cy - 4.2)}`,
+    `L ${fmtNum(cx + 4.6)} ${fmtNum(cy - 4.2)}`,
+    `L ${fmtNum(cx + 4.6)} ${fmtNum(cy - 1.4)}`,
+    `L ${fmtNum(cx + 3.2)} ${fmtNum(cy - 1.4)}`,
+    `L ${fmtNum(cx + 3.2)} ${fmtNum(cy + 1.4)}`,
+    `L ${fmtNum(cx + 4.6)} ${fmtNum(cy + 1.4)}`,
+    `L ${fmtNum(cx + 4.6)} ${fmtNum(cy + 4.2)}`,
+    `L ${fmtNum(cx - 4.6)} ${fmtNum(cy + 4.2)}`,
+    "Z",
+  ].join(" ");
+  return [
+    svgEl("path", {
+      d,
+      fill: "var(--rack-port-fill)",
+      stroke,
+      "stroke-width": 1.1,
+      "stroke-linejoin": "round",
+    }),
+    svgEl("line", {
+      x1: fmtNum(cx - 2.6),
+      y1: fmtNum(cy),
+      x2: fmtNum(cx + 1.8),
+      y2: fmtNum(cy),
+      stroke,
+      "stroke-width": 0.9,
+    }),
+  ].join("");
+}
+
+function renderIecC13Shape(cx: number, cy: number, stroke: string): string {
+  // IEC 60320 C13/C14: beveled-top trapezoid with 3 vertical prong slots
+  const points = [
+    `${fmtNum(cx - 4.0)},${fmtNum(cy - 5.0)}`,
+    `${fmtNum(cx + 4.0)},${fmtNum(cy - 5.0)}`,
+    `${fmtNum(cx + 7.0)},${fmtNum(cy - 2.0)}`,
+    `${fmtNum(cx + 7.0)},${fmtNum(cy + 5.0)}`,
+    `${fmtNum(cx - 7.0)},${fmtNum(cy + 5.0)}`,
+    `${fmtNum(cx - 7.0)},${fmtNum(cy - 2.0)}`,
+  ].join(" ");
+  return [
+    svgEl("polygon", {
+      points,
+      fill: "var(--rack-port-fill)",
+      stroke,
+      "stroke-width": 1.1,
+      "stroke-linejoin": "round",
+    }),
+    // Center upper ground slot
+    svgEl("line", {
+      x1: fmtNum(cx),
+      y1: fmtNum(cy - 3.2),
+      x2: fmtNum(cx),
+      y2: fmtNum(cy - 0.4),
+      stroke,
+      "stroke-width": 1.2,
+    }),
+    // Left & right lower phase/neutral vertical slots
+    svgEl("line", {
+      x1: fmtNum(cx - 3.6),
+      y1: fmtNum(cy + 0.2),
+      x2: fmtNum(cx - 3.6),
+      y2: fmtNum(cy + 3.2),
+      stroke,
+      "stroke-width": 1.2,
+    }),
+    svgEl("line", {
+      x1: fmtNum(cx + 3.6),
+      y1: fmtNum(cy + 0.2),
+      x2: fmtNum(cx + 3.6),
+      y2: fmtNum(cy + 3.2),
+      stroke,
+      "stroke-width": 1.2,
+    }),
+  ].join("");
+}
+
+function renderIecC19Shape(cx: number, cy: number, stroke: string): string {
+  // IEC 60320 C19/C20: rectangular body with 3 horizontal prong slots
+  return [
+    svgEl("rect", {
+      x: fmtNum(cx - 7.5),
+      y: fmtNum(cy - 5.0),
+      width: 15,
+      height: 10,
+      rx: 1.2,
+      fill: "var(--rack-port-fill)",
+      stroke,
+      "stroke-width": 1.1,
+    }),
+    svgEl("line", {
+      x1: fmtNum(cx - 1.5),
+      y1: fmtNum(cy - 2.2),
+      x2: fmtNum(cx + 1.5),
+      y2: fmtNum(cy - 2.2),
+      stroke,
+      "stroke-width": 1.2,
+    }),
+    svgEl("line", {
+      x1: fmtNum(cx - 5.2),
+      y1: fmtNum(cy + 1.6),
+      x2: fmtNum(cx - 2.2),
+      y2: fmtNum(cy + 1.6),
+      stroke,
+      "stroke-width": 1.2,
+    }),
+    svgEl("line", {
+      x1: fmtNum(cx + 2.2),
+      y1: fmtNum(cy + 1.6),
+      x2: fmtNum(cx + 5.2),
+      y2: fmtNum(cy + 1.6),
+      stroke,
+      "stroke-width": 1.2,
+    }),
+  ].join("");
+}
+
+function renderNema515Shape(cx: number, cy: number, stroke: string): string {
+  return [
+    svgEl("rect", {
+      x: fmtNum(cx - 6.5),
+      y: fmtNum(cy - 5.2),
+      width: 13,
+      height: 10.4,
+      rx: 2,
+      fill: "var(--rack-port-fill)",
+      stroke,
+      "stroke-width": 1.1,
+    }),
+    svgEl("line", {
+      x1: fmtNum(cx - 3.0),
+      y1: fmtNum(cy - 3.2),
+      x2: fmtNum(cx - 3.0),
+      y2: fmtNum(cy + 0.2),
+      stroke,
+      "stroke-width": 1.2,
+    }),
+    svgEl("line", {
+      x1: fmtNum(cx + 3.0),
+      y1: fmtNum(cy - 3.2),
+      x2: fmtNum(cx + 3.0),
+      y2: fmtNum(cy + 0.2),
+      stroke,
+      "stroke-width": 1.2,
+    }),
+    svgEl("circle", {
+      cx: fmtNum(cx),
+      cy: fmtNum(cy + 2.6),
+      r: 1.3,
+      fill: stroke,
+    }),
+  ].join("");
+}
+
+function renderConnectorGeometry(
+  connector: PortConnector,
+  cx: number,
+  cy: number,
+  stroke: string,
+): string {
+  switch (connector) {
+    case "rj45":
+    case "console":
+      return renderRj45Shape(cx, cy, stroke);
+    case "sfp":
+    case "sfp+":
+      return renderSfpShape(cx, cy, stroke, false);
+    case "qsfp":
+      return renderSfpShape(cx, cy, stroke, true);
+    case "lc":
+    case "sc":
+      return renderDuplexFiberShape(cx, cy, stroke);
+    case "hdmi":
+      return renderHdmiShape(cx, cy, stroke);
+    case "vga":
+      return renderVgaShape(cx, cy, stroke);
+    case "usb-a":
+      return renderUsbAShape(cx, cy, stroke);
+    case "usb-c":
+      return renderUsbCShape(cx, cy, stroke);
+    case "sata":
+      return renderSataShape(cx, cy, stroke);
+    case "mini-sas":
+      return renderMiniSasShape(cx, cy, stroke);
+    case "c13":
+    case "c14":
+      return renderIecC13Shape(cx, cy, stroke);
+    case "c19":
+    case "c20":
+      return renderIecC19Shape(cx, cy, stroke);
+    case "nema-5-15":
+      return renderNema515Shape(cx, cy, stroke);
+    default:
+      return svgEl("rect", {
+        x: fmtNum(cx - 4.5),
+        y: fmtNum(cy - 4),
+        width: 9,
+        height: 8,
+        rx: 1.5,
+        fill: "var(--rack-port-fill)",
+        stroke,
+        "stroke-width": 1.1,
+      });
+  }
+}
+
+export function renderPortIcon(port: ResolvedPort): string {
+  const connector: PortConnector = port.connector ?? "rj45";
+  const stroke = portStrokeColor(port);
+  return svgEl(
+    "g",
+    {
+      "data-port-id": sanitizeSvgId(`${port.deviceId}_${port.portId}`),
+      "data-connector": connector,
+      "data-port-cx": fmtNum(port.xMm),
+      "data-port-cy": fmtNum(port.yMm),
+    },
+    renderConnectorGeometry(connector, port.xMm, port.yMm, stroke),
+  );
+}
