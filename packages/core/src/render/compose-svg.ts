@@ -1,6 +1,11 @@
 import { isValidColor, validateImageHref } from "../dsl/validators.js";
+import { resolveDeviceModuleBays } from "../registry/module-layout.js";
 import { resolveDevicePcieSlots } from "../registry/pcie-layout.js";
 import { createDefaultRegistry } from "../registry/registry.js";
+import {
+  type ResolvedDeviceHorizontalSpan,
+  resolveDeviceHorizontalSpan,
+} from "../registry/subwidth-layout.js";
 import { buildPortIndex, lookupPort } from "../router/corridors.js";
 import {
   CABLE_DEFAULTS,
@@ -19,9 +24,12 @@ import type {
   CableManagementItem,
   CableSpec,
   DeviceMetadata,
+  DeviceMountKitSpec,
   DevicePlacement,
   Diagnostic,
   DriveBayArraySpec,
+  ModuleBaySpec,
+  ModuleSpec,
   PcieSlotSpec,
   PortalMarker,
   RackSpec,
@@ -35,6 +43,7 @@ import type {
   ViewMode,
 } from "../types.js";
 import { renderDriveBayArray } from "./drive-bays.js";
+import { renderModuleBays } from "./module-bays.js";
 import { renderPcieSlots } from "./pcie-slots.js";
 import {
   formatAdapterSummary,
@@ -281,21 +290,170 @@ function renderRackULabels(rack: RackSpec, offset: FaceOffset): string {
   );
 }
 
+function formatMountKitTooltip(
+  deviceLabel: string,
+  kit: DeviceMountKitSpec,
+  span: ResolvedDeviceHorizontalSpan,
+): string {
+  const style = kit.style ?? "rack-ears";
+  const kitName = kit.name ?? kit.slug ?? style;
+  const parts: string[] = [`${deviceLabel} \u2014 Mount Kit: ${kitName}`];
+  parts.push(`${span.widthMm} mm chassis`);
+  if (span.spansFullWidth) {
+    parts.push('spans full 19" width');
+  }
+  return parts.join(" \u2022 ");
+}
+
+function renderMountKit(params: {
+  readonly deviceId: string;
+  readonly deviceLabel: string;
+  readonly panelLeft: number;
+  readonly yTop: number;
+  readonly heightMm: number;
+  readonly span: ResolvedDeviceHorizontalSpan;
+}): string {
+  const kit = params.span.mountKit;
+  if (!kit || !params.span.isSubWidth) {
+    return "";
+  }
+  const style = kit.style ?? "rack-ears";
+  const panelRight = params.panelLeft + PANEL_WIDTH_MM;
+  const bodyLeft = params.span.bodyXMm;
+  const bodyRight = params.span.bodyXMm + params.span.widthMm;
+  const bracketY = params.yTop + 2;
+  const bracketH = Math.max(6, params.heightMm - 4);
+  const tooltip = formatMountKitTooltip(params.deviceLabel, kit, params.span);
+  const parts: string[] = [];
+
+  const drawBracket = (x1: number, x2: number): void => {
+    const w = x2 - x1;
+    if (w <= 1) {
+      return;
+    }
+    parts.push(
+      svgEl("rect", {
+        x: fmtNum(x1),
+        y: fmtNum(bracketY),
+        width: fmtNum(w),
+        height: fmtNum(bracketH),
+        rx: 1.5,
+        fill: "var(--rack-mount-kit-bg)",
+        stroke: "var(--rack-mount-kit-stroke)",
+        "stroke-width": 1,
+      }),
+    );
+    // Mounting screw indicators near the rail side
+    const screwX = x1 <= params.panelLeft + RAIL_WIDTH_MM ? params.panelLeft + 7 : panelRight - 7;
+    if (screwX >= x1 + 2 && screwX <= x2 - 2) {
+      parts.push(
+        svgEl("circle", {
+          cx: fmtNum(screwX),
+          cy: fmtNum(params.yTop + params.heightMm * 0.28),
+          r: 1.6,
+          fill: "var(--rack-mount-kit-slot)",
+        }),
+        svgEl("circle", {
+          cx: fmtNum(screwX),
+          cy: fmtNum(params.yTop + params.heightMm * 0.72),
+          r: 1.6,
+          fill: "var(--rack-mount-kit-slot)",
+        }),
+      );
+    }
+    // Subtle ventilation/weight-relief cutout on extended filler plates
+    if (w >= 40) {
+      const slotPad = 12;
+      const slotW = Math.min(w - slotPad * 2, w * 0.55);
+      const slotX = x1 + (w - slotW) / 2;
+      const slotH = Math.min(8, bracketH * 0.24);
+      const slotY = bracketY + (bracketH - slotH) / 2;
+      parts.push(
+        svgEl("rect", {
+          x: fmtNum(slotX),
+          y: fmtNum(slotY),
+          width: fmtNum(slotW),
+          height: fmtNum(slotH),
+          rx: 2,
+          fill: "var(--rack-mount-kit-slot)",
+          "fill-opacity": 0.45,
+        }),
+      );
+    }
+  };
+
+  if (style === "shelf") {
+    const shelfH = Math.min(5, Math.max(3, params.heightMm * 0.12));
+    parts.push(
+      svgEl("rect", {
+        x: fmtNum(params.panelLeft + 1),
+        y: fmtNum(params.yTop + params.heightMm - shelfH - 1),
+        width: fmtNum(PANEL_WIDTH_MM - 2),
+        height: fmtNum(shelfH),
+        rx: 1.2,
+        fill: "var(--rack-mount-kit-bg)",
+        stroke: "var(--rack-mount-kit-stroke)",
+        "stroke-width": 0.9,
+      }),
+    );
+    drawBracket(params.panelLeft + 1, params.panelLeft + RAIL_WIDTH_MM);
+    drawBracket(panelRight - RAIL_WIDTH_MM, panelRight - 1);
+  } else if (style === "extended-ear") {
+    drawBracket(params.panelLeft + 1, bodyLeft + 2);
+    drawBracket(bodyRight - 2, panelRight - 1);
+  } else {
+    const earSide =
+      kit.earSide ??
+      (params.span.xStartMm <= 1 && params.span.xEndMm < CLEAR_OPENING_MM - 1
+        ? "left"
+        : params.span.xEndMm >= CLEAR_OPENING_MM - 1 && params.span.xStartMm > 1
+          ? "right"
+          : "both");
+    if (earSide === "left" || earSide === "both") {
+      drawBracket(params.panelLeft + 1, bodyLeft + 2);
+    }
+    if (earSide === "right" || earSide === "both") {
+      drawBracket(bodyRight - 2, panelRight - 1);
+    }
+  }
+
+  if (parts.length === 0) {
+    return "";
+  }
+
+  return svgEl(
+    "g",
+    {
+      "data-mount-kit": sanitizeSvgId(params.deviceId),
+      "data-mount-kit-style": style,
+      "data-tooltip": tooltip,
+      tabindex: "0",
+      role: "img",
+      "aria-label": tooltip,
+    },
+    parts.join(""),
+  );
+}
+
 function renderDeviceOnFace(
   rack: RackSpec,
   device: DevicePlacement,
   face: ViewFace,
+  span: ResolvedDeviceHorizontalSpan,
   devicePorts: readonly ResolvedPort[],
   portTooltips: ReadonlyMap<string, string>,
   allowHttpsImages: boolean,
   resolvedDriveBays: DriveBayArraySpec | undefined,
   resolvedPcieSlots: readonly PcieSlotSpec[],
+  resolvedModuleBays: readonly ModuleBaySpec[],
   resolveAddInCard: (slug: string) => AddInCardSpec | undefined,
   resolveStorageDrive: (slug: string) => StorageDriveSpec | undefined,
+  resolveModule: (slug: string) => ModuleSpec | undefined,
 ): string {
   const panelLeft = sideChannelWidthMm(rack.widthMm);
   const yTop = uToTopYMm(rack.uTotal, device.uStart, device.uHeight);
   const heightMm = device.uHeight * U_HEIGHT_MM;
+  const label = device.name ?? device.id;
   const fill =
     device.color && isValidColor(device.color)
       ? device.color
@@ -305,17 +463,38 @@ function renderDeviceOnFace(
 
   const parts: string[] = [];
 
+  // Optional mount kit brackets/ears/shelf underneath the sub-width chassis
+  if (span.isSubWidth && span.mountKit) {
+    const kitSvg = renderMountKit({
+      deviceId: device.id,
+      deviceLabel: label,
+      panelLeft,
+      yTop,
+      heightMm,
+      span,
+    });
+    if (kitSvg.length > 0) {
+      parts.push(kitSvg);
+    }
+  }
+
+  const chassisX = span.isSubWidth ? span.bodyXMm : panelLeft + 1;
+  const chassisW = span.isSubWidth ? span.widthMm : PANEL_WIDTH_MM - 2;
+
   // Main chassis faceplate
   parts.push(
     svgEl("rect", {
-      x: fmtNum(panelLeft + 1),
+      x: fmtNum(chassisX),
       y: fmtNum(yTop + 1),
-      width: fmtNum(PANEL_WIDTH_MM - 2),
+      width: fmtNum(chassisW),
       height: fmtNum(heightMm - 2),
       rx: 2,
       fill,
       stroke: "var(--rack-device-stroke)",
       "stroke-width": 1.2,
+      ...(span.isSubWidth
+        ? { "data-subwidth": "true", "data-width-mm": fmtNum(span.widthMm) }
+        : {}),
     }),
   );
 
@@ -327,17 +506,15 @@ function renderDeviceOnFace(
       parts.push(
         svgEl("image", {
           href: check.value,
-          x: fmtNum(panelLeft + RAIL_WIDTH_MM),
+          x: fmtNum(span.isSubWidth ? span.bodyXMm : panelLeft + RAIL_WIDTH_MM),
           y: fmtNum(yTop + 2),
-          width: fmtNum(CLEAR_OPENING_MM),
+          width: fmtNum(span.isSubWidth ? span.widthMm : CLEAR_OPENING_MM),
           height: fmtNum(heightMm - 4),
           preserveAspectRatio: "xMidYMid meet",
         }),
       );
     }
   }
-
-  const label = device.name ?? device.id;
 
   // Render server drive bays (non-overlapping with device title and rendered ports)
   if (resolvedDriveBays) {
@@ -346,8 +523,10 @@ function renderDeviceOnFace(
       deviceLabel: label,
       uHeight: device.uHeight,
       face,
-      clearLeftX: panelLeft + RAIL_WIDTH_MM,
-      clearRightX: panelLeft + PANEL_WIDTH_MM - RAIL_WIDTH_MM,
+      clearLeftX: span.isSubWidth ? span.bodyXMm : panelLeft + RAIL_WIDTH_MM,
+      clearRightX: span.isSubWidth
+        ? span.bodyXMm + span.widthMm
+        : panelLeft + PANEL_WIDTH_MM - RAIL_WIDTH_MM,
       deviceTopY: yTop,
       deviceHeightMm: heightMm,
       driveBays: resolvedDriveBays,
@@ -376,6 +555,24 @@ function renderDeviceOnFace(
     }
   }
 
+  // Render carrier tray module bays and installed modules underneath module ports
+  if (resolvedModuleBays.length > 0) {
+    const modSvg = renderModuleBays({
+      device,
+      deviceLabel: label,
+      face,
+      bodyLeftMm: span.isSubWidth ? span.bodyXMm : panelLeft + RAIL_WIDTH_MM,
+      bodyWidthMm: span.isSubWidth ? span.widthMm : CLEAR_OPENING_MM,
+      deviceTopYMm: yTop,
+      deviceHeightMm: heightMm,
+      moduleBays: resolvedModuleBays,
+      resolveModule,
+    });
+    if (modSvg.length > 0) {
+      parts.push(modSvg);
+    }
+  }
+
   // Render ports on this face
   for (const port of devicePorts) {
     const tooltip = portTooltips.get(port.key) ?? formatPortTooltip({ deviceLabel: label, port });
@@ -389,24 +586,34 @@ function renderDeviceOnFace(
       id: deviceKey,
       "data-device-id": sanitizeSvgId(device.id),
       "data-device-key": deviceKey,
+      ...(span.isSubWidth ? { "data-subwidth-device": "true" } : {}),
     },
     parts.join(""),
   );
 }
 
-function renderDeviceLabelOverlay(rack: RackSpec, device: DevicePlacement, face: ViewFace): string {
+function renderDeviceLabelOverlay(
+  rack: RackSpec,
+  device: DevicePlacement,
+  face: ViewFace,
+  span: ResolvedDeviceHorizontalSpan,
+): string {
   const panelLeft = sideChannelWidthMm(rack.widthMm);
   const yTop = uToTopYMm(rack.uTotal, device.uStart, device.uHeight);
   const label = device.name ?? device.id;
   const fontSize = 8.5;
   const padX = 5;
   const pillH = 12;
-  const maxPillW = CLEAR_OPENING_MM - 8;
+  const maxPillW = span.isSubWidth ? Math.max(24, span.widthMm - 8) : CLEAR_OPENING_MM - 8;
   const estTextW = Math.max(18, label.length * fontSize * 0.57);
   const pillW = Math.min(maxPillW, Math.round((estTextW + padX * 2) * 10) / 10);
-  const pillX = panelLeft + RAIL_WIDTH_MM + 4;
+  const pillX = span.isSubWidth ? span.bodyXMm + 4 : panelLeft + RAIL_WIDTH_MM + 4;
   const pillY = yTop + 2.2;
   const labelKey = sanitizeSvgId(`${device.id}_${face}`);
+
+  const maxChars = Math.max(3, Math.floor((pillW - padX * 2) / (fontSize * 0.57)));
+  const displayLabel =
+    label.length > maxChars ? `${label.slice(0, Math.max(1, maxChars - 1))}\u2026` : label;
 
   const parts = [
     svgEl("rect", {
@@ -429,7 +636,7 @@ function renderDeviceLabelOverlay(rack: RackSpec, device: DevicePlacement, face:
         "font-weight": "600",
         fill: "var(--rack-label-text, #f8fafc)",
       },
-      escapeXml(label),
+      escapeXml(displayLabel),
     ),
   ];
 
@@ -889,7 +1096,10 @@ export function composeRackSvg(
   const allowHttpsImages = options.allowHttpsImages ?? false;
   const routeResult = resolveRouteResult(rack, ports, options);
   const fallbackRegistry =
-    options.resolveDeviceMetadata && options.resolveAddInCard && options.resolveStorageDrive
+    options.resolveDeviceMetadata &&
+    options.resolveAddInCard &&
+    options.resolveStorageDrive &&
+    options.resolveModule
       ? undefined
       : createDefaultRegistry();
   const resolveMetadata = (slug: string): DeviceMetadata | undefined =>
@@ -904,6 +1114,8 @@ export function composeRackSvg(
     options.resolveStorageDrive
       ? options.resolveStorageDrive(slug)
       : fallbackRegistry?.getStorageDrive(slug);
+  const resolveModule = (slug: string): ModuleSpec | undefined =>
+    options.resolveModule ? options.resolveModule(slug) : fallbackRegistry?.getModule(slug);
 
   const rackH = rackHeightMm(rack.uTotal);
   const faces: FaceOffset[] =
@@ -1020,22 +1232,28 @@ export function composeRackSvg(
           a.id.localeCompare(b.id),
       );
 
+    const panelLeft = sideChannelWidthMm(rack.widthMm);
     const devSvg = faceDevices
       .map((d) => {
         const meta = d.slug ? resolveMetadata(d.slug) : undefined;
+        const span = resolveDeviceHorizontalSpan(d, panelLeft, meta);
         const driveBays = d.driveBays ?? meta?.driveBays;
         const pcieSlots = resolveDevicePcieSlots(d, meta);
+        const moduleBays = resolveDeviceModuleBays(d, meta);
         return renderDeviceOnFace(
           rack,
           d,
           offset.face,
+          span,
           portsByDeviceFace.get(`${d.id}:${offset.face}`) ?? [],
           portTooltips,
           allowHttpsImages,
           driveBays,
           pcieSlots,
+          moduleBays,
           resolveAddInCard,
           resolveStorageDrive,
+          resolveModule,
         );
       })
       .join("");
@@ -1044,7 +1262,11 @@ export function composeRackSvg(
     }
 
     const labelsSvg = faceDevices
-      .map((d) => renderDeviceLabelOverlay(rack, d, offset.face))
+      .map((d) => {
+        const meta = d.slug ? resolveMetadata(d.slug) : undefined;
+        const span = resolveDeviceHorizontalSpan(d, panelLeft, meta);
+        return renderDeviceLabelOverlay(rack, d, offset.face, span);
+      })
       .join("");
     if (labelsSvg.length > 0) {
       layerContent.get("labels")?.push(wrap(labelsSvg));

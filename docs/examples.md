@@ -438,3 +438,542 @@ devices:
       - slot: slot-2
         slug: generic-nic-2x10g-sfp+
 ```
+
+## Sub-Width Devices & Carrier Trays
+
+Compact networking gear (`325 mm` switch with an `extended-ear` mount kit), two `210 mm` half-width switches sharing a single 1U with `rack-ears`, and a 1U 4-bay modular carrier tray (`generic-1u-module-tray-4bay`) populated with `generic-mini-kvm` and `generic-mini-compute` modules with live cable routing to `<deviceId>:<bayId>/<portId>` ports.
+
+```rack
+name: Sub-Width & Carrier Tray Rack (800mm)
+uTotal: 6
+widthMm: 800
+devices:
+  - id: sw-compact
+    name: Compact 16P Switch
+    slug: generic-switch-16p-compact
+    uStart: 6
+    uHeight: 1
+    face: front
+    align: left
+    mountKit: extended-ear
+  - id: sw-half-a
+    name: Half Switch A
+    slug: generic-switch-8p-halfwidth
+    uStart: 5
+    uHeight: 1
+    face: front
+    align: left
+    mountKit: rack-ears
+  - id: sw-half-b
+    name: Half Switch B
+    slug: generic-switch-8p-halfwidth
+    uStart: 5
+    uHeight: 1
+    face: front
+    align: right
+    mountKit: rack-ears
+  - id: kvm-tray
+    name: 1U 4-Bay KVM Carrier Tray
+    slug: generic-1u-module-tray-4bay
+    uStart: 4
+    uHeight: 1
+    face: front
+    modules:
+      - bay: bay-1
+        slug: generic-mini-kvm
+        name: KVM-01
+      - bay: bay-2
+        slug: generic-mini-kvm
+        name: KVM-02
+      - bay: bay-3
+        slug: generic-mini-compute
+        name: Edge-01
+  - id: srv-edge
+    name: Edge Server 01 (1U)
+    slug: generic-server-1u
+    uStart: 2
+    uHeight: 1
+    face: front
+    isFullDepth: true
+  - id: pdu-rear
+    name: Rear 1U PDU
+    slug: generic-pdu-1u
+    uStart: 1
+    uHeight: 1
+    face: rear
+hardware:
+  - id: brush-3
+    kind: brush-passthrough
+    face: both
+    uStart: 3
+    uHeight: 1
+    areaMm2: 1800
+cables:
+  - id: c-uplink-a
+    type: cat6
+    from: sw-compact:eth1
+    to: sw-half-a:eth1
+    label: Uplink A
+  - id: c-uplink-b
+    type: cat6
+    from: sw-compact:eth8
+    to: sw-half-b:eth8
+    label: Uplink B
+  - id: c-kvm1-eth
+    type: cat6
+    from: kvm-tray:bay-1/eth0
+    to: sw-half-a:eth2
+    label: KVM-01 Net
+  - id: c-kvm2-eth
+    type: cat6
+    from: kvm-tray:bay-2/eth0
+    to: sw-half-b:eth2
+    label: KVM-02 Net
+  - id: c-edge-eth
+    type: cat6a-utp
+    from: kvm-tray:bay-3/eth0
+    to: sw-compact:eth16
+    label: Edge-01 Net
+  - id: c-kvm1-usb
+    type: usb
+    from: kvm-tray:bay-1/usb0
+    to: srv-edge:usb-front
+    label: KVM-01 USB
+  - id: c-pwr-srv
+    type: power-ac
+    from: pdu-rear:out1
+    to: srv-edge:psu1
+    gaugeAwg: 14
+    label: Edge PSU1
+```
+
+## Sub-Width & Carrier Tray Validation Errors
+
+Exceeding the 19" clear opening (`DEVICE_WIDTH_OVERFLOW`), placing a second switch next to a full-width `extended-ear` kit (`DEVICE_HORIZONTAL_COLLISION`), mounting a sub-width switch without a `mountKit` (`DEVICE_UNSUPPORTED_MOUNT`), and installing incompatible, oversized, or colliding modules (`MODULE_FORM_FACTOR_INCOMPATIBLE`, `MODULE_SIZE_OVERFLOW`, `MODULE_BAY_COLLISION`) surface diagnostics automatically.
+
+```rack
+name: Sub-Width & Carrier Tray Error Demo
+uTotal: 6
+widthMm: 800
+devices:
+  - id: sw-overflow
+    name: Overflow Switch
+    slug: generic-switch-16p-compact
+    uStart: 6
+    uHeight: 1
+    face: front
+    xOffsetMm: 200
+    mountKit: rack-ears
+  - id: sw-ext
+    name: Extended-Ear Switch
+    slug: generic-switch-16p-compact
+    uStart: 5
+    uHeight: 1
+    face: front
+    align: left
+    mountKit: extended-ear
+  - id: sw-collide
+    name: Colliding Half Switch
+    slug: generic-switch-8p-halfwidth
+    uStart: 5
+    uHeight: 1
+    face: front
+    align: right
+    mountKit: rack-ears
+  - id: sw-bare
+    name: Unmounted Half Switch
+    slug: generic-switch-8p-halfwidth
+    uStart: 4
+    uHeight: 1
+    face: front
+    align: left
+  - id: kvm-tray-bad
+    name: 1U Tray (Module Errors)
+    slug: generic-1u-module-tray-4bay
+    uStart: 2
+    uHeight: 1
+    face: front
+    modules:
+      - bay: bay-1
+        name: Incompatible Blade
+        formFactor: blade-full
+        widthMm: 95
+      - bay: bay-2
+        name: Oversized Module
+        formFactor: compact-kvm
+        widthMm: 140
+      - bay: bay-3
+        slug: generic-mini-kvm
+        name: KVM-A
+      - bay: bay-3
+        slug: generic-mini-compute
+        name: Colliding Compute
+```
+
+## 42U Full-Stack Datacenter Rack
+
+A complete full-height 42U 800mm datacenter cabinet organized bottom-to-top: 4U online UPS and dual 1U/0U PDUs at the bottom, 4U 24-bay SAS JBOD and 2U storage server cabled via Mini-SAS (`sata-sas`), GPU and NVMe compute nodes with PCIe cards and rear sliding CMAs in the middle, and edge routing, 48P core switching, compact OOB switching with an extended-ear mount kit, patch panel, and 4-bay IP-KVM carrier tray at the top.
+
+```rack
+name: Production 42U Full-Stack Datacenter Rack (800mm)
+uTotal: 42
+widthMm: 800
+depthMm: 1200
+devices:
+  - id: rtr-edge
+    name: Enterprise Edge Router
+    slug: generic-router-1u
+    uStart: 42
+    uHeight: 1
+    face: front
+    isFullDepth: true
+  - id: patch-top
+    name: 24P Cat6A Patch Panel
+    slug: generic-patch-panel-24p
+    uStart: 40
+    uHeight: 1
+    face: front
+  - id: sw-core
+    name: Core 48P Aggregation Switch
+    slug: generic-switch-48p
+    uStart: 39
+    uHeight: 1
+    face: front
+    isFullDepth: true
+  - id: sw-oob
+    name: OOB 16P Compact Switch
+    slug: generic-switch-16p-compact
+    uStart: 37
+    uHeight: 1
+    face: front
+    align: left
+    mountKit: extended-ear
+  - id: kvm-tray
+    name: 1U 4-Bay IP-KVM Carrier Tray
+    slug: generic-1u-module-tray-4bay
+    uStart: 36
+    uHeight: 1
+    face: front
+    modules:
+      - bay: bay-1
+        slug: generic-mini-kvm
+        name: KVM-GPU
+      - bay: bay-2
+        slug: generic-mini-kvm
+        name: KVM-STR
+      - bay: bay-3
+        slug: generic-mini-compute
+        name: Bastion
+  - id: srv-gpu-01
+    name: GPU Compute Node 01 (2U)
+    slug: generic-server-2u
+    uStart: 31
+    uHeight: 2
+    face: front
+    isFullDepth: true
+    cards:
+      - slot: slot-1
+        slug: generic-gpu-2slot
+      - slot: slot-3
+        slug: generic-nic-2x10g-sfp+
+    driveBays:
+      formFactor: "2.5"
+      count: 10
+      supportedInterfaces: [nvme, sata]
+      maxSpeedGbps: 64
+      pcieGen: 4
+      pcieLanes: 4
+      slots:
+        - bay: 1
+          drive: generic-ssd-2.5-nvme
+          capacity: 3.84TB
+        - bay: 2
+          drive: generic-ssd-2.5-nvme
+          capacity: 3.84TB
+        - bay: 3
+          drive: generic-ssd-2.5-nvme
+          capacity: 3.84TB
+        - bay: 4
+          drive: generic-ssd-2.5-nvme
+          capacity: 3.84TB
+        - bay: 9
+          populated: false
+        - bay: 10
+          populated: false
+  - id: srv-app-01
+    name: App Compute Node 01 (2U)
+    slug: generic-server-2u
+    uStart: 28
+    uHeight: 2
+    face: front
+    isFullDepth: true
+    cards:
+      - slot: slot-1
+        slug: generic-nic-2x10g-sfp+
+  - id: srv-web-01
+    name: Web Server 01 (1U)
+    slug: generic-server-1u
+    uStart: 25
+    uHeight: 1
+    face: front
+    isFullDepth: true
+    cards:
+      - slot: slot-1
+        slug: generic-nic-2x10g-sfp+
+  - id: srv-web-02
+    name: Web Server 02 (1U)
+    slug: generic-server-1u
+    uStart: 23
+    uHeight: 1
+    face: front
+    isFullDepth: true
+    cards:
+      - slot: slot-1
+        slug: generic-nic-2x10g-sfp+
+  - id: srv-storage
+    name: Storage Head 01 (2U)
+    slug: generic-server-2u
+    uStart: 14
+    uHeight: 2
+    face: front
+    isFullDepth: true
+    cards:
+      - slot: slot-1
+        slug: generic-hba-2x-minisas
+      - slot: slot-3
+        slug: generic-nic-2x10g-sfp+
+    driveBays:
+      formFactor: "3.5"
+      count: 12
+      rows: 3
+      cols: 4
+      supportedInterfaces: [sas, sata]
+      maxSpeedGbps: 12
+      slots:
+        - bay: 1
+          drive: generic-hdd-3.5-sas
+          capacity: 18TB
+        - bay: 2
+          drive: generic-hdd-3.5-sas
+          capacity: 18TB
+        - bay: 11
+          populated: false
+        - bay: 12
+          populated: false
+  - id: jbod-01
+    name: 4U 24-Bay SAS JBOD Shelf
+    slug: generic-jbod-4u
+    uStart: 9
+    uHeight: 4
+    face: front
+    isFullDepth: true
+  - id: pdu-rear-a
+    name: Rear Switched PDU A
+    slug: generic-pdu-1u
+    uStart: 6
+    uHeight: 1
+    face: rear
+  - id: pdu-rear-b
+    name: Rear Switched PDU B
+    slug: generic-pdu-1u
+    uStart: 5
+    uHeight: 1
+    face: rear
+  - id: ups-main
+    name: 4U Online UPS (6kVA)
+    slug: generic-ups-4u
+    uStart: 1
+    uHeight: 4
+    face: front
+    isFullDepth: true
+hardware:
+  - id: duct-41
+    kind: finger-duct
+    face: front
+    uStart: 41
+    uHeight: 1
+    areaMm2: 1800
+    label: Top Finger Duct
+  - id: brush-38
+    kind: brush-passthrough
+    face: both
+    uStart: 38
+    uHeight: 1
+    areaMm2: 2400
+    label: Upper Brush Passthrough
+  - id: duct-35
+    kind: finger-duct
+    face: front
+    uStart: 35
+    uHeight: 1
+    areaMm2: 1800
+    label: Mgmt Finger Duct
+  - id: cma-25
+    kind: rails-cma
+    face: rear
+    uStart: 25
+    uHeight: 1
+  - id: cma-23
+    kind: rails-cma
+    face: rear
+    uStart: 23
+    uHeight: 1
+  - id: brush-20
+    kind: brush-passthrough
+    face: both
+    uStart: 20
+    uHeight: 1
+    areaMm2: 2400
+    label: Mid Brush Passthrough
+  - id: vduct-front-l
+    kind: vertical-duct
+    face: front
+    side: left
+    areaMm2: 3600
+    label: Front Data Duct
+  - id: vduct-front-r
+    kind: vertical-duct
+    face: front
+    side: right
+    areaMm2: 3600
+    label: Front Fiber Duct
+  - id: pdu-0u-l
+    kind: pdu-0u
+    face: rear
+    side: left
+    label: 0U PDU A
+  - id: pdu-0u-r
+    kind: pdu-0u
+    face: rear
+    side: right
+    label: 0U PDU B
+  - id: led-top
+    kind: lighting
+    face: front
+    side: top
+cables:
+  - id: c-patch-1
+    type: cat6
+    from: patch-top:p1
+    to: sw-core:eth1
+    label: Patch 1
+  - id: c-patch-2
+    type: cat6
+    from: patch-top:p2
+    to: sw-core:eth2
+    label: Patch 2
+  - id: c-edge-core
+    type: dac-twinax
+    from: rtr-edge:sfp1
+    to: sw-core:sfp4
+    label: 10G Core DAC
+  - id: c-core-oob
+    type: dac-twinax
+    from: sw-core:sfp2
+    to: sw-oob:sfp1
+    label: 10G OOB DAC
+  - id: c-kvm1-net
+    type: cat6
+    from: kvm-tray:bay-1/eth0
+    to: sw-oob:eth1
+    label: KVM-GPU Net
+  - id: c-kvm2-net
+    type: cat6
+    from: kvm-tray:bay-2/eth0
+    to: sw-oob:eth2
+    label: KVM-STR Net
+  - id: c-bastion-net
+    type: cat6a-utp
+    from: kvm-tray:bay-3/eth0
+    to: sw-oob:eth3
+    label: Bastion Net
+  - id: c-gpu-uplink
+    type: fiber-om3-om4
+    from: srv-gpu-01:slot-3/sfp1
+    to: sw-core:sfp3
+    viaPassthroughId: brush-38
+    label: GPU 10G OM4
+  - id: c-app-uplink
+    type: fiber-om3-om4
+    from: srv-app-01:slot-1/sfp1
+    to: sw-core:sfp1
+    viaPassthroughId: brush-38
+    label: App 10G OM4
+  - id: c-storage-uplink
+    type: fiber-om3-om4
+    from: srv-storage:slot-3/sfp1
+    to: sw-oob:sfp2
+    viaPassthroughId: brush-20
+    label: Storage 10G OM4
+  - id: c-web1-mgmt
+    type: cat6a-utp
+    from: srv-web-01:nic1
+    to: sw-oob:eth5
+    viaPassthroughId: brush-20
+    onCma: true
+    label: Web01 NIC1
+  - id: c-gpu-kvm
+    type: hdmi
+    from: srv-gpu-01:slot-1/hdmi1
+    to: kvm-tray:bay-1/hdmi0
+    viaPassthroughId: brush-38
+    label: GPU KVM HDMI
+  - id: c-jbod-sas1
+    type: sata-sas
+    from: srv-storage:slot-1/sas1
+    to: jbod-01:sas1
+    label: SAS-3 Link A
+  - id: c-jbod-sas2
+    type: sata-sas
+    from: srv-storage:slot-1/sas2
+    to: jbod-01:sas2
+    label: SAS-3 Link B
+  - id: c-pwr-gpu-a
+    type: power-ac
+    from: pdu-rear-a:out1
+    to: srv-gpu-01:psu1
+    gaugeAwg: 14
+    label: GPU PSU1
+  - id: c-pwr-str-a
+    type: power-ac
+    from: pdu-rear-a:out2
+    to: srv-storage:psu1
+    gaugeAwg: 14
+    label: Storage PSU1
+  - id: c-pwr-jbod-a
+    type: power-ac
+    from: pdu-rear-a:out3
+    to: jbod-01:psu1
+    gaugeAwg: 14
+    label: JBOD PSU1
+  - id: c-pwr-gpu-b
+    type: power-ac
+    from: pdu-rear-b:out1
+    to: srv-gpu-01:psu2
+    gaugeAwg: 14
+    label: GPU PSU2
+  - id: c-pwr-str-b
+    type: power-ac
+    from: pdu-rear-b:out2
+    to: srv-storage:psu2
+    gaugeAwg: 14
+    label: Storage PSU2
+  - id: c-pwr-jbod-b
+    type: power-ac
+    from: pdu-rear-b:out3
+    to: jbod-01:psu2
+    gaugeAwg: 14
+    label: JBOD PSU2
+  - id: c-ups-pdu-a
+    type: power-ac
+    from: ups-main:out1
+    to: pdu-rear-a:inlet
+    gaugeAwg: 12
+    label: UPS -> PDU A
+  - id: c-ups-pdu-b
+    type: power-ac
+    from: ups-main:out2
+    to: pdu-rear-b:inlet
+    gaugeAwg: 12
+    label: UPS -> PDU B
+```

@@ -14,7 +14,10 @@ describe("DeviceRegistry", () => {
       const overlay = registry.getOverlay(slug);
       expect(meta, `missing metadata for ${slug}`).toBeDefined();
       expect(overlay, `missing overlay for ${slug}`).toBeDefined();
-      expect(overlay?.ports.length).toBeGreaterThan(0);
+      expect(
+        (overlay?.ports.length ?? 0) + (meta?.moduleBays?.length ?? 0),
+        `${slug} must expose ports or moduleBays`,
+      ).toBeGreaterThan(0);
     }
   });
 

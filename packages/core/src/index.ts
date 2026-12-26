@@ -61,6 +61,9 @@ export function renderRack(yamlSource: string, options: RenderRackOptions = {}):
     ...(options.registry && !options.resolveStorageDrive
       ? { resolveStorageDrive: (slug) => options.registry?.getStorageDrive(slug) }
       : {}),
+    ...(options.registry && !options.resolveModule
+      ? { resolveModule: (slug) => options.registry?.getModule(slug) }
+      : {}),
     routeResult,
   });
 

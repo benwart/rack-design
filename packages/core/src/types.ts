@@ -180,12 +180,62 @@ export interface InstalledCardSpec {
   readonly column?: number;
 }
 
+export type DeviceHorizontalAlign = "left" | "center" | "right";
+
+export type DeviceMountKitStyle = "rack-ears" | "extended-ear" | "shelf";
+
+export type DeviceMountKitEarSide = "left" | "right" | "both";
+
+export interface DeviceMountKitSpec {
+  readonly slug?: string;
+  readonly name?: string;
+  readonly style?: DeviceMountKitStyle;
+  readonly spansFullWidth?: boolean;
+  readonly earSide?: DeviceMountKitEarSide;
+}
+
+export interface ModuleBaySpec {
+  readonly id: string;
+  readonly widthMm: number;
+  readonly heightMm?: number;
+  readonly maxBaySpan?: number;
+  readonly acceptedFormFactors?: readonly string[];
+  readonly face?: ViewFace;
+  readonly dxMm?: number;
+  readonly dyMm?: number;
+}
+
+export interface ModuleSpec {
+  readonly slug: string;
+  readonly name: string;
+  readonly widthMm: number;
+  readonly heightMm?: number;
+  readonly baySpan?: number;
+  readonly formFactor?: string;
+  readonly ports: readonly PortCoord[];
+}
+
+export interface InstalledModuleSpec {
+  readonly bay: string;
+  readonly slug?: string;
+  readonly name?: string;
+  readonly widthMm?: number;
+  readonly heightMm?: number;
+  readonly baySpan?: number;
+  readonly formFactor?: string;
+  readonly ports?: readonly PortCoord[];
+  readonly line?: number;
+  readonly column?: number;
+}
+
 export interface DeviceMetadata {
   readonly slug: string;
   readonly manufacturer?: string;
   readonly model: string;
   readonly uHeight: number;
   readonly isFullDepth: boolean;
+  readonly widthMm?: number;
+  readonly mountKit?: DeviceMountKitSpec;
   readonly interfaces: readonly DevicePortSpec[];
   readonly powerPorts?: readonly DevicePortSpec[];
   readonly consolePorts?: readonly DevicePortSpec[];
@@ -193,6 +243,7 @@ export interface DeviceMetadata {
   readonly rearPorts?: readonly DevicePortSpec[];
   readonly driveBays?: DriveBayArraySpec;
   readonly pcieSlots?: readonly PcieSlotSpec[];
+  readonly moduleBays?: readonly ModuleBaySpec[];
 }
 
 export interface PortCoord {
@@ -243,6 +294,10 @@ export interface DevicePlacement {
   readonly uHeight: number;
   readonly face: ViewFace;
   readonly isFullDepth?: boolean;
+  readonly widthMm?: number;
+  readonly align?: DeviceHorizontalAlign;
+  readonly xOffsetMm?: number;
+  readonly mountKit?: DeviceMountKitSpec;
   readonly imageHref?: string;
   readonly rearImageHref?: string;
   readonly color?: string;
@@ -250,6 +305,8 @@ export interface DevicePlacement {
   readonly driveBays?: DriveBayArraySpec;
   readonly pcieSlots?: readonly PcieSlotSpec[];
   readonly cards?: readonly InstalledCardSpec[];
+  readonly moduleBays?: readonly ModuleBaySpec[];
+  readonly modules?: readonly InstalledModuleSpec[];
   readonly line?: number;
   readonly column?: number;
 }
@@ -427,5 +484,6 @@ export interface RenderOptions {
   readonly resolveDeviceMetadata?: (slug: string) => DeviceMetadata | undefined;
   readonly resolveAddInCard?: (slug: string) => AddInCardSpec | undefined;
   readonly resolveStorageDrive?: (slug: string) => StorageDriveSpec | undefined;
+  readonly resolveModule?: (slug: string) => ModuleSpec | undefined;
   readonly title?: string;
 }

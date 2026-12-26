@@ -3,6 +3,7 @@ import type {
   CableCategory,
   DeviceMetadata,
   DevicePortSpec,
+  ModuleSpec,
   PortConnector,
   PortCoord,
   PortOverlay,
@@ -1045,16 +1046,375 @@ function buildServer4U(): BuiltinDeviceEntry {
   };
 }
 
+function buildSwitch16Compact(): BuiltinDeviceEntry {
+  const topRow = makePortRow({
+    prefix: "eth",
+    startIndex: 1,
+    count: 8,
+    startXMm: 28,
+    stepXMm: 26,
+    dyMm: 16,
+    face: "front",
+    connector: "rj45",
+    category: "data",
+    maxSpeedGbps: 1,
+    poeWatts: 30,
+  });
+  const bottomRow = makePortRow({
+    prefix: "eth",
+    startIndex: 9,
+    count: 8,
+    startXMm: 28,
+    stepXMm: 26,
+    dyMm: 30,
+    face: "front",
+    connector: "rj45",
+    category: "data",
+    maxSpeedGbps: 1,
+    poeWatts: 30,
+  });
+  const sfp = makePortRow({
+    prefix: "sfp",
+    startIndex: 1,
+    count: 2,
+    startXMm: 266,
+    stepXMm: 28,
+    dyMm: 23,
+    face: "front",
+    connector: "sfp+",
+    category: "data",
+    maxSpeedGbps: 10,
+  });
+  const psu: PortCoord = {
+    portId: "psu1",
+    face: "rear",
+    connector: "c14",
+    category: "power",
+    maxPowerWatts: 180,
+    dxMm: 280,
+    dyMm: 22.2,
+    exitDir: "out",
+  };
+  const ports = [...topRow, ...bottomRow, ...sfp, psu];
+  return {
+    metadata: {
+      slug: "generic-switch-16p-compact",
+      manufacturer: "Generic",
+      model: "16-Port Compact Managed Switch + 2x SFP+",
+      uHeight: 1,
+      isFullDepth: false,
+      widthMm: 325,
+      interfaces: toPortSpecs([...topRow, ...bottomRow, ...sfp]),
+      powerPorts: toPortSpecs([psu]),
+    },
+    overlay: {
+      slug: "generic-switch-16p-compact",
+      uHeight: 1,
+      ports,
+    },
+  };
+}
+
+function buildSwitch8HalfWidth(): BuiltinDeviceEntry {
+  const ethPorts = makePortRow({
+    prefix: "eth",
+    startIndex: 1,
+    count: 8,
+    startXMm: 22,
+    stepXMm: 23.5,
+    dyMm: 25,
+    face: "front",
+    connector: "rj45",
+    category: "data",
+    maxSpeedGbps: 1,
+  });
+  const psu: PortCoord = {
+    portId: "psu1",
+    face: "rear",
+    connector: "c14",
+    category: "power",
+    maxPowerWatts: 60,
+    dxMm: 174,
+    dyMm: 22.2,
+    exitDir: "out",
+  };
+  const ports = [...ethPorts, psu];
+  return {
+    metadata: {
+      slug: "generic-switch-8p-halfwidth",
+      manufacturer: "Generic",
+      model: "8-Port Half-Width Gigabit Switch",
+      uHeight: 1,
+      isFullDepth: false,
+      widthMm: 210,
+      interfaces: toPortSpecs(ethPorts),
+      powerPorts: toPortSpecs([psu]),
+    },
+    overlay: {
+      slug: "generic-switch-8p-halfwidth",
+      uHeight: 1,
+      ports,
+    },
+  };
+}
+
+function buildModuleTray1U4Bay(): BuiltinDeviceEntry {
+  const moduleBays = [1, 2, 3, 4].map((idx) => ({
+    id: `bay-${idx}`,
+    widthMm: 108,
+    maxBaySpan: 2,
+    acceptedFormFactors: ["compact-kvm", "mini-module"] as const,
+    face: "front" as const,
+  }));
+  return {
+    metadata: {
+      slug: "generic-1u-module-tray-4bay",
+      manufacturer: "Generic",
+      model: "1U 4-Bay Modular Carrier Tray",
+      uHeight: 1,
+      isFullDepth: false,
+      interfaces: [],
+      moduleBays,
+    },
+    overlay: {
+      slug: "generic-1u-module-tray-4bay",
+      uHeight: 1,
+      ports: [],
+    },
+  };
+}
+
+function buildRouter1U(): BuiltinDeviceEntry {
+  const wan = makePortRow({
+    prefix: "wan",
+    startIndex: 1,
+    count: 2,
+    startXMm: 52,
+    stepXMm: 30,
+    dyMm: 23,
+    face: "front",
+    connector: "sfp+",
+    category: "data",
+    maxSpeedGbps: 10,
+  });
+  const lan = makePortRow({
+    prefix: "lan",
+    startIndex: 1,
+    count: 8,
+    startXMm: 136,
+    stepXMm: 24,
+    dyMm: 23,
+    face: "front",
+    connector: "rj45",
+    category: "data",
+    maxSpeedGbps: 1,
+  });
+  const sfp = makePortRow({
+    prefix: "sfp",
+    startIndex: 1,
+    count: 2,
+    startXMm: 356,
+    stepXMm: 28,
+    dyMm: 23,
+    face: "front",
+    connector: "sfp+",
+    category: "data",
+    maxSpeedGbps: 10,
+  });
+  const consolePort: PortCoord = {
+    portId: "console",
+    face: "front",
+    connector: "console",
+    category: "data",
+    dxMm: 422,
+    dyMm: 23,
+    exitDir: "out",
+  };
+  const psus: PortCoord[] = [
+    {
+      portId: "psu1",
+      face: "rear",
+      connector: "c14",
+      category: "power",
+      maxPowerWatts: 250,
+      dxMm: 386,
+      dyMm: 22.2,
+      exitDir: "out",
+    },
+    {
+      portId: "psu2",
+      face: "rear",
+      connector: "c14",
+      category: "power",
+      maxPowerWatts: 250,
+      dxMm: 426,
+      dyMm: 22.2,
+      exitDir: "out",
+    },
+  ];
+  const ports = [...wan, ...lan, ...sfp, consolePort, ...psus];
+  return {
+    metadata: {
+      slug: "generic-router-1u",
+      manufacturer: "Generic",
+      model: "1U Enterprise Edge Router",
+      uHeight: 1,
+      isFullDepth: true,
+      interfaces: toPortSpecs([...wan, ...lan, ...sfp]),
+      consolePorts: toPortSpecs([consolePort]),
+      powerPorts: toPortSpecs(psus),
+    },
+    overlay: {
+      slug: "generic-router-1u",
+      uHeight: 1,
+      ports,
+    },
+  };
+}
+
+function buildJbod4U(): BuiltinDeviceEntry {
+  const sasPorts = makePortRow({
+    prefix: "sas",
+    startIndex: 1,
+    count: 4,
+    startXMm: 100,
+    stepXMm: 44,
+    dyMm: 92,
+    face: "rear",
+    connector: "mini-sas",
+    category: "data",
+    maxSpeedGbps: 12,
+  });
+  const mgmt: PortCoord = {
+    portId: "mgmt",
+    face: "rear",
+    connector: "rj45",
+    category: "data",
+    maxSpeedGbps: 1,
+    dxMm: 296,
+    dyMm: 92,
+    exitDir: "out",
+  };
+  const psus: PortCoord[] = [
+    {
+      portId: "psu1",
+      face: "rear",
+      connector: "c14",
+      category: "power",
+      maxPowerWatts: 1200,
+      dxMm: 382,
+      dyMm: 64,
+      exitDir: "out",
+    },
+    {
+      portId: "psu2",
+      face: "rear",
+      connector: "c14",
+      category: "power",
+      maxPowerWatts: 1200,
+      dxMm: 382,
+      dyMm: 118,
+      exitDir: "out",
+    },
+  ];
+  const ports = [...sasPorts, mgmt, ...psus];
+  return {
+    metadata: {
+      slug: "generic-jbod-4u",
+      manufacturer: "Generic",
+      model: '4U 24-Bay 3.5" SAS JBOD Shelf',
+      uHeight: 4,
+      isFullDepth: true,
+      interfaces: toPortSpecs([...sasPorts, mgmt]),
+      powerPorts: toPortSpecs(psus),
+      driveBays: {
+        formFactor: "3.5",
+        count: 24,
+        rows: 4,
+        cols: 6,
+        orientation: "horizontal",
+        face: "front",
+        media: "hdd",
+        supportedInterfaces: ["sas", "sata"],
+        maxSpeedGbps: 12,
+      },
+    },
+    overlay: {
+      slug: "generic-jbod-4u",
+      uHeight: 4,
+      ports,
+    },
+  };
+}
+
+function buildUps4U(): BuiltinDeviceEntry {
+  const outlets = makePortRow({
+    prefix: "out",
+    startIndex: 1,
+    count: 8,
+    startXMm: 64,
+    stepXMm: 36,
+    dyMm: 90,
+    face: "rear",
+    connector: "c13",
+    category: "power",
+    maxPowerWatts: 1800,
+  });
+  const mgmt: PortCoord = {
+    portId: "mgmt",
+    face: "rear",
+    connector: "rj45",
+    category: "data",
+    maxSpeedGbps: 1,
+    dxMm: 368,
+    dyMm: 90,
+    exitDir: "out",
+  };
+  const inlet: PortCoord = {
+    portId: "inlet",
+    face: "rear",
+    connector: "c20",
+    category: "power",
+    maxPowerWatts: 2400,
+    dxMm: 422,
+    dyMm: 90,
+    exitDir: "out",
+  };
+  const ports = [...outlets, mgmt, inlet];
+  return {
+    metadata: {
+      slug: "generic-ups-4u",
+      manufacturer: "Generic",
+      model: "4U High-Capacity Online UPS",
+      uHeight: 4,
+      isFullDepth: true,
+      interfaces: toPortSpecs([mgmt]),
+      powerPorts: toPortSpecs([...outlets, inlet]),
+    },
+    overlay: {
+      slug: "generic-ups-4u",
+      uHeight: 4,
+      ports,
+    },
+  };
+}
+
 export const BUILTIN_DEVICES: readonly BuiltinDeviceEntry[] = [
   buildSwitch24Poe(),
   buildSwitch48(),
+  buildSwitch16Compact(),
+  buildSwitch8HalfWidth(),
+  buildModuleTray1U4Bay(),
+  buildRouter1U(),
   buildPatchPanel24(),
   buildServer1U(),
   buildServer2U(),
   buildServer4U(),
+  buildJbod4U(),
   buildPdu1U(),
   buildKvm1U(),
   buildUps2U(),
+  buildUps4U(),
 ];
 
 export const BUILTIN_ADD_IN_CARDS: readonly AddInCardSpec[] = [
@@ -1280,5 +1640,73 @@ export const BUILTIN_STORAGE_DRIVES: readonly StorageDriveSpec[] = [
     speedGbps: 64,
     pcieGen: 4,
     pcieLanes: 4,
+  },
+];
+
+export const BUILTIN_MODULES: readonly ModuleSpec[] = [
+  {
+    slug: "generic-mini-kvm",
+    name: "Compact IP-KVM Module",
+    widthMm: 100,
+    formFactor: "compact-kvm",
+    ports: [
+      {
+        portId: "hdmi0",
+        face: "front",
+        connector: "hdmi",
+        category: "av",
+        maxBandwidthGbps: 18,
+        exitDir: "out",
+      },
+      {
+        portId: "usb0",
+        face: "front",
+        connector: "usb-c",
+        category: "av",
+        maxSpeedGbps: 10,
+        maxPowerWatts: 15,
+        exitDir: "out",
+      },
+      {
+        portId: "eth0",
+        face: "front",
+        connector: "rj45",
+        category: "data",
+        maxSpeedGbps: 1,
+        exitDir: "out",
+      },
+    ],
+  },
+  {
+    slug: "generic-mini-compute",
+    name: "Compact Compute Node Module",
+    widthMm: 100,
+    formFactor: "mini-module",
+    ports: [
+      {
+        portId: "eth0",
+        face: "front",
+        connector: "rj45",
+        category: "data",
+        maxSpeedGbps: 2.5,
+        exitDir: "out",
+      },
+      {
+        portId: "hdmi0",
+        face: "front",
+        connector: "hdmi",
+        category: "av",
+        maxBandwidthGbps: 18,
+        exitDir: "out",
+      },
+      {
+        portId: "usb0",
+        face: "front",
+        connector: "usb-a",
+        category: "av",
+        maxSpeedGbps: 5,
+        exitDir: "out",
+      },
+    ],
   },
 ];

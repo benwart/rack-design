@@ -10,7 +10,7 @@ import {
   parseDocument,
   type YAMLMap,
 } from "yaml";
-import { CABLE_TYPES } from "../standards.js";
+import { CABLE_TYPES, CLEAR_OPENING_MM } from "../standards.js";
 import type {
   CableAdapterSpec,
   CableCategory,
@@ -18,6 +18,10 @@ import type {
   CableManagementKind,
   CableSpec,
   CableType,
+  DeviceHorizontalAlign,
+  DeviceMountKitEarSide,
+  DeviceMountKitSpec,
+  DeviceMountKitStyle,
   DevicePlacement,
   Diagnostic,
   DriveBayArraySpec,
@@ -29,6 +33,8 @@ import type {
   ExitDirection,
   InlineDriveSpec,
   InstalledCardSpec,
+  InstalledModuleSpec,
+  ModuleBaySpec,
   PcieBracketHeight,
   PcieSlotOrientation,
   PcieSlotSpec,
@@ -58,6 +64,12 @@ import {
   MAX_DRIVE_BAYS,
   MAX_HARDWARE,
   MAX_INSTALLED_CARDS,
+  MAX_INSTALLED_MODULES,
+  MAX_MODULE_BAY_SPAN,
+  MAX_MODULE_BAYS,
+  MAX_MODULE_DIMENSION_MM,
+  MAX_MODULE_FORM_FACTORS,
+  MAX_MODULE_PORTS,
   MAX_PCIE_GEN,
   MAX_PCIE_LANES,
   MAX_PCIE_SLOTS,
@@ -90,6 +102,9 @@ const VALID_DRIVE_ORIENTATIONS: ReadonlySet<string> = new Set(["horizontal", "ve
 const VALID_DRIVE_INTERFACES: ReadonlySet<string> = new Set(["sata", "sas", "nvme"]);
 const VALID_PCIE_ORIENTATIONS: ReadonlySet<string> = new Set(["horizontal", "vertical"]);
 const VALID_PCIE_LANES: ReadonlySet<number> = new Set([1, 2, 4, 8, 16]);
+const VALID_DEVICE_ALIGNS: ReadonlySet<string> = new Set(["left", "center", "right"]);
+const VALID_MOUNT_KIT_STYLES: ReadonlySet<string> = new Set(["rack-ears", "extended-ear", "shelf"]);
+const VALID_MOUNT_KIT_EAR_SIDES: ReadonlySet<string> = new Set(["left", "right", "both"]);
 const VALID_DRIVE_MEDIA: ReadonlySet<string> = new Set([
   "hdd",
   "ssd",
@@ -1415,6 +1430,421 @@ function parseDriveBays(ctx: ParseContext, node: Node | undefined): DriveBayArra
   };
 }
 
+function parseMountKit(ctx: ParseContext, node: Node | undefined): DeviceMountKitSpec | undefined {
+  if (!node) {
+    return undefined;
+  }
+  if (isScalar(node) && typeof node.value === "string") {
+    const raw = node.value.trim();
+    if (VALID_MOUNT_KIT_STYLES.has(raw)) {
+      return { style: raw as DeviceMountKitStyle };
+    }
+    addError(
+      ctx,
+      "INVALID_MOUNT_KIT",
+      `Invalid mountKit shorthand '${node.value}'; expected 'rack-ears', 'extended-ear', or 'shelf'`,
+      node,
+    );
+    return undefined;
+  }
+  if (!isMap(node)) {
+    addError(ctx, "INVALID_MOUNT_KIT", "Field 'mountKit' must be a string or mapping", node);
+    return undefined;
+  }
+
+  const slugField = readString(ctx, node, ["slug"]);
+  let slug: string | undefined;
+  if (slugField.value !== undefined) {
+    if (isValidSlug(slugField.value)) {
+      slug = slugField.value;
+    } else {
+      addError(ctx, "INVALID_SLUG", `Invalid mountKit slug '${slugField.value}'`, slugField.node);
+    }
+  }
+
+  const nameField = readString(ctx, node, ["name"]);
+  let name: string | undefined;
+  if (nameField.value !== undefined) {
+    if (isValidSafeLabel(nameField.value)) {
+      name = nameField.value.trim();
+    } else {
+      addError(
+        ctx,
+        "INVALID_MOUNT_KIT",
+        "Field 'mountKit.name' must be 1..64 XML-safe characters without '<', '>', or control characters",
+        nameField.node,
+      );
+    }
+  }
+
+  const styleField = readString(ctx, node, ["style"]);
+  let style: DeviceMountKitStyle | undefined;
+  if (styleField.value !== undefined) {
+    if (VALID_MOUNT_KIT_STYLES.has(styleField.value)) {
+      style = styleField.value as DeviceMountKitStyle;
+    } else {
+      addError(
+        ctx,
+        "INVALID_MOUNT_KIT",
+        `Invalid mountKit style '${styleField.value}'; expected 'rack-ears', 'extended-ear', or 'shelf'`,
+        styleField.node,
+      );
+    }
+  }
+
+  const spansFullWidth = readBoolean(ctx, node, ["spansFullWidth", "spans_full_width"]).value;
+
+  const earSideField = readString(ctx, node, ["earSide", "ear_side"]);
+  let earSide: DeviceMountKitEarSide | undefined;
+  if (earSideField.value !== undefined) {
+    if (VALID_MOUNT_KIT_EAR_SIDES.has(earSideField.value)) {
+      earSide = earSideField.value as DeviceMountKitEarSide;
+    } else {
+      addError(
+        ctx,
+        "INVALID_MOUNT_KIT",
+        `Invalid mountKit earSide '${earSideField.value}'; expected 'left', 'right', or 'both'`,
+        earSideField.node,
+      );
+    }
+  }
+
+  return {
+    ...(slug !== undefined ? { slug } : {}),
+    ...(name !== undefined ? { name } : {}),
+    ...(style !== undefined ? { style } : {}),
+    ...(spansFullWidth !== undefined ? { spansFullWidth } : {}),
+    ...(earSide !== undefined ? { earSide } : {}),
+  };
+}
+
+function parseModuleBays(
+  ctx: ParseContext,
+  seqNode: Node | undefined,
+): ModuleBaySpec[] | undefined {
+  if (!seqNode) {
+    return undefined;
+  }
+  if (!isSeq(seqNode)) {
+    addError(ctx, "INVALID_TYPE", "Field 'moduleBays' must be a sequence", seqNode);
+    return undefined;
+  }
+  if (seqNode.items.length > MAX_MODULE_BAYS) {
+    addError(
+      ctx,
+      "MAX_MODULE_BAYS_EXCEEDED",
+      `Module bay count (${seqNode.items.length}) exceeds maximum of ${MAX_MODULE_BAYS}`,
+      seqNode,
+    );
+    return undefined;
+  }
+
+  const bays: ModuleBaySpec[] = [];
+  const seenIds = new Set<string>();
+
+  for (const item of seqNode.items) {
+    if (!isMap(item)) {
+      addError(ctx, "INVALID_TYPE", "Module bay entry must be a mapping", item);
+      continue;
+    }
+
+    const idField = readString(ctx, item, ["id"], true);
+    let idValid = false;
+    if (idField.value !== undefined) {
+      if (!isValidId(idField.value)) {
+        addError(ctx, "INVALID_ID", `Invalid module bay id '${idField.value}'`, idField.node);
+      } else if (seenIds.has(idField.value)) {
+        addError(ctx, "DUPLICATE_ID", `Duplicate module bay id '${idField.value}'`, idField.node);
+      } else {
+        seenIds.add(idField.value);
+        idValid = true;
+      }
+    }
+
+    const widthField = readNumber(ctx, item, ["widthMm", "width_mm"], true);
+    let widthMm: number | undefined;
+    if (widthField.value !== undefined) {
+      if (isPositiveFiniteInRange(widthField.value, CLEAR_OPENING_MM)) {
+        widthMm = widthField.value;
+      } else {
+        addError(
+          ctx,
+          "INVALID_MODULE_BAY_WIDTH",
+          `Module bay widthMm must be in (0, ${CLEAR_OPENING_MM}], got ${widthField.value}`,
+          widthField.node,
+        );
+      }
+    }
+
+    const heightMm = readBoundedPositiveNumber(
+      ctx,
+      item,
+      ["heightMm", "height_mm"],
+      MAX_MODULE_DIMENSION_MM,
+      "INVALID_MODULE_BAY_HEIGHT",
+    );
+
+    const maxBaySpanField = readNumber(ctx, item, ["maxBaySpan", "max_bay_span"]);
+    let maxBaySpan: number | undefined;
+    if (maxBaySpanField.value !== undefined) {
+      if (
+        Number.isInteger(maxBaySpanField.value) &&
+        maxBaySpanField.value >= 1 &&
+        maxBaySpanField.value <= MAX_MODULE_BAY_SPAN
+      ) {
+        maxBaySpan = maxBaySpanField.value;
+      } else {
+        addError(
+          ctx,
+          "INVALID_MODULE_BAY_SPAN",
+          `Module bay maxBaySpan must be an integer in 1..${MAX_MODULE_BAY_SPAN}, got ${maxBaySpanField.value}`,
+          maxBaySpanField.node,
+        );
+      }
+    }
+
+    const ffNode = getFieldNode(item, ["acceptedFormFactors", "accepted_form_factors"]);
+    let acceptedFormFactors: string[] | undefined;
+    if (ffNode) {
+      if (!isSeq(ffNode)) {
+        addError(ctx, "INVALID_TYPE", "Field 'acceptedFormFactors' must be a sequence", ffNode);
+      } else if (ffNode.items.length > MAX_MODULE_FORM_FACTORS) {
+        addError(
+          ctx,
+          "INVALID_MODULE_FORM_FACTOR",
+          `Field 'acceptedFormFactors' exceeds maximum of ${MAX_MODULE_FORM_FACTORS} entries`,
+          ffNode,
+        );
+      } else {
+        const list: string[] = [];
+        const seenFf = new Set<string>();
+        for (const ffItem of ffNode.items) {
+          if (!isScalar(ffItem) || typeof ffItem.value !== "string" || !isValidSlug(ffItem.value)) {
+            addError(
+              ctx,
+              "INVALID_MODULE_FORM_FACTOR",
+              "Each 'acceptedFormFactors' entry must be a valid form-factor slug",
+              ffItem,
+            );
+            continue;
+          }
+          if (!seenFf.has(ffItem.value)) {
+            seenFf.add(ffItem.value);
+            list.push(ffItem.value);
+          }
+        }
+        acceptedFormFactors = list;
+      }
+    }
+
+    const faceField = readString(ctx, item, ["face"]);
+    let face: ViewFace | undefined;
+    if (faceField.value !== undefined) {
+      if (VALID_FACES.has(faceField.value)) {
+        face = faceField.value as ViewFace;
+      } else {
+        addError(
+          ctx,
+          "INVALID_FACE",
+          `Invalid module bay face '${faceField.value}'`,
+          faceField.node,
+        );
+      }
+    }
+
+    const dxField = readNumber(ctx, item, ["dxMm", "dx_mm"]);
+    let dxMm: number | undefined;
+    if (dxField.value !== undefined) {
+      if (dxField.value >= 0 && dxField.value <= CLEAR_OPENING_MM) {
+        dxMm = dxField.value;
+      } else {
+        addError(
+          ctx,
+          "INVALID_MODULE_BAY_OFFSET",
+          `Module bay dxMm must be in [0, ${CLEAR_OPENING_MM}], got ${dxField.value}`,
+          dxField.node,
+        );
+      }
+    }
+
+    const dyField = readNumber(ctx, item, ["dyMm", "dy_mm"]);
+    let dyMm: number | undefined;
+    if (dyField.value !== undefined) {
+      if (dyField.value >= 0 && dyField.value <= MAX_MODULE_DIMENSION_MM) {
+        dyMm = dyField.value;
+      } else {
+        addError(
+          ctx,
+          "INVALID_MODULE_BAY_OFFSET",
+          `Module bay dyMm must be in [0, ${MAX_MODULE_DIMENSION_MM}], got ${dyField.value}`,
+          dyField.node,
+        );
+      }
+    }
+
+    if (idValid && idField.value !== undefined && widthMm !== undefined) {
+      bays.push({
+        id: idField.value,
+        widthMm,
+        ...(heightMm !== undefined ? { heightMm } : {}),
+        ...(maxBaySpan !== undefined ? { maxBaySpan } : {}),
+        ...(acceptedFormFactors !== undefined ? { acceptedFormFactors } : {}),
+        ...(face !== undefined ? { face } : {}),
+        ...(dxMm !== undefined ? { dxMm } : {}),
+        ...(dyMm !== undefined ? { dyMm } : {}),
+      });
+    }
+  }
+
+  return bays;
+}
+
+function parseInstalledModules(
+  ctx: ParseContext,
+  seqNode: Node | undefined,
+): InstalledModuleSpec[] | undefined {
+  if (!seqNode) {
+    return undefined;
+  }
+  if (!isSeq(seqNode)) {
+    addError(ctx, "INVALID_TYPE", "Field 'modules' must be a sequence", seqNode);
+    return undefined;
+  }
+  if (seqNode.items.length > MAX_INSTALLED_MODULES) {
+    addError(
+      ctx,
+      "MAX_INSTALLED_MODULES_EXCEEDED",
+      `Installed module count (${seqNode.items.length}) exceeds maximum of ${MAX_INSTALLED_MODULES}`,
+      seqNode,
+    );
+    return undefined;
+  }
+
+  const modules: InstalledModuleSpec[] = [];
+  for (const item of seqNode.items) {
+    if (!isMap(item)) {
+      addError(ctx, "INVALID_TYPE", "Installed module entry must be a mapping", item);
+      continue;
+    }
+    const pos = posOf(ctx, item);
+    const bayField = readString(ctx, item, ["bay"], true);
+    let bayValid = false;
+    if (bayField.value !== undefined) {
+      if (!isValidId(bayField.value)) {
+        addError(ctx, "INVALID_ID", `Invalid module bay '${bayField.value}'`, bayField.node);
+      } else {
+        bayValid = true;
+      }
+    }
+
+    const slugField = readString(ctx, item, ["slug"]);
+    let slug: string | undefined;
+    if (slugField.value !== undefined) {
+      if (isValidSlug(slugField.value)) {
+        slug = slugField.value;
+      } else {
+        addError(ctx, "INVALID_SLUG", `Invalid module slug '${slugField.value}'`, slugField.node);
+      }
+    }
+
+    const nameField = readString(ctx, item, ["name"]);
+    let name: string | undefined;
+    if (nameField.value !== undefined) {
+      if (isValidSafeLabel(nameField.value)) {
+        name = nameField.value.trim();
+      } else {
+        addError(
+          ctx,
+          "INVALID_MODULE_NAME",
+          "Module name must be 1..64 XML-safe characters without '<', '>', or control characters",
+          nameField.node,
+        );
+      }
+    }
+
+    const widthMm = readBoundedPositiveNumber(
+      ctx,
+      item,
+      ["widthMm", "width_mm"],
+      MAX_MODULE_DIMENSION_MM,
+      "INVALID_MODULE_SIZE",
+    );
+    const heightMm = readBoundedPositiveNumber(
+      ctx,
+      item,
+      ["heightMm", "height_mm"],
+      MAX_MODULE_DIMENSION_MM,
+      "INVALID_MODULE_SIZE",
+    );
+
+    const baySpanField = readNumber(ctx, item, ["baySpan", "bay_span"]);
+    let baySpan: number | undefined;
+    if (baySpanField.value !== undefined) {
+      if (
+        Number.isInteger(baySpanField.value) &&
+        baySpanField.value >= 1 &&
+        baySpanField.value <= MAX_MODULE_BAY_SPAN
+      ) {
+        baySpan = baySpanField.value;
+      } else {
+        addError(
+          ctx,
+          "INVALID_MODULE_BAY_SPAN",
+          `Module baySpan must be an integer in 1..${MAX_MODULE_BAY_SPAN}, got ${baySpanField.value}`,
+          baySpanField.node,
+        );
+      }
+    }
+
+    const formFactorField = readString(ctx, item, ["formFactor", "form_factor"]);
+    let formFactor: string | undefined;
+    if (formFactorField.value !== undefined) {
+      if (isValidSlug(formFactorField.value)) {
+        formFactor = formFactorField.value;
+      } else {
+        addError(
+          ctx,
+          "INVALID_MODULE_FORM_FACTOR",
+          `Invalid module formFactor '${formFactorField.value}'`,
+          formFactorField.node,
+        );
+      }
+    }
+
+    const portsNode = getFieldNode(item, ["ports"]);
+    let ports: PortCoord[] | undefined;
+    if (portsNode) {
+      if (isSeq(portsNode) && portsNode.items.length > MAX_MODULE_PORTS) {
+        addError(
+          ctx,
+          "MAX_MODULE_PORTS_EXCEEDED",
+          `Module port count (${portsNode.items.length}) exceeds maximum of ${MAX_MODULE_PORTS}`,
+          portsNode,
+        );
+      } else {
+        ports = parsePortCoords(ctx, portsNode);
+      }
+    }
+
+    if (bayValid && bayField.value !== undefined) {
+      modules.push({
+        bay: bayField.value,
+        ...(slug !== undefined ? { slug } : {}),
+        ...(name !== undefined ? { name } : {}),
+        ...(widthMm !== undefined ? { widthMm } : {}),
+        ...(heightMm !== undefined ? { heightMm } : {}),
+        ...(baySpan !== undefined ? { baySpan } : {}),
+        ...(formFactor !== undefined ? { formFactor } : {}),
+        ...(ports !== undefined ? { ports } : {}),
+        line: pos.line,
+        column: pos.column,
+      });
+    }
+  }
+
+  return modules;
+}
+
 function parseDevices(
   ctx: ParseContext,
   seqNode: Node | undefined,
@@ -1482,6 +1912,53 @@ function parseDevices(
     const name = readString(ctx, item, ["name"]).value;
     const slug = readString(ctx, item, ["slug"]).value;
     const isFullDepth = readBoolean(ctx, item, ["isFullDepth", "is_full_depth"]).value;
+
+    const widthField = readNumber(ctx, item, ["widthMm", "width_mm"]);
+    let widthMm: number | undefined;
+    if (widthField.value !== undefined) {
+      if (isPositiveFiniteInRange(widthField.value, CLEAR_OPENING_MM)) {
+        widthMm = widthField.value;
+      } else {
+        addError(
+          ctx,
+          "INVALID_DEVICE_WIDTH",
+          `Device widthMm must be in (0, ${CLEAR_OPENING_MM}], got ${widthField.value}`,
+          widthField.node,
+        );
+      }
+    }
+
+    const alignField = readString(ctx, item, ["align"]);
+    let align: DeviceHorizontalAlign | undefined;
+    if (alignField.value !== undefined) {
+      if (VALID_DEVICE_ALIGNS.has(alignField.value)) {
+        align = alignField.value as DeviceHorizontalAlign;
+      } else {
+        addError(
+          ctx,
+          "INVALID_DEVICE_ALIGN",
+          `Invalid device align '${alignField.value}'; expected 'left', 'center', or 'right'`,
+          alignField.node,
+        );
+      }
+    }
+
+    const xOffsetField = readNumber(ctx, item, ["xOffsetMm", "x_offset_mm"]);
+    let xOffsetMm: number | undefined;
+    if (xOffsetField.value !== undefined) {
+      if (xOffsetField.value >= 0 && xOffsetField.value <= CLEAR_OPENING_MM) {
+        xOffsetMm = xOffsetField.value;
+      } else {
+        addError(
+          ctx,
+          "INVALID_DEVICE_OFFSET",
+          `Device xOffsetMm must be in [0, ${CLEAR_OPENING_MM}], got ${xOffsetField.value}`,
+          xOffsetField.node,
+        );
+      }
+    }
+
+    const mountKit = parseMountKit(ctx, getFieldNode(item, ["mountKit", "mount_kit"]));
     const color = validateOptionalColor(ctx, item, ["color"]);
     const imageHref = validateOptionalImageHref(ctx, item, ["imageHref", "image_href", "image"]);
     const rearImageHref = validateOptionalImageHref(ctx, item, [
@@ -1493,6 +1970,8 @@ function parseDevices(
     const driveBays = parseDriveBays(ctx, getFieldNode(item, ["driveBays", "drive_bays"]));
     const pcieSlots = parsePcieSlots(ctx, getFieldNode(item, ["pcieSlots", "pcie_slots"]));
     const cards = parseInstalledCards(ctx, getFieldNode(item, ["cards"]));
+    const moduleBays = parseModuleBays(ctx, getFieldNode(item, ["moduleBays", "module_bays"]));
+    const modules = parseInstalledModules(ctx, getFieldNode(item, ["modules"]));
 
     if (idField.value !== undefined) {
       devices.push({
@@ -1503,6 +1982,10 @@ function parseDevices(
         uHeight,
         face,
         ...(isFullDepth !== undefined ? { isFullDepth } : {}),
+        ...(widthMm !== undefined ? { widthMm } : {}),
+        ...(align !== undefined ? { align } : {}),
+        ...(xOffsetMm !== undefined ? { xOffsetMm } : {}),
+        ...(mountKit !== undefined ? { mountKit } : {}),
         ...(imageHref !== undefined ? { imageHref } : {}),
         ...(rearImageHref !== undefined ? { rearImageHref } : {}),
         ...(color !== undefined ? { color } : {}),
@@ -1510,6 +1993,8 @@ function parseDevices(
         ...(driveBays !== undefined ? { driveBays } : {}),
         ...(pcieSlots !== undefined ? { pcieSlots } : {}),
         ...(cards !== undefined ? { cards } : {}),
+        ...(moduleBays !== undefined ? { moduleBays } : {}),
+        ...(modules !== undefined ? { modules } : {}),
         line: pos.line,
         column: pos.column,
       });

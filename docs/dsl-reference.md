@@ -198,6 +198,91 @@ The router validates every cable automatically and surfaces diagnostics in both 
 | `DRIVE_FORM_FACTOR_INCOMPATIBLE` | `error` | 3.5" drive in 2.5" bay, or 2.5" drive in 3.5" bay without `adapter: 2.5-to-3.5-caddy` |
 | `DRIVE_INTERFACE_INCOMPATIBLE` | `error` | Drive interface (`sata`, `sas`, `nvme`) not in bay `supportedInterfaces` |
 | `DRIVE_SPEED_MISMATCH` | `warning` | Drive speed or PCIe generation/lanes exceeds bay backplane limits |
+| `DEVICE_WIDTH_OVERFLOW` | `error` | Sub-width device horizontal span (`xOffsetMm + widthMm`) exceeds the 19" clear opening (`450.85 mm`) |
+| `DEVICE_HORIZONTAL_COLLISION` | `error` | Two devices overlap horizontally on the same U and face (including a full-width device or `spansFullWidth: true` mount kit) |
+| `DEVICE_UNSUPPORTED_MOUNT` | `warning` | Sub-width device placed directly in a rack U with no `mountKit` |
+| `MODULE_BAY_UNKNOWN` | `error` | Installed module references a `bay` ID not defined in `moduleBays` |
+| `MODULE_FORM_FACTOR_INCOMPATIBLE` | `error` | Module `formFactor` is not listed in the bay's `acceptedFormFactors` |
+| `MODULE_SIZE_OVERFLOW` | `error` | Module `widthMm`/`heightMm` exceeds bay capacity, or `baySpan` exceeds `maxBaySpan` or contiguous bays |
+| `MODULE_BAY_COLLISION` | `error` | Two modules occupy the same bay or overlapping bay spans |
+
+## Sub-Width Devices, Mount Kits & Shared-U Placement
+
+Devices narrower than the 19" clear opening (`450.85 mm`) can declare `widthMm`, horizontal positioning (`align: left | center | right` or explicit `xOffsetMm`), and an optional `mountKit`:
+
+```yaml
+devices:
+  - id: sw-compact
+    name: Compact 16P Switch
+    slug: generic-switch-16p-compact   # built-in widthMm: 325
+    uStart: 6
+    uHeight: 1
+    face: front
+    align: left
+    mountKit: extended-ear             # shorthand: rack-ears | extended-ear | shelf
+  - id: sw-half-l
+    name: Half Switch A
+    slug: generic-switch-8p-halfwidth  # built-in widthMm: 210
+    uStart: 5
+    uHeight: 1
+    face: front
+    align: left
+    mountKit:
+      style: rack-ears
+      earSide: left
+      spansFullWidth: false
+  - id: sw-half-r
+    name: Half Switch B
+    slug: generic-switch-8p-halfwidth
+    uStart: 5
+    uHeight: 1
+    face: front
+    align: right
+    mountKit: rack-ears
+```
+
+- **Shared-U placement**: Multiple sub-width devices can share the same U and face when their `[xStart, xEnd]` spans do not overlap, fit within `[0, 450.85]`, and no device in that U has `spansFullWidth: true` (the default for `extended-ear`).
+- **Port alignment**: Ports on sub-width devices resolve relative to the chassis's rendered `(bodyXMm, widthMm)` so cable endpoints land accurately on the sub-width faceplate.
+- **Graceful progressive fallback**: Omitting `widthMm` and `mountKit` preserves full 19" width behavior identically to earlier versions.
+
+## Rack-Mount Carrier Trays (`moduleBays` & `modules`)
+
+Carrier trays declare horizontal `moduleBays` and populate them with `modules[]`. Installed module ports are addressable as `<deviceId>:<bayId>/<portId>` (for example, `kvm-tray:bay-1/hdmi0`) and participate in full cable compatibility checks and 2.5D routing:
+
+```yaml
+devices:
+  - id: kvm-tray
+    name: 1U 4-Bay KVM Carrier Tray
+    slug: generic-1u-module-tray-4bay
+    uStart: 4
+    uHeight: 1
+    face: front
+    modules:
+      - bay: bay-1
+        slug: generic-mini-kvm
+        name: KVM-01
+      - bay: bay-2
+        slug: generic-mini-compute
+        name: Edge-01
+cables:
+  - id: c-kvm-net
+    type: cat6
+    from: kvm-tray:bay-1/eth0
+    to: sw-compact:eth1
+```
+
+### Built-In Generic Sub-Width, Carrier Tray & Datacenter Catalog
+
+| Slug | Kind | Details |
+| :--- | :--- | :--- |
+| `generic-switch-16p-compact` | Device (1U, `325 mm`) | 16x RJ45 PoE + 2x SFP+ 10G; pairs with `mountKit: extended-ear` |
+| `generic-switch-8p-halfwidth` | Device (1U, `210 mm`) | 8x RJ45 1G; two fit side-by-side in 1U with `mountKit: rack-ears` or `shelf` |
+| `generic-1u-module-tray-4bay` | Carrier Tray (1U) | 4 bays (`bay-1`..`bay-4`, `108 mm` each), accepts `compact-kvm` and `mini-module` |
+| `generic-mini-kvm` | Module (`100 mm`) | `formFactor: compact-kvm`; ports `hdmi0`, `usb0` (USB-C), `eth0` (RJ45) |
+| `generic-mini-compute` | Module (`100 mm`) | `formFactor: mini-module`; ports `eth0` (2.5G RJ45), `hdmi0`, `usb0` (USB-A) |
+| `generic-router-1u` | Device (1U) | 2x WAN SFP+, 8x LAN RJ45, 2x SFP+, console, dual C14 PSUs |
+| `generic-jbod-4u` | Device (4U) | 24x 3.5" SAS/SATA drive bays, 4x rear Mini-SAS ports, dual C14 PSUs |
+| `generic-ups-4u` | Device (4U) | 8x rear C13 outlets, management RJ45, C20 inlet |
 
 ## Cable-Management Hardware Kinds
 

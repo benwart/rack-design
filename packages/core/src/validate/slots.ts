@@ -1,11 +1,22 @@
 import {
+  computeModuleBayGeometries,
   computePcieSlotGeometries,
   createDefaultRegistry,
   type DeviceRegistry,
+  type ModuleBayGeometry,
   type PcieSlotGeometry,
+  RAIL_WIDTH_MM,
+  resolveDeviceHorizontalSpan,
+  resolveDeviceModuleBays,
   resolveDevicePcieSlots,
 } from "../registry/index.js";
-import { PANEL_WIDTH_MM, sideChannelWidthMm, U_HEIGHT_MM, uToTopYMm } from "../standards.js";
+import {
+  CLEAR_OPENING_MM,
+  PANEL_WIDTH_MM,
+  sideChannelWidthMm,
+  U_HEIGHT_MM,
+  uToTopYMm,
+} from "../standards.js";
 import type {
   DevicePlacement,
   Diagnostic,
@@ -302,14 +313,277 @@ function validateDeviceDriveBays(
   }
 }
 
+function validateSubWidthPlacements(
+  rack: RackSpec,
+  registry: DeviceRegistry,
+  diagnostics: Diagnostic[],
+): void {
+  const panelLeftMm = sideChannelWidthMm(rack.widthMm);
+  const clearLeftMm = panelLeftMm + RAIL_WIDTH_MM;
+
+  const spans = rack.devices.map((device) => {
+    const metadata = device.slug ? registry.getMetadata(device.slug) : undefined;
+    return resolveDeviceHorizontalSpan(device, panelLeftMm, metadata);
+  });
+
+  for (let i = 0; i < rack.devices.length; i++) {
+    const device = rack.devices[i];
+    const span = spans[i];
+    if (!device || !span) {
+      continue;
+    }
+
+    if (span.isSubWidth) {
+      const topYMm = uToTopYMm(rack.uTotal, device.uStart, device.uHeight);
+      const heightMm = device.uHeight * U_HEIGHT_MM;
+      const loc = {
+        xMm: Number(
+          Math.min(
+            clearLeftMm + CLEAR_OPENING_MM - 8,
+            Math.max(clearLeftMm + 8, span.bodyXMm + span.widthMm / 2),
+          ).toFixed(3),
+        ),
+        yMm: Number((topYMm + heightMm / 2).toFixed(3)),
+        face: device.face,
+      };
+
+      if (span.xStartMm < -1e-6 || span.xEndMm > CLEAR_OPENING_MM + 1e-6) {
+        diagnostics.push({
+          severity: "error",
+          code: "DEVICE_WIDTH_OVERFLOW",
+          message: `Device "${device.id}" horizontal span [${span.xStartMm}..${span.xEndMm} mm] exceeds 19" clear opening (0..${CLEAR_OPENING_MM} mm).`,
+          location: loc,
+          ...(device.line !== undefined ? { line: device.line } : {}),
+          ...(device.column !== undefined ? { column: device.column } : {}),
+        });
+      }
+
+      if (!span.mountKit) {
+        diagnostics.push({
+          severity: "warning",
+          code: "DEVICE_UNSUPPORTED_MOUNT",
+          message: `Sub-width device "${device.id}" (${span.widthMm} mm) has no mountKit; add a mountKit (rack-ears, extended-ear, shelf) or place it in a carrier tray.`,
+          location: loc,
+          ...(device.line !== undefined ? { line: device.line } : {}),
+          ...(device.column !== undefined ? { column: device.column } : {}),
+        });
+      }
+    }
+  }
+
+  for (let i = 0; i < rack.devices.length; i++) {
+    const a = rack.devices[i];
+    const spanA = spans[i];
+    if (!a || !spanA) {
+      continue;
+    }
+    const aEnd = a.uStart + a.uHeight - 1;
+    const occAStart = spanA.spansFullWidth ? 0 : spanA.xStartMm;
+    const occAEnd = spanA.spansFullWidth ? CLEAR_OPENING_MM : spanA.xEndMm;
+
+    for (let j = i + 1; j < rack.devices.length; j++) {
+      const b = rack.devices[j];
+      const spanB = spans[j];
+      if (!b || !spanB) {
+        continue;
+      }
+      if (a.face !== b.face) {
+        continue;
+      }
+      const bEnd = b.uStart + b.uHeight - 1;
+      const uOverlapStart = Math.max(a.uStart, b.uStart);
+      const uOverlapEnd = Math.min(aEnd, bEnd);
+      if (uOverlapStart > uOverlapEnd) {
+        continue;
+      }
+
+      const occBStart = spanB.spansFullWidth ? 0 : spanB.xStartMm;
+      const occBEnd = spanB.spansFullWidth ? CLEAR_OPENING_MM : spanB.xEndMm;
+
+      if (occAStart < occBEnd - 1e-6 && occBStart < occAEnd - 1e-6) {
+        const overlapXStart = Math.max(occAStart, occBStart);
+        const overlapXEnd = Math.min(occAEnd, occBEnd);
+        const overlapMidX = clearLeftMm + (overlapXStart + overlapXEnd) / 2;
+        const overlapTopY = uToTopYMm(rack.uTotal, uOverlapStart, uOverlapEnd - uOverlapStart + 1);
+        const overlapH = (uOverlapEnd - uOverlapStart + 1) * U_HEIGHT_MM;
+        const reason =
+          spanA.spansFullWidth && spanA.isSubWidth
+            ? ` (device "${a.id}" mountKit spans full 19" width)`
+            : spanB.spansFullWidth && spanB.isSubWidth
+              ? ` (device "${b.id}" mountKit spans full 19" width)`
+              : "";
+        diagnostics.push({
+          severity: "error",
+          code: "DEVICE_HORIZONTAL_COLLISION",
+          message: `Device "${b.id}" collides horizontally with "${a.id}" on ${a.face} face at U${uOverlapStart}${uOverlapEnd > uOverlapStart ? `..U${uOverlapEnd}` : ""}${reason}.`,
+          location: {
+            xMm: Number(overlapMidX.toFixed(3)),
+            yMm: Number((overlapTopY + overlapH / 2).toFixed(3)),
+            face: a.face,
+          },
+          ...(b.line !== undefined ? { line: b.line } : {}),
+          ...(b.column !== undefined ? { column: b.column } : {}),
+        });
+      }
+    }
+  }
+}
+
+function validateDeviceModules(
+  rack: RackSpec,
+  device: DevicePlacement,
+  registry: DeviceRegistry,
+  diagnostics: Diagnostic[],
+): void {
+  if (!device.modules || device.modules.length === 0) {
+    return;
+  }
+
+  const metadata = device.slug ? registry.getMetadata(device.slug) : undefined;
+  const moduleBays = resolveDeviceModuleBays(device, metadata);
+  const panelLeftMm = sideChannelWidthMm(rack.widthMm);
+  const span = resolveDeviceHorizontalSpan(device, panelLeftMm, metadata);
+  const deviceTopYMm = uToTopYMm(rack.uTotal, device.uStart, device.uHeight);
+  const deviceHeightMm = device.uHeight * U_HEIGHT_MM;
+  const bayBodyLeft = span.isSubWidth ? span.bodyXMm : panelLeftMm + RAIL_WIDTH_MM;
+  const bayBodyWidth = span.isSubWidth ? span.widthMm : CLEAR_OPENING_MM;
+
+  const bayGeoms = computeModuleBayGeometries({
+    bays: moduleBays,
+    bodyLeftMm: bayBodyLeft,
+    bodyWidthMm: bayBodyWidth,
+    deviceTopYMm,
+    deviceHeightMm,
+    defaultFace: device.face,
+  });
+  const geomById = new Map<string, ModuleBayGeometry>(bayGeoms.map((g) => [g.bay.id, g]));
+  const occupiedByBayId = new Map<string, string>();
+
+  for (const mod of device.modules) {
+    const bayGeom = geomById.get(mod.bay);
+    if (!bayGeom) {
+      diagnostics.push({
+        severity: "error",
+        code: "MODULE_BAY_UNKNOWN",
+        message: `Device "${device.id}" module "${mod.name ?? mod.slug ?? mod.bay}" references unknown module bay "${mod.bay}".`,
+        location: deviceCenterLocation(rack, device, device.face),
+        ...(mod.line !== undefined ? { line: mod.line } : {}),
+        ...(mod.column !== undefined ? { column: mod.column } : {}),
+      });
+      continue;
+    }
+
+    const catalog = mod.slug ? registry.getModule(mod.slug) : undefined;
+    const modLabel = mod.name ?? catalog?.name ?? mod.slug ?? mod.bay;
+    const baySpan = mod.baySpan ?? catalog?.baySpan ?? 1;
+    const modWidthMm = mod.widthMm ?? catalog?.widthMm;
+    const modHeightMm = mod.heightMm ?? catalog?.heightMm;
+    const formFactor = mod.formFactor ?? catalog?.formFactor;
+    const loc = { xMm: bayGeom.cxMm, yMm: bayGeom.cyMm, face: bayGeom.face };
+
+    if (
+      bayGeom.bay.acceptedFormFactors !== undefined &&
+      bayGeom.bay.acceptedFormFactors.length > 0 &&
+      formFactor !== undefined &&
+      !bayGeom.bay.acceptedFormFactors.includes(formFactor)
+    ) {
+      diagnostics.push({
+        severity: "error",
+        code: "MODULE_FORM_FACTOR_INCOMPATIBLE",
+        message: `Module "${modLabel}" (formFactor "${formFactor}") in "${device.id}" bay "${bayGeom.bay.id}" is incompatible with acceptedFormFactors [${bayGeom.bay.acceptedFormFactors.join(", ")}].`,
+        location: loc,
+        ...(mod.line !== undefined ? { line: mod.line } : {}),
+        ...(mod.column !== undefined ? { column: mod.column } : {}),
+      });
+    }
+
+    const contiguous: ModuleBayGeometry[] = [bayGeom];
+    for (let offset = 1; offset < baySpan; offset++) {
+      const next = bayGeoms[bayGeom.index + offset];
+      if (next && next.face === bayGeom.face) {
+        contiguous.push(next);
+      } else {
+        break;
+      }
+    }
+
+    if (bayGeom.bay.maxBaySpan !== undefined && baySpan > bayGeom.bay.maxBaySpan) {
+      diagnostics.push({
+        severity: "error",
+        code: "MODULE_SIZE_OVERFLOW",
+        message: `Module "${modLabel}" on "${device.id}" requires ${baySpan} bays, exceeding "${bayGeom.bay.id}" maxBaySpan of ${bayGeom.bay.maxBaySpan}.`,
+        location: loc,
+        ...(mod.line !== undefined ? { line: mod.line } : {}),
+        ...(mod.column !== undefined ? { column: mod.column } : {}),
+      });
+    } else if (contiguous.length < baySpan) {
+      diagnostics.push({
+        severity: "error",
+        code: "MODULE_SIZE_OVERFLOW",
+        message: `Module "${modLabel}" on "${device.id}" requires ${baySpan} contiguous bays from "${bayGeom.bay.id}", but only ${contiguous.length} available.`,
+        location: loc,
+        ...(mod.line !== undefined ? { line: mod.line } : {}),
+        ...(mod.column !== undefined ? { column: mod.column } : {}),
+      });
+    }
+
+    const firstBay = contiguous[0] ?? bayGeom;
+    const lastBay = contiguous[contiguous.length - 1] ?? bayGeom;
+    const spanCapacityWidth = Math.max(
+      firstBay.widthMm,
+      lastBay.xMm + lastBay.widthMm - firstBay.xMm,
+    );
+
+    if (modWidthMm !== undefined && modWidthMm > spanCapacityWidth + 1e-6) {
+      diagnostics.push({
+        severity: "error",
+        code: "MODULE_SIZE_OVERFLOW",
+        message: `Module "${modLabel}" width (${modWidthMm} mm) on "${device.id}" exceeds bay "${bayGeom.bay.id}" capacity (${Number(spanCapacityWidth.toFixed(2))} mm).`,
+        location: loc,
+        ...(mod.line !== undefined ? { line: mod.line } : {}),
+        ...(mod.column !== undefined ? { column: mod.column } : {}),
+      });
+    }
+
+    if (modHeightMm !== undefined && modHeightMm > bayGeom.heightMm + 1e-6) {
+      diagnostics.push({
+        severity: "error",
+        code: "MODULE_SIZE_OVERFLOW",
+        message: `Module "${modLabel}" height (${modHeightMm} mm) on "${device.id}" exceeds bay "${bayGeom.bay.id}" capacity (${Number(bayGeom.heightMm.toFixed(2))} mm).`,
+        location: loc,
+        ...(mod.line !== undefined ? { line: mod.line } : {}),
+        ...(mod.column !== undefined ? { column: mod.column } : {}),
+      });
+    }
+
+    for (const spanned of contiguous) {
+      const existing = occupiedByBayId.get(spanned.bay.id);
+      if (existing !== undefined) {
+        diagnostics.push({
+          severity: "error",
+          code: "MODULE_BAY_COLLISION",
+          message: `Module "${modLabel}" on "${device.id}" collides with "${existing}" in module bay "${spanned.bay.id}".`,
+          location: { xMm: spanned.cxMm, yMm: spanned.cyMm, face: spanned.face },
+          ...(mod.line !== undefined ? { line: mod.line } : {}),
+          ...(mod.column !== undefined ? { column: mod.column } : {}),
+        });
+      } else {
+        occupiedByBayId.set(spanned.bay.id, modLabel);
+      }
+    }
+  }
+}
+
 export function validateDeviceSlots(
   rack: RackSpec,
   registry: DeviceRegistry = createDefaultRegistry(),
 ): Diagnostic[] {
   const diagnostics: Diagnostic[] = [];
+  validateSubWidthPlacements(rack, registry, diagnostics);
   for (const device of rack.devices) {
     validateDevicePcieCards(rack, device, registry, diagnostics);
     validateDeviceDriveBays(rack, device, registry, diagnostics);
+    validateDeviceModules(rack, device, registry, diagnostics);
   }
   return diagnostics;
 }

@@ -36,6 +36,15 @@ export interface RackThemeTokens {
   readonly pcieCardBg: string;
   readonly pcieCardStroke: string;
   readonly pcieCardAccent: string;
+  readonly mountKitBg: string;
+  readonly mountKitStroke: string;
+  readonly mountKitSlot: string;
+  readonly moduleBayBg: string;
+  readonly moduleBayStroke: string;
+  readonly moduleBg: string;
+  readonly moduleStroke: string;
+  readonly moduleAccent: string;
+  readonly moduleText: string;
   readonly cableHalo: string;
   readonly hwFill: string;
   readonly hwStroke: string;
@@ -99,6 +108,15 @@ export const THEME_PALETTE: Readonly<{
     pcieCardBg: "#0f172a",
     pcieCardStroke: "#94a3b8",
     pcieCardAccent: "#38bdf8",
+    mountKitBg: "#64748b",
+    mountKitStroke: "#334155",
+    mountKitSlot: "#1e293b",
+    moduleBayBg: "#162032",
+    moduleBayStroke: "#64748b",
+    moduleBg: "#0f172a",
+    moduleStroke: "#94a3b8",
+    moduleAccent: "#38bdf8",
+    moduleText: "#f1f5f9",
     cableHalo: "#f8fafc",
     hwFill: "#e2e8f0",
     hwStroke: "#64748b",
@@ -165,6 +183,15 @@ export const THEME_PALETTE: Readonly<{
     pcieCardBg: "#0b1120",
     pcieCardStroke: "#94a3b8",
     pcieCardAccent: "#38bdf8",
+    mountKitBg: "#475569",
+    mountKitStroke: "#94a3b8",
+    mountKitSlot: "#1e293b",
+    moduleBayBg: "#172033",
+    moduleBayStroke: "#64748b",
+    moduleBg: "#0b1120",
+    moduleStroke: "#cbd5e1",
+    moduleAccent: "#38bdf8",
+    moduleText: "#f8fafc",
     cableHalo: "#0f172a",
     hwFill: "#263348",
     hwStroke: "#64748b",
@@ -245,6 +272,15 @@ function formatThemeVars(tokens: RackThemeTokens): string[] {
     `  --rack-pcie-card-bg: ${tokens.pcieCardBg};`,
     `  --rack-pcie-card-stroke: ${tokens.pcieCardStroke};`,
     `  --rack-pcie-card-accent: ${tokens.pcieCardAccent};`,
+    `  --rack-mount-kit-bg: ${tokens.mountKitBg};`,
+    `  --rack-mount-kit-stroke: ${tokens.mountKitStroke};`,
+    `  --rack-mount-kit-slot: ${tokens.mountKitSlot};`,
+    `  --rack-module-bay-bg: ${tokens.moduleBayBg};`,
+    `  --rack-module-bay-stroke: ${tokens.moduleBayStroke};`,
+    `  --rack-module-bg: ${tokens.moduleBg};`,
+    `  --rack-module-stroke: ${tokens.moduleStroke};`,
+    `  --rack-module-accent: ${tokens.moduleAccent};`,
+    `  --rack-module-text: ${tokens.moduleText};`,
     `  --rack-cable-halo: ${tokens.cableHalo};`,
     `  --rack-hw-fill: ${tokens.hwFill};`,
     `  --rack-hw-stroke: ${tokens.hwStroke};`,

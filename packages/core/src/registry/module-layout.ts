@@ -1,0 +1,249 @@
+import type {
+  DeviceMetadata,
+  DevicePlacement,
+  InstalledModuleSpec,
+  ModuleBaySpec,
+  ModuleSpec,
+  PortCoord,
+  ResolvedPort,
+  ViewFace,
+} from "../types.js";
+
+export interface ModuleBayGeometry {
+  readonly bay: ModuleBaySpec;
+  readonly index: number;
+  readonly face: ViewFace;
+  readonly xMm: number;
+  readonly yMm: number;
+  readonly widthMm: number;
+  readonly heightMm: number;
+  readonly cxMm: number;
+  readonly cyMm: number;
+}
+
+export interface ResolvedInstalledModule {
+  readonly module: InstalledModuleSpec;
+  readonly bayGeometry: ModuleBayGeometry;
+  readonly occupiedBayIds: readonly string[];
+  readonly name: string;
+  readonly baySpan: number;
+  readonly widthMm: number;
+  readonly heightMm: number;
+  readonly formFactor?: string;
+  /** Rendered box coordinates inside the carrier tray. */
+  readonly xMm: number;
+  readonly yMm: number;
+  readonly renderWidthMm: number;
+  readonly renderHeightMm: number;
+  readonly ports: readonly PortCoord[];
+}
+
+export function resolveDeviceModuleBays(
+  device: DevicePlacement,
+  metadata?: DeviceMetadata,
+): readonly ModuleBaySpec[] {
+  return device.moduleBays ?? metadata?.moduleBays ?? [];
+}
+
+export function computeModuleBayGeometries(params: {
+  readonly bays: readonly ModuleBaySpec[];
+  readonly bodyLeftMm: number;
+  readonly bodyWidthMm: number;
+  readonly deviceTopYMm: number;
+  readonly deviceHeightMm: number;
+  readonly defaultFace?: ViewFace;
+}): readonly ModuleBayGeometry[] {
+  const defaultFace: ViewFace = params.defaultFace ?? "front";
+
+  // Precompute centered auto-layout X positions per face for bays without explicit dxMm
+  const autoByFace = new Map<ViewFace, { index: number; widthMm: number }[]>();
+  for (let i = 0; i < params.bays.length; i++) {
+    const bay = params.bays[i];
+    if (!bay || bay.dxMm !== undefined) {
+      continue;
+    }
+    const face = bay.face ?? defaultFace;
+    const list = autoByFace.get(face) ?? [];
+    list.push({ index: i, widthMm: bay.widthMm });
+    autoByFace.set(face, list);
+  }
+
+  const autoXByIndex = new Map<number, number>();
+  for (const list of autoByFace.values()) {
+    const count = list.length;
+    if (count === 0) {
+      continue;
+    }
+    const totalW = list.reduce((sum, entry) => sum + entry.widthMm, 0);
+    const gap = Math.min(8, Math.max(0, (params.bodyWidthMm - totalW) / (count + 1)));
+    const groupW = totalW + gap * Math.max(0, count - 1);
+    let cursorX = params.bodyLeftMm + Math.max(0, (params.bodyWidthMm - groupW) / 2);
+    for (const entry of list) {
+      autoXByIndex.set(entry.index, cursorX);
+      cursorX += entry.widthMm + gap;
+    }
+  }
+
+  const results: ModuleBayGeometry[] = [];
+  for (let i = 0; i < params.bays.length; i++) {
+    const bay = params.bays[i];
+    if (!bay) {
+      continue;
+    }
+    const face = bay.face ?? defaultFace;
+    const maxHeight = Math.max(8, params.deviceHeightMm - 6);
+    const heightMm = Math.min(maxHeight, bay.heightMm ?? Math.max(12, params.deviceHeightMm - 8));
+    const xMm =
+      bay.dxMm !== undefined
+        ? params.bodyLeftMm + bay.dxMm
+        : (autoXByIndex.get(i) ?? params.bodyLeftMm);
+    const yMm =
+      bay.dyMm !== undefined
+        ? params.deviceTopYMm + bay.dyMm
+        : params.deviceTopYMm + (params.deviceHeightMm - heightMm) / 2;
+
+    results.push({
+      bay,
+      index: i,
+      face,
+      xMm: Number(xMm.toFixed(3)),
+      yMm: Number(yMm.toFixed(3)),
+      widthMm: Number(bay.widthMm.toFixed(3)),
+      heightMm: Number(heightMm.toFixed(3)),
+      cxMm: Number((xMm + bay.widthMm / 2).toFixed(3)),
+      cyMm: Number((yMm + heightMm / 2).toFixed(3)),
+    });
+  }
+
+  return results;
+}
+
+export function resolveInstalledModules(params: {
+  readonly device: DevicePlacement;
+  readonly bayGeometries: readonly ModuleBayGeometry[];
+  readonly resolveModule: (slug: string) => ModuleSpec | undefined;
+}): readonly ResolvedInstalledModule[] {
+  if (!params.device.modules || params.device.modules.length === 0) {
+    return [];
+  }
+
+  const geomById = new Map<string, ModuleBayGeometry>(
+    params.bayGeometries.map((g) => [g.bay.id, g]),
+  );
+
+  const resolved: ResolvedInstalledModule[] = [];
+  for (const mod of params.device.modules) {
+    const bayGeom = geomById.get(mod.bay);
+    if (!bayGeom) {
+      continue;
+    }
+    const catalog = mod.slug ? params.resolveModule(mod.slug) : undefined;
+    const name = mod.name ?? catalog?.name ?? mod.slug ?? mod.bay;
+    const baySpan = mod.baySpan ?? catalog?.baySpan ?? 1;
+    const formFactor = mod.formFactor ?? catalog?.formFactor;
+    const ports = mod.ports ?? catalog?.ports ?? [];
+
+    const contiguous: ModuleBayGeometry[] = [bayGeom];
+    for (let offset = 1; offset < baySpan; offset++) {
+      const nextGeom = params.bayGeometries[bayGeom.index + offset];
+      if (nextGeom && nextGeom.face === bayGeom.face) {
+        contiguous.push(nextGeom);
+      } else {
+        break;
+      }
+    }
+
+    const firstBay = contiguous[0] ?? bayGeom;
+    const lastBay = contiguous[contiguous.length - 1] ?? bayGeom;
+    const spanWidthMm = Math.max(firstBay.widthMm, lastBay.xMm + lastBay.widthMm - firstBay.xMm);
+    const widthMm = mod.widthMm ?? catalog?.widthMm ?? spanWidthMm;
+    const heightMm = mod.heightMm ?? catalog?.heightMm ?? firstBay.heightMm;
+
+    const renderWidthMm = Math.min(widthMm, spanWidthMm);
+    const renderHeightMm = Math.min(heightMm, firstBay.heightMm);
+    const xMm = firstBay.xMm + (spanWidthMm - renderWidthMm) / 2;
+    const yMm = firstBay.yMm + (firstBay.heightMm - renderHeightMm) / 2;
+
+    resolved.push({
+      module: mod,
+      bayGeometry: bayGeom,
+      occupiedBayIds: contiguous.map((g) => g.bay.id),
+      name,
+      baySpan,
+      widthMm: Number(widthMm.toFixed(3)),
+      heightMm: Number(heightMm.toFixed(3)),
+      ...(formFactor !== undefined ? { formFactor } : {}),
+      xMm: Number(xMm.toFixed(3)),
+      yMm: Number(yMm.toFixed(3)),
+      renderWidthMm: Number(renderWidthMm.toFixed(3)),
+      renderHeightMm: Number(renderHeightMm.toFixed(3)),
+      ports,
+    });
+  }
+
+  return resolved;
+}
+
+export function resolveModulePorts(
+  deviceId: string,
+  installed: ResolvedInstalledModule,
+): readonly ResolvedPort[] {
+  const count = installed.ports.length;
+  if (count === 0) {
+    return [];
+  }
+
+  const face = installed.bayGeometry.face;
+  const resolved: ResolvedPort[] = [];
+
+  for (let i = 0; i < count; i++) {
+    const coord = installed.ports[i];
+    if (!coord) {
+      continue;
+    }
+
+    let xMm: number;
+    if (coord.dxMm !== undefined || coord.nx !== undefined) {
+      const localX =
+        coord.dxMm !== undefined ? coord.dxMm : (coord.nx ?? 0.5) * installed.renderWidthMm;
+      xMm = installed.xMm + Math.min(Math.max(localX, 4), Math.max(4, installed.renderWidthMm - 4));
+    } else {
+      const margin = Math.min(18, installed.renderWidthMm / (count + 1));
+      const usable = Math.max(0, installed.renderWidthMm - 2 * margin);
+      xMm =
+        count === 1
+          ? installed.xMm + installed.renderWidthMm / 2
+          : installed.xMm + margin + (i * usable) / (count - 1);
+    }
+
+    let yMm: number;
+    if (coord.dyMm !== undefined || coord.ny !== undefined) {
+      const localY =
+        coord.dyMm !== undefined ? coord.dyMm : (coord.ny ?? 0.62) * installed.renderHeightMm;
+      yMm =
+        installed.yMm + Math.min(Math.max(localY, 4), Math.max(4, installed.renderHeightMm - 4));
+    } else {
+      yMm = installed.yMm + installed.renderHeightMm * 0.64;
+    }
+
+    const qualifiedPortId = `${installed.module.bay}/${coord.portId}`;
+    resolved.push({
+      key: `${deviceId}:${qualifiedPortId}`,
+      deviceId,
+      portId: qualifiedPortId,
+      face,
+      xMm: Number(xMm.toFixed(3)),
+      yMm: Number(yMm.toFixed(3)),
+      exitDir: coord.exitDir ?? "out",
+      ...(coord.connector !== undefined ? { connector: coord.connector } : {}),
+      ...(coord.category !== undefined ? { category: coord.category } : {}),
+      ...(coord.supportedCables !== undefined ? { supportedCables: coord.supportedCables } : {}),
+      ...(coord.maxSpeedGbps !== undefined ? { maxSpeedGbps: coord.maxSpeedGbps } : {}),
+      ...(coord.maxPowerWatts !== undefined ? { maxPowerWatts: coord.maxPowerWatts } : {}),
+      ...(coord.poeWatts !== undefined ? { poeWatts: coord.poeWatts } : {}),
+      ...(coord.maxBandwidthGbps !== undefined ? { maxBandwidthGbps: coord.maxBandwidthGbps } : {}),
+    });
+  }
+
+  return resolved;
+}

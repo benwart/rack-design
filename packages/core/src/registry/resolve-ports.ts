@@ -1,4 +1,4 @@
-import { PANEL_WIDTH_MM, sideChannelWidthMm, U_HEIGHT_MM, uToTopYMm } from "../standards.js";
+import { CLEAR_OPENING_MM, sideChannelWidthMm, U_HEIGHT_MM, uToTopYMm } from "../standards.js";
 import type {
   DeviceMetadata,
   DevicePlacement,
@@ -9,18 +9,31 @@ import type {
   ViewFace,
 } from "../types.js";
 import {
+  computeModuleBayGeometries,
+  resolveDeviceModuleBays,
+  resolveInstalledModules,
+  resolveModulePorts,
+} from "./module-layout.js";
+import {
   computePcieSlotGeometries,
   resolveCardPorts,
   resolveDevicePcieSlots,
   resolveInstalledCards,
 } from "./pcie-layout.js";
 import { createDefaultRegistry, type DeviceRegistry } from "./registry.js";
+import {
+  RAIL_WIDTH_MM,
+  type ResolvedDeviceHorizontalSpan,
+  resolveDeviceHorizontalSpan,
+} from "./subwidth-layout.js";
 
 const EDGE_MARGIN_MM = 28;
 
 function synthesizeCoordsFromMetadata(
   meta: DeviceMetadata,
   defaultFace: ViewFace,
+  refWidthMm: number,
+  isSubWidth: boolean,
 ): readonly PortCoord[] {
   const specs: DevicePortSpec[] = [
     ...meta.interfaces,
@@ -44,20 +57,21 @@ function synthesizeCoordsFromMetadata(
     byFace.get(face)?.push(spec);
   }
 
+  const edgeMargin = isSubWidth ? Math.min(16, refWidthMm * 0.08) : EDGE_MARGIN_MM;
   const coords: PortCoord[] = [];
   for (const [face, faceSpecs] of byFace.entries()) {
     const count = faceSpecs.length;
     if (count === 0) {
       continue;
     }
-    const usableWidth = PANEL_WIDTH_MM - 2 * EDGE_MARGIN_MM;
+    const usableWidth = Math.max(0, refWidthMm - 2 * edgeMargin);
     const step = count === 1 ? 0 : usableWidth / (count - 1);
     for (let i = 0; i < count; i++) {
       const spec = faceSpecs[i];
       if (!spec) {
         continue;
       }
-      const dxMm = count === 1 ? PANEL_WIDTH_MM / 2 : EDGE_MARGIN_MM + i * step;
+      const dxMm = count === 1 ? refWidthMm / 2 : edgeMargin + i * step;
       coords.push({
         portId: spec.name,
         face,
@@ -80,6 +94,7 @@ function synthesizeCoordsFromMetadata(
 function collectDevicePortCoords(
   device: DevicePlacement,
   registry: DeviceRegistry,
+  span: ResolvedDeviceHorizontalSpan,
 ): readonly PortCoord[] {
   const merged = new Map<string, PortCoord>();
 
@@ -92,7 +107,12 @@ function collectDevicePortCoords(
     } else {
       const meta = registry.getMetadata(device.slug);
       if (meta) {
-        for (const port of synthesizeCoordsFromMetadata(meta, device.face)) {
+        for (const port of synthesizeCoordsFromMetadata(
+          meta,
+          device.face,
+          span.widthMm,
+          span.isSubWidth,
+        )) {
           merged.set(port.portId, port);
         }
       }
@@ -111,7 +131,8 @@ function collectDevicePortCoords(
 function resolveCoord(
   device: DevicePlacement,
   coord: PortCoord,
-  panelLeftMm: number,
+  originXMm: number,
+  refWidthMm: number,
   deviceTopYMm: number,
   deviceHeightMm: number,
 ): ResolvedPort {
@@ -119,8 +140,8 @@ function resolveCoord(
     coord.dxMm !== undefined
       ? coord.dxMm
       : coord.nx !== undefined
-        ? coord.nx * PANEL_WIDTH_MM
-        : PANEL_WIDTH_MM / 2;
+        ? coord.nx * refWidthMm
+        : refWidthMm / 2;
   const localY =
     coord.dyMm !== undefined
       ? coord.dyMm
@@ -134,7 +155,7 @@ function resolveCoord(
     deviceId: device.id,
     portId: coord.portId,
     face: coord.face,
-    xMm: Number((panelLeftMm + localX).toFixed(3)),
+    xMm: Number((originXMm + localX).toFixed(3)),
     yMm: Number((deviceTopYMm + localY).toFixed(3)),
     exitDir: coord.exitDir ?? "out",
     ...(coord.connector !== undefined ? { connector: coord.connector } : {}),
@@ -155,17 +176,25 @@ export function resolvePorts(
   const panelLeftMm = sideChannelWidthMm(rack.widthMm);
 
   for (const device of rack.devices) {
+    const metadata = device.slug ? registry.getMetadata(device.slug) : undefined;
+    const span = resolveDeviceHorizontalSpan(device, panelLeftMm, metadata);
     const deviceTopYMm = uToTopYMm(rack.uTotal, device.uStart, device.uHeight);
     const deviceHeightMm = device.uHeight * U_HEIGHT_MM;
-    const coords = collectDevicePortCoords(device, registry);
+    const coords = collectDevicePortCoords(device, registry, span);
 
     for (const coord of coords) {
-      const port = resolveCoord(device, coord, panelLeftMm, deviceTopYMm, deviceHeightMm);
+      const port = resolveCoord(
+        device,
+        coord,
+        span.bodyXMm,
+        span.widthMm,
+        deviceTopYMm,
+        deviceHeightMm,
+      );
       resolved.set(port.key, port);
     }
 
     if (device.cards && device.cards.length > 0) {
-      const metadata = device.slug ? registry.getMetadata(device.slug) : undefined;
       const pcieSlots = resolveDevicePcieSlots(device, metadata);
       if (pcieSlots.length > 0) {
         const slotGeoms = computePcieSlotGeometries({
@@ -182,6 +211,32 @@ export function resolvePorts(
         for (const card of installedCards) {
           for (const cardPort of resolveCardPorts(device.id, card)) {
             resolved.set(cardPort.key, cardPort);
+          }
+        }
+      }
+    }
+
+    if (device.modules && device.modules.length > 0) {
+      const moduleBays = resolveDeviceModuleBays(device, metadata);
+      if (moduleBays.length > 0) {
+        const bayBodyLeft = span.isSubWidth ? span.bodyXMm : panelLeftMm + RAIL_WIDTH_MM;
+        const bayBodyWidth = span.isSubWidth ? span.widthMm : CLEAR_OPENING_MM;
+        const bayGeoms = computeModuleBayGeometries({
+          bays: moduleBays,
+          bodyLeftMm: bayBodyLeft,
+          bodyWidthMm: bayBodyWidth,
+          deviceTopYMm,
+          deviceHeightMm,
+          defaultFace: device.face,
+        });
+        const installedModules = resolveInstalledModules({
+          device,
+          bayGeometries: bayGeoms,
+          resolveModule: (slug) => registry.getModule(slug),
+        });
+        for (const mod of installedModules) {
+          for (const modPort of resolveModulePorts(device.id, mod)) {
+            resolved.set(modPort.key, modPort);
           }
         }
       }

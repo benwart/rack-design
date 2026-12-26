@@ -1,5 +1,16 @@
-import type { AddInCardSpec, DeviceMetadata, PortOverlay, StorageDriveSpec } from "../types.js";
-import { BUILTIN_ADD_IN_CARDS, BUILTIN_DEVICES, BUILTIN_STORAGE_DRIVES } from "./builtins.js";
+import type {
+  AddInCardSpec,
+  DeviceMetadata,
+  ModuleSpec,
+  PortOverlay,
+  StorageDriveSpec,
+} from "../types.js";
+import {
+  BUILTIN_ADD_IN_CARDS,
+  BUILTIN_DEVICES,
+  BUILTIN_MODULES,
+  BUILTIN_STORAGE_DRIVES,
+} from "./builtins.js";
 
 export interface DeviceRegistryOptions {
   readonly includeBuiltins?: boolean;
@@ -10,6 +21,7 @@ export class DeviceRegistry {
   private readonly overlaysBySlug = new Map<string, PortOverlay>();
   private readonly addInCardsBySlug = new Map<string, AddInCardSpec>();
   private readonly storageDrivesBySlug = new Map<string, StorageDriveSpec>();
+  private readonly modulesBySlug = new Map<string, ModuleSpec>();
 
   constructor(options: DeviceRegistryOptions = {}) {
     if (options.includeBuiltins ?? true) {
@@ -22,6 +34,9 @@ export class DeviceRegistry {
       }
       for (const drive of BUILTIN_STORAGE_DRIVES) {
         this.registerStorageDrive(drive);
+      }
+      for (const mod of BUILTIN_MODULES) {
+        this.registerModule(mod);
       }
     }
   }
@@ -42,6 +57,10 @@ export class DeviceRegistry {
     this.storageDrivesBySlug.set(drive.slug, drive);
   }
 
+  registerModule(mod: ModuleSpec): void {
+    this.modulesBySlug.set(mod.slug, mod);
+  }
+
   getMetadata(slug: string): DeviceMetadata | undefined {
     return this.metadataBySlug.get(slug);
   }
@@ -58,6 +77,10 @@ export class DeviceRegistry {
     return this.storageDrivesBySlug.get(slug);
   }
 
+  getModule(slug: string): ModuleSpec | undefined {
+    return this.modulesBySlug.get(slug);
+  }
+
   listSlugs(): readonly string[] {
     const slugs = new Set<string>([...this.metadataBySlug.keys(), ...this.overlaysBySlug.keys()]);
     return [...slugs].sort();
@@ -69,6 +92,10 @@ export class DeviceRegistry {
 
   listStorageDriveSlugs(): readonly string[] {
     return [...this.storageDrivesBySlug.keys()].sort();
+  }
+
+  listModuleSlugs(): readonly string[] {
+    return [...this.modulesBySlug.keys()].sort();
   }
 }
 
