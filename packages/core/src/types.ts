@@ -1,0 +1,269 @@
+export type ViewFace = "front" | "rear";
+
+export type ViewMode = "front" | "rear" | "side-by-side";
+
+export type RackWidthMm = 600 | 800;
+
+export type RackSide = "left" | "right" | "both" | "top" | "bottom";
+
+export type ExitDirection = "up" | "down" | "left" | "right" | "out";
+
+export type CableCategory = "data" | "power" | "av";
+
+export type CableType =
+  | "cat6"
+  | "cat6a-utp"
+  | "cat6a-shielded"
+  | "cat6-slim"
+  | "fiber-om3-om4"
+  | "fiber-os2"
+  | "hdmi"
+  | "vga"
+  | "usb"
+  | "sata-sas"
+  | "dac-twinax"
+  | "power-ac";
+
+export interface CablePhysicalDefaults {
+  readonly type: CableType;
+  readonly category: CableCategory;
+  readonly label: string;
+  readonly standard: string;
+  readonly odMm: number;
+  readonly odRangeMm: readonly [number, number];
+  readonly bendMultiplier: number;
+  readonly dynamicBendMultiplier: number;
+  readonly minBendRadiusMm: number;
+  readonly bootClearanceMm: number;
+  readonly defaultColor: string;
+}
+
+export type PortConnector =
+  | "rj45"
+  | "sfp"
+  | "sfp+"
+  | "qsfp"
+  | "lc"
+  | "sc"
+  | "hdmi"
+  | "vga"
+  | "usb-a"
+  | "usb-c"
+  | "sata"
+  | "mini-sas"
+  | "c13"
+  | "c14"
+  | "c19"
+  | "c20"
+  | "nema-5-15"
+  | "console"
+  | "other";
+
+export interface DevicePortSpec {
+  readonly name: string;
+  readonly connector?: PortConnector;
+  readonly category?: CableCategory;
+  readonly face?: ViewFace;
+}
+
+export interface DeviceMetadata {
+  readonly slug: string;
+  readonly manufacturer?: string;
+  readonly model: string;
+  readonly uHeight: number;
+  readonly isFullDepth: boolean;
+  readonly interfaces: readonly DevicePortSpec[];
+  readonly powerPorts?: readonly DevicePortSpec[];
+  readonly consolePorts?: readonly DevicePortSpec[];
+  readonly frontPorts?: readonly DevicePortSpec[];
+  readonly rearPorts?: readonly DevicePortSpec[];
+}
+
+export interface PortCoord {
+  readonly portId: string;
+  readonly face: ViewFace;
+  readonly connector?: PortConnector;
+  readonly category?: CableCategory;
+  readonly dxMm?: number;
+  readonly dyMm?: number;
+  readonly nx?: number;
+  readonly ny?: number;
+  readonly exitDir?: ExitDirection;
+}
+
+export interface PortOverlay {
+  readonly slug: string;
+  readonly uHeight: number;
+  readonly ports: readonly PortCoord[];
+}
+
+export interface ResolvedPort {
+  readonly key: string;
+  readonly deviceId: string;
+  readonly portId: string;
+  readonly face: ViewFace;
+  readonly xMm: number;
+  readonly yMm: number;
+  readonly exitDir: ExitDirection;
+  readonly connector?: PortConnector;
+  readonly category?: CableCategory;
+}
+
+export interface DevicePlacement {
+  readonly id: string;
+  readonly name?: string;
+  readonly slug?: string;
+  readonly uStart: number;
+  readonly uHeight: number;
+  readonly face: ViewFace;
+  readonly isFullDepth?: boolean;
+  readonly imageHref?: string;
+  readonly rearImageHref?: string;
+  readonly color?: string;
+  readonly ports?: readonly PortCoord[];
+  readonly line?: number;
+  readonly column?: number;
+}
+
+export type CableManagementKind =
+  | "brush-passthrough"
+  | "finger-duct"
+  | "d-ring"
+  | "vertical-duct"
+  | "pdu-0u"
+  | "velcro"
+  | "zip-tie"
+  | "rails-cma"
+  | "lighting";
+
+export interface CableManagementItem {
+  readonly id: string;
+  readonly kind: CableManagementKind;
+  readonly face?: ViewFace | "both";
+  readonly uStart?: number;
+  readonly uHeight?: number;
+  readonly side?: RackSide;
+  readonly areaMm2?: number;
+  readonly label?: string;
+  readonly color?: string;
+  readonly line?: number;
+  readonly column?: number;
+}
+
+export interface PortRef {
+  readonly deviceId: string;
+  readonly portId: string;
+}
+
+export interface CableSpec {
+  readonly id: string;
+  readonly type: CableType;
+  readonly category?: CableCategory;
+  readonly from: PortRef;
+  readonly to: PortRef;
+  readonly color?: string;
+  readonly odMm?: number;
+  readonly minBendRadiusMm?: number;
+  readonly gaugeAwg?: number;
+  readonly label?: string;
+  readonly viaPassthroughId?: string;
+  readonly onCma?: boolean;
+  readonly line?: number;
+  readonly column?: number;
+}
+
+export interface RackSpec {
+  readonly name?: string;
+  readonly uTotal: number;
+  readonly widthMm: RackWidthMm;
+  readonly depthMm?: number;
+  readonly devices: readonly DevicePlacement[];
+  readonly hardware: readonly CableManagementItem[];
+  readonly cables: readonly CableSpec[];
+}
+
+export interface PortalMarker {
+  readonly portalId: string;
+  readonly cableId: string;
+  readonly face: ViewFace;
+  readonly xMm: number;
+  readonly yMm: number;
+  readonly targetFace: ViewFace;
+  readonly label?: string;
+}
+
+export interface RoutedSegment {
+  readonly cableId: string;
+  readonly category: CableCategory;
+  readonly face: ViewFace;
+  readonly color: string;
+  readonly odMm: number;
+  readonly svgPathD: string;
+  readonly portalMarkers: readonly PortalMarker[];
+  readonly label?: string;
+}
+
+export interface ChannelFillSummary {
+  readonly channelId: string;
+  readonly face: ViewFace | "both";
+  readonly side?: RackSide;
+  readonly uStart?: number;
+  readonly cableCount: number;
+  readonly usedAreaMm2: number;
+  readonly capacityAreaMm2: number;
+  readonly fillRatio: number;
+  readonly exceedsWarning: boolean;
+}
+
+export type DiagnosticSeverity = "error" | "warning" | "info";
+
+export interface DiagnosticLocation {
+  readonly xMm: number;
+  readonly yMm: number;
+  readonly face?: ViewFace;
+}
+
+export interface Diagnostic {
+  readonly severity: DiagnosticSeverity;
+  readonly code: string;
+  readonly message: string;
+  readonly cableId?: string;
+  readonly location?: DiagnosticLocation;
+  readonly line?: number;
+  readonly column?: number;
+}
+
+export interface RouteInput {
+  readonly rack: RackSpec;
+  readonly ports: ReadonlyMap<string, ResolvedPort>;
+  readonly hardware: readonly CableManagementItem[];
+  readonly cables: readonly CableSpec[];
+}
+
+export interface RouteResult {
+  readonly segments: readonly RoutedSegment[];
+  readonly diagnostics: readonly Diagnostic[];
+  readonly channelFills: readonly ChannelFillSummary[];
+}
+
+export type RouterFn = (input: RouteInput) => RouteResult;
+
+export type SvgLayerName =
+  | "front"
+  | "rear"
+  | "cables-data"
+  | "cables-power"
+  | "cables-av"
+  | "cable-management"
+  | "rails-cma"
+  | "accessories"
+  | "diagnostics";
+
+export interface RenderOptions {
+  readonly view?: ViewMode;
+  readonly hiddenLayers?: readonly SvgLayerName[];
+  readonly allowHttpsImages?: boolean;
+  readonly routeResult?: RouteResult;
+  readonly router?: RouterFn;
+  readonly title?: string;
+}
