@@ -436,6 +436,66 @@ describe("composeRackSvg()", () => {
     expect(connected).not.toContain("->");
     expect(connected).not.toContain(" - Connected:");
   });
+
+  it("renders U-position labels in a dedicated badge group above cable-management and below hit-targets/diagnostics across views and rack widths", () => {
+    for (const widthMm of [600, 800] as const) {
+      const rack: RackSpec = {
+        ...SAMPLE_RACK,
+        widthMm,
+        hardware: [
+          ...SAMPLE_RACK.hardware,
+          { id: "vduct-l", kind: "vertical-duct", face: "both", side: "left", label: "L-Duct" },
+        ],
+      };
+      const ports = resolvePorts(rack);
+
+      for (const view of ["front", "rear", "side-by-side"] as const) {
+        for (const hiddenLayers of [[], ["cable-management"]] as SvgLayerName[][]) {
+          const svg = composeRackSvg(rack, ports, {
+            view,
+            routeResult: FIXTURE_ROUTE_RESULT,
+            hiddenLayers,
+          });
+
+          const uLabelsIdx = svg.indexOf('data-role="u-labels"');
+          const cableMgmtIdx = svg.indexOf('data-layer="cable-management"');
+          const railsCmaIdx = svg.indexOf('data-layer="rails-cma"');
+          const accessoriesIdx = svg.indexOf('data-layer="accessories"');
+          const hitTargetsIdx = svg.indexOf('data-layer="port-hit-targets"');
+          const diagnosticsIdx = svg.indexOf('data-layer="diagnostics"');
+
+          expect(uLabelsIdx, `${widthMm}mm ${view} missing u-labels`).toBeGreaterThan(-1);
+          expect(uLabelsIdx, `${widthMm}mm ${view} after cable-management`).toBeGreaterThan(
+            cableMgmtIdx,
+          );
+          expect(uLabelsIdx, `${widthMm}mm ${view} after rails-cma`).toBeGreaterThan(railsCmaIdx);
+          expect(uLabelsIdx, `${widthMm}mm ${view} after accessories`).toBeGreaterThan(
+            accessoriesIdx,
+          );
+          expect(uLabelsIdx, `${widthMm}mm ${view} before port-hit-targets`).toBeLessThan(
+            hitTargetsIdx,
+          );
+          expect(uLabelsIdx, `${widthMm}mm ${view} before diagnostics`).toBeLessThan(
+            diagnosticsIdx,
+          );
+
+          const uLabelsMatch = svg.match(
+            /<g[^>]*class="rack-u-labels"[^>]*data-role="u-labels"[^>]*>([\s\S]*?)<\/g>(?=<g data-layer=)/,
+          );
+          expect(uLabelsMatch, `${widthMm}mm ${view} u-labels group structure`).not.toBeNull();
+          const uLabelsMarkup = uLabelsMatch?.[0] ?? "";
+          expect(uLabelsMarkup).not.toContain('display="none"');
+          expect(uLabelsMarkup).toContain("var(--rack-u-badge-bg,");
+          expect(uLabelsMarkup).toContain("var(--rack-u-badge-border,");
+          expect(uLabelsMarkup).toContain("var(--rack-u-badge-text,");
+
+          const expectedFaceCount = view === "side-by-side" ? 2 : 1;
+          const badgeRects = uLabelsMarkup.match(/<rect /g) ?? [];
+          expect(badgeRects.length).toBe(rack.uTotal * expectedFaceCount);
+        }
+      }
+    }
+  });
 });
 
 function relativeLuminance(hex: string): number {
@@ -517,6 +577,24 @@ describe("even-Lab theme palette contrast & hue distinctness", () => {
         wcagContrast(theme.hwText, theme.hwFill),
         `${mode} hw label vs hw fill`,
       ).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("achieves >= 4.5:1 WCAG 2.1 contrast for U-position badge text and >= 3:1 border separation in dark and light themes", () => {
+    for (const mode of ["light", "dark"] as const) {
+      const theme = THEME_PALETTE[mode];
+      expect(
+        wcagContrast(theme.uBadgeText, theme.uBadgeBg),
+        `${mode} u-badge text vs u-badge bg`,
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        wcagContrast(theme.uBadgeBorder, theme.channelBg),
+        `${mode} u-badge border vs channelBg (cable-mgmt OFF)`,
+      ).toBeGreaterThanOrEqual(3.0);
+      expect(
+        wcagContrast(theme.uBadgeBorder, theme.hwFill),
+        `${mode} u-badge border vs hwFill (cable-mgmt ON)`,
+      ).toBeGreaterThanOrEqual(3.0);
     }
   });
 

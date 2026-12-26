@@ -8,6 +8,9 @@ export interface RackThemeTokens {
   readonly rail: string;
   readonly railHole: string;
   readonly uText: string;
+  readonly uBadgeBg: string;
+  readonly uBadgeBorder: string;
+  readonly uBadgeText: string;
   readonly headerText: string;
   readonly deviceBg: string;
   readonly deviceRearBg: string;
@@ -49,6 +52,9 @@ export const THEME_PALETTE: Readonly<{
     rail: "#94a3b8",
     railHole: "#475569",
     uText: "#334155",
+    uBadgeBg: "#ffffff",
+    uBadgeBorder: "#475569",
+    uBadgeText: "#0f172a",
     headerText: "#0f172a",
     deviceBg: "#1e293b",
     deviceRearBg: "#334155",
@@ -93,6 +99,9 @@ export const THEME_PALETTE: Readonly<{
     rail: "#334155",
     railHole: "#94a3b8",
     uText: "#cbd5e1",
+    uBadgeBg: "#0f172a",
+    uBadgeBorder: "#94a3b8",
+    uBadgeText: "#f8fafc",
     headerText: "#f1f5f9",
     deviceBg: "#1e293b",
     deviceRearBg: "#273449",
@@ -151,6 +160,9 @@ function formatThemeVars(tokens: RackThemeTokens): string[] {
     `  --rack-rail: ${tokens.rail};`,
     `  --rack-rail-hole: ${tokens.railHole};`,
     `  --rack-u-text: ${tokens.uText};`,
+    `  --rack-u-badge-bg: ${tokens.uBadgeBg};`,
+    `  --rack-u-badge-border: ${tokens.uBadgeBorder};`,
+    `  --rack-u-badge-text: ${tokens.uBadgeText};`,
     `  --rack-header-text: ${tokens.headerText};`,
     `  --rack-device-bg: ${tokens.deviceBg};`,
     `  --rack-device-rear-bg: ${tokens.deviceRearBg};`,

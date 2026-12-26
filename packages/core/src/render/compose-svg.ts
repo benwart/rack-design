@@ -154,7 +154,7 @@ function renderRackFrame(rack: RackSpec, offset: FaceOffset): string {
     }),
   );
 
-  // EIA-310 U dividers, 3-hole mounting pattern, and U-number labels
+  // EIA-310 U dividers and 3-hole mounting pattern
   const leftHoleX = channelW + (PANEL_WIDTH_MM - MOUNTING_PITCH_MM) / 2;
   const rightHoleX = channelW + PANEL_WIDTH_MM - (PANEL_WIDTH_MM - MOUNTING_PITCH_MM) / 2;
 
@@ -196,17 +196,51 @@ function renderRackFrame(rack: RackSpec, offset: FaceOffset): string {
         }),
       );
     }
+  }
 
-    // U number on left side of rail
+  return svgEl(
+    "g",
+    {
+      transform: `translate(${fmtNum(offset.offsetX)}, ${fmtNum(offset.offsetY)})`,
+      "data-rack-frame": offset.face,
+    },
+    parts.join(""),
+  );
+}
+
+function renderRackULabels(rack: RackSpec, offset: FaceOffset): string {
+  const panelLeft = sideChannelWidthMm(rack.widthMm);
+  const badgeHeight = 14;
+  const badgeWidth = rack.uTotal >= 100 ? 28 : 22;
+  const badgeX = panelLeft - 4 - badgeWidth;
+  const textX = badgeX + badgeWidth / 2;
+  const parts: string[] = [];
+
+  for (let u = 1; u <= rack.uTotal; u++) {
+    const yCenter = uToTopYMm(rack.uTotal, u, 1) + U_HEIGHT_MM / 2;
+    const badgeY = yCenter - badgeHeight / 2;
+    parts.push(
+      svgEl("rect", {
+        x: fmtNum(badgeX),
+        y: fmtNum(badgeY),
+        width: fmtNum(badgeWidth),
+        height: fmtNum(badgeHeight),
+        rx: 2,
+        fill: "var(--rack-u-badge-bg, #ffffff)",
+        stroke: "var(--rack-u-badge-border, #475569)",
+        "stroke-width": 0.9,
+      }),
+    );
     parts.push(
       svgEl(
         "text",
         {
-          x: fmtNum(panelLeft - 6),
-          y: fmtNum(yTop + U_HEIGHT_MM / 2 + 3.5),
-          "text-anchor": "end",
-          "font-size": 10,
-          fill: "var(--rack-u-text)",
+          x: fmtNum(textX),
+          y: fmtNum(yCenter + 3.2),
+          "text-anchor": "middle",
+          "font-size": 9.5,
+          "font-weight": "600",
+          fill: "var(--rack-u-badge-text, #0f172a)",
         },
         `${u}`,
       ),
@@ -217,7 +251,7 @@ function renderRackFrame(rack: RackSpec, offset: FaceOffset): string {
     "g",
     {
       transform: `translate(${fmtNum(offset.offsetX)}, ${fmtNum(offset.offsetY)})`,
-      "data-rack-frame": offset.face,
+      "data-u-labels-face": offset.face,
     },
     parts.join(""),
   );
@@ -691,10 +725,12 @@ export function composeRackSvg(
     layerContent.set(layer, []);
   }
   const portHitTargetsMarkup: string[] = [];
+  const uLabelsMarkup: string[] = [];
 
   const framesMarkup: string[] = [];
   for (const offset of faces) {
     framesMarkup.push(renderRackFrame(rack, offset));
+    uLabelsMarkup.push(renderRackULabels(rack, offset));
 
     const wrap = (inner: string): string =>
       inner.length === 0
@@ -816,6 +852,19 @@ export function composeRackSvg(
   rootChildren.push(framesMarkup.join(""));
 
   for (const layer of ALL_LAYERS) {
+    if (layer === "cables-data") {
+      rootChildren.push(
+        svgEl(
+          "g",
+          {
+            class: "rack-u-labels",
+            "data-role": "u-labels",
+            "pointer-events": "none",
+          },
+          uLabelsMarkup.join(""),
+        ),
+      );
+    }
     if (layer === "diagnostics") {
       rootChildren.push(
         svgEl("g", { "data-layer": "port-hit-targets" }, portHitTargetsMarkup.join("")),
