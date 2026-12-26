@@ -1,3 +1,9 @@
+## [1.3.0](https://github.com/benwart/rack-design/compare/v1.2.0...v1.3.0) (2026-12-26)
+
+### Features
+
+* add sub-width devices, mount kits, and carrier trays ([fef42f4](https://github.com/benwart/rack-design/commit/fef42f41aee8302d9689ef63b7838d96adb1da9b0b7edc751f4c33a93dceb7c6))
+
 ## [1.2.0](https://github.com/benwart/rack-design/compare/v1.1.0...v1.2.0) (2026-12-26)
 
 ### Features
