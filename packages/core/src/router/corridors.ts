@@ -136,6 +136,10 @@ export function selectHorizontalCorridor(
   return createSeamCorridor(layout, face, targetY);
 }
 
+function brushPortalX(fromPort: ResolvedPort, layout: RackLayout): number {
+  return Math.min(Math.max(fromPort.xMm, layout.panelLeftX + 24), layout.panelRightX - 24);
+}
+
 export function selectPortal(
   cable: CableSpec,
   fromPort: ResolvedPort,
@@ -152,11 +156,7 @@ export function selectPortal(
     }
     const yMm = explicit.yMm ?? midY;
     const xMm =
-      explicit.kind === "brush-passthrough"
-        ? preferredSide === "left"
-          ? layout.panelLeftX + 40
-          : layout.panelRightX - 40
-        : explicit.xMm;
+      explicit.kind === "brush-passthrough" ? brushPortalX(fromPort, layout) : explicit.xMm;
     return { portal: explicit, xMm, yMm };
   }
 
@@ -172,8 +172,7 @@ export function selectPortal(
         best = p;
       }
     }
-    const xMm = preferredSide === "left" ? layout.panelLeftX + 40 : layout.panelRightX - 40;
-    return { portal: best, xMm, yMm: best.yMm ?? midY };
+    return { portal: best, xMm: brushPortalX(fromPort, layout), yMm: best.yMm ?? midY };
   }
 
   const sideCutout = layout.portals.find(

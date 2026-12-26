@@ -281,4 +281,10 @@ describe("composeRackSvg()", () => {
     expect(svg).not.toContain('data-cable-id="rd-c-xss"');
     expect(svg).toContain("&lt;foreignObject onload=&quot;alert(1)&quot;&gt;");
   });
+
+  it("renders rails-cma with translucent fill-opacity so rear device ports remain visible", () => {
+    const ports = resolvePorts(SAMPLE_RACK);
+    const svg = composeRackSvg(SAMPLE_RACK, ports, { view: "rear" });
+    expect(svg).toMatch(/data-hw-kind="rails-cma"[^>]*><rect[^>]*fill-opacity="0\.\d+"/);
+  });
 });

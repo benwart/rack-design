@@ -1,3 +1,4 @@
+import { U_HEIGHT_MM } from "../standards.js";
 import type {
   Diagnostic,
   ExitDirection,
@@ -19,15 +20,21 @@ import {
   selectVerticalCorridor,
 } from "./corridors.js";
 import { type ChannelUsage, computeChannelFills } from "./fill.js";
-import { filletPolyline, type Point2D } from "./fillets.js";
+import { buildVerticalSCurvePath, filletPolyline, type Point2D } from "./fillets.js";
 import {
   buildRackLayout,
+  createSeamCorridor,
   type HorizontalCorridor,
   type RackLayout,
   type VerticalCorridor,
   type VerticalSide,
 } from "./geometry.js";
 import { assignCorridorTracks, type TrackInterval } from "./tracks.js";
+
+const DIRECT_PATCH_MIN_DY_MM = 0.5 * U_HEIGHT_MM;
+const DIRECT_PATCH_MAX_DY_MM = 2.5 * U_HEIGHT_MM;
+const DIRECT_PATCH_MAX_DX_MM = 60;
+const ADJACENT_HORIZONTAL_MAX_DY_MM = 2.5 * U_HEIGHT_MM;
 
 interface LegEndpoint {
   readonly point: Point2D;
@@ -49,8 +56,9 @@ interface PlannedLeg {
   readonly column?: number;
   readonly start: LegEndpoint;
   readonly end: LegEndpoint;
-  readonly startCorridor: HorizontalCorridor;
-  readonly endCorridor: HorizontalCorridor;
+  readonly directSCurve: boolean;
+  readonly startCorridor?: HorizontalCorridor;
+  readonly endCorridor?: HorizontalCorridor;
   readonly verticalCorridor?: VerticalCorridor;
   readonly portalMarkers: readonly PortalMarker[];
 }
@@ -100,6 +108,35 @@ function registerVertical(
   acc.cables.push({ cableId, odMm });
 }
 
+function canRouteDirectVerticalSCurve(
+  start: LegEndpoint,
+  end: LegEndpoint,
+  minBendRadiusMm: number,
+  layout: RackLayout,
+): boolean {
+  if (
+    start.point.x <= layout.panelLeftX ||
+    start.point.x >= layout.panelRightX ||
+    end.point.x <= layout.panelLeftX ||
+    end.point.x >= layout.panelRightX
+  ) {
+    return false;
+  }
+  const dx = Math.abs(end.point.x - start.point.x);
+  const dy = Math.abs(end.point.y - start.point.y);
+  if (dy < DIRECT_PATCH_MIN_DY_MM || dy > DIRECT_PATCH_MAX_DY_MM) {
+    return false;
+  }
+  if (dx <= 1e-6) {
+    return true;
+  }
+  if (dx > DIRECT_PATCH_MAX_DX_MM) {
+    return false;
+  }
+  const minCurvatureRadius = (3 * dy * dy) / (8 * dx);
+  return minCurvatureRadius >= minBendRadiusMm;
+}
+
 function planPlaneLeg(
   params: {
     legKey: string;
@@ -121,9 +158,47 @@ function planPlaneLeg(
   layout: RackLayout,
   corridors: Map<string, CorridorAccumulator>,
 ): PlannedLeg {
-  const startCorridor = selectHorizontalCorridor(layout, params.face, params.start.point.y);
-  const endCorridor = selectHorizontalCorridor(layout, params.face, params.end.point.y);
-  const sameHorizontal = startCorridor.id === endCorridor.id;
+  if (canRouteDirectVerticalSCurve(params.start, params.end, params.minBendRadiusMm, layout)) {
+    return {
+      legKey: params.legKey,
+      cableId: params.cableId,
+      category: params.category,
+      face: params.face,
+      color: params.color,
+      odMm: params.odMm,
+      bootClearanceMm: params.bootClearanceMm,
+      minBendRadiusMm: params.minBendRadiusMm,
+      ...(params.label !== undefined ? { label: params.label } : {}),
+      ...(params.line !== undefined ? { line: params.line } : {}),
+      ...(params.column !== undefined ? { column: params.column } : {}),
+      start: params.start,
+      end: params.end,
+      directSCurve: true,
+      portalMarkers: params.portalMarkers,
+    };
+  }
+
+  let startCorridor = selectHorizontalCorridor(layout, params.face, params.start.point.y);
+  let endCorridor = selectHorizontalCorridor(layout, params.face, params.end.point.y);
+  let sameHorizontal = startCorridor.id === endCorridor.id;
+
+  // Adjacent-U wide horizontal spans: use the intermediate horizontal seam instead of a tight vertical U-turn.
+  const dy = Math.abs(params.end.point.y - params.start.point.y);
+  const dx = Math.abs(params.end.point.x - params.start.point.x);
+  if (
+    !sameHorizontal &&
+    !params.start.isPortal &&
+    !params.end.isPortal &&
+    dy <= ADJACENT_HORIZONTAL_MAX_DY_MM &&
+    Math.abs(startCorridor.centerY - endCorridor.centerY) < 2 * params.minBendRadiusMm &&
+    dx >= 2 * params.minBendRadiusMm
+  ) {
+    const midY = (params.start.point.y + params.end.point.y) / 2;
+    const sharedCorridor = createSeamCorridor(layout, params.face, midY);
+    startCorridor = sharedCorridor;
+    endCorridor = sharedCorridor;
+    sameHorizontal = true;
+  }
 
   let verticalCorridor: VerticalCorridor | undefined;
   if (!sameHorizontal) {
@@ -190,6 +265,7 @@ function planPlaneLeg(
     ...(params.column !== undefined ? { column: params.column } : {}),
     start: params.start,
     end: params.end,
+    directSCurve: false,
     startCorridor,
     endCorridor,
     ...(verticalCorridor !== undefined ? { verticalCorridor } : {}),
@@ -206,8 +282,8 @@ function buildLegPolyline(
   const heOffset = trackOffsets.get(`${leg.legKey}:he`) ?? 0;
   const vOffset = trackOffsets.get(`${leg.legKey}:v`) ?? 0;
 
-  const startY = leg.startCorridor.centerY + hsOffset;
-  const endY = leg.endCorridor.centerY + heOffset;
+  const startY = (leg.startCorridor?.centerY ?? leg.start.point.y) + hsOffset;
+  const endY = (leg.endCorridor?.centerY ?? leg.end.point.y) + heOffset;
 
   const startStub = leg.start.isPortal
     ? leg.start.point
@@ -253,7 +329,7 @@ export function routeCables(input: RouteInput): RouteResult {
   const diagnostics: Diagnostic[] = [];
   const plannedLegs: PlannedLeg[] = [];
   const corridors = new Map<string, CorridorAccumulator>();
-  const brushPortalUsageCount = new Map<string, number>();
+  const brushPortalUsedXs = new Map<string, number[]>();
 
   for (const cable of input.cables) {
     const fromPort = lookupPort(input.ports, portIndex, cable.from);
@@ -328,11 +404,19 @@ export function routeCables(input: RouteInput): RouteResult {
 
     let portalX = chosenPortal.xMm;
     if (chosenPortal.portal.kind === "brush-passthrough") {
-      const usageIdx = brushPortalUsageCount.get(chosenPortal.portal.id) ?? 0;
-      brushPortalUsageCount.set(chosenPortal.portal.id, usageIdx + 1);
+      const usedXs = brushPortalUsedXs.get(chosenPortal.portal.id) ?? [];
+      const minGap = physics.odMm + 10;
       const direction = preferredSide === "left" ? 1 : -1;
-      const staggered = portalX + direction * usageIdx * (physics.odMm + 2);
-      portalX = Math.min(Math.max(staggered, layout.panelLeftX + 16), layout.panelRightX - 16);
+      while (usedXs.some((x) => Math.abs(x - portalX) < minGap)) {
+        const nextX = portalX + direction * minGap;
+        if (nextX < layout.panelLeftX + 16 || nextX > layout.panelRightX - 16) {
+          break;
+        }
+        portalX = nextX;
+      }
+      portalX = Math.min(Math.max(portalX, layout.panelLeftX + 16), layout.panelRightX - 16);
+      usedXs.push(portalX);
+      brushPortalUsedXs.set(chosenPortal.portal.id, usedXs);
     }
 
     const portalPoint: Point2D = { x: portalX, y: chosenPortal.yMm };
@@ -451,12 +535,28 @@ export function routeCables(input: RouteInput): RouteResult {
 
   const segments: RoutedSegment[] = [];
   for (const leg of plannedLegs) {
+    if (leg.directSCurve) {
+      segments.push({
+        cableId: leg.cableId,
+        category: leg.category,
+        face: leg.face,
+        color: leg.color,
+        odMm: leg.odMm,
+        svgPathD: buildVerticalSCurvePath(leg.start.point, leg.end.point),
+        portalMarkers: leg.portalMarkers,
+        ...(leg.label !== undefined ? { label: leg.label } : {}),
+      });
+      continue;
+    }
+
     const polyline = buildLegPolyline(leg, layout, trackOffsets);
     const filleted = filletPolyline({
       points: polyline,
       minBendRadiusMm: leg.minBendRadiusMm,
       cableId: leg.cableId,
       face: leg.face,
+      startIsOutOfPlane: leg.start.isPortal || leg.start.exitDir === "out",
+      endIsOutOfPlane: leg.end.isPortal || leg.end.exitDir === "out",
       ...(leg.line !== undefined ? { line: leg.line } : {}),
       ...(leg.column !== undefined ? { column: leg.column } : {}),
     });

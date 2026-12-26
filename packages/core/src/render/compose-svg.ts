@@ -442,9 +442,11 @@ function renderHardwareItem(rack: RackSpec, item: CableManagementItem, face: Vie
       height: fmtNum(h - 4),
       rx: 2,
       fill,
+      "fill-opacity": item.kind === "rails-cma" ? 0.18 : undefined,
       stroke: "var(--rack-hw-stroke)",
       "stroke-width": 1,
-      "stroke-dasharray": item.kind === "brush-passthrough" ? "4 2" : undefined,
+      "stroke-dasharray":
+        item.kind === "brush-passthrough" ? "4 2" : item.kind === "rails-cma" ? "6 3" : undefined,
     }),
   ];
 
@@ -667,7 +669,7 @@ export function composeRackSvg(
             inner,
           );
 
-    // Devices visible on this face
+    // Devices visible on this face (native-face devices render on top of opposite-face full-depth devices)
     const faceDevices = rack.devices
       .filter(
         (d) =>
@@ -676,7 +678,12 @@ export function composeRackSvg(
           (portsByDeviceFace.get(`${d.id}:${offset.face}`)?.length ?? 0) > 0,
       )
       .slice()
-      .sort((a, b) => b.uStart - a.uStart || a.id.localeCompare(b.id));
+      .sort(
+        (a, b) =>
+          Number(a.face === offset.face) - Number(b.face === offset.face) ||
+          b.uStart - a.uStart ||
+          a.id.localeCompare(b.id),
+      );
 
     const devSvg = faceDevices
       .map((d) =>

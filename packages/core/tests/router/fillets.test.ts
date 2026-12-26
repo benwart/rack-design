@@ -93,4 +93,47 @@ describe("filletPolyline", () => {
     expect(result.svgPathD).toBe("M 10 20 L 10 120");
     expect(result.svgPathD).not.toMatch(/NaN|Infinity/);
   });
+
+  it("allocates unused shared-segment budget and skips false warnings on out-of-plane port stubs", () => {
+    // Port exits out-of-plane 20mm to corridor, then travels 130mm horizontally, then 140mm vertically.
+    // With R=64: stub corner uses 20mm, leaving 110mm >= 64mm for the corridor corner.
+    const result = filletPolyline({
+      points: [
+        { x: 200, y: 20 },
+        { x: 200, y: 40 },
+        { x: 70, y: 40 },
+        { x: 70, y: 180 },
+      ],
+      minBendRadiusMm: 64,
+      cableId: "c-out-stub",
+      face: "front",
+      startIsOutOfPlane: true,
+    });
+
+    expect(result.diagnostics).toEqual([]);
+    expect(result.svgPathD).toContain("A 64 64");
+  });
+
+  it("still emits BEND_RADIUS_VIOLATION when an in-plane span is too tight even with out-of-plane port stubs", () => {
+    const result = filletPolyline({
+      points: [
+        { x: 100, y: 40 },
+        { x: 100, y: 20 },
+        { x: 130, y: 20 },
+        { x: 130, y: 40 },
+      ],
+      minBendRadiusMm: 75,
+      cableId: "c-tight-in-plane",
+      face: "rear",
+      startIsOutOfPlane: true,
+      endIsOutOfPlane: true,
+    });
+
+    expect(result.diagnostics.length).toBeGreaterThanOrEqual(1);
+    expect(result.diagnostics[0]).toMatchObject({
+      severity: "warning",
+      code: "BEND_RADIUS_VIOLATION",
+      cableId: "c-tight-in-plane",
+    });
+  });
 });

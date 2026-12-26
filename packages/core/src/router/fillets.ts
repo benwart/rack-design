@@ -10,6 +10,8 @@ export interface FilletInput {
   readonly minBendRadiusMm: number;
   readonly cableId: string;
   readonly face: ViewFace;
+  readonly startIsOutOfPlane?: boolean;
+  readonly endIsOutOfPlane?: boolean;
   readonly line?: number;
   readonly column?: number;
 }
@@ -67,6 +69,14 @@ export function simplifyOrthogonalPolyline(points: readonly Point2D[]): Point2D[
   return simplified;
 }
 
+export function buildVerticalSCurvePath(start: Point2D, end: Point2D): string {
+  if (Math.abs(end.x - start.x) <= EPSILON) {
+    return `M ${formatCoord(start.x)} ${formatCoord(start.y)} L ${formatCoord(end.x)} ${formatCoord(end.y)}`;
+  }
+  const midY = (start.y + end.y) / 2;
+  return `M ${formatCoord(start.x)} ${formatCoord(start.y)} C ${formatCoord(start.x)} ${formatCoord(midY)} ${formatCoord(end.x)} ${formatCoord(midY)} ${formatCoord(end.x)} ${formatCoord(end.y)}`;
+}
+
 export function filletPolyline(input: FilletInput): FilletResult {
   const pts = simplifyOrthogonalPolyline(input.points);
   const diagnostics: Diagnostic[] = [];
@@ -90,6 +100,57 @@ export function filletPolyline(input: FilletInput): FilletResult {
 
   const targetRadius =
     Number.isFinite(input.minBendRadiusMm) && input.minBendRadiusMm > 0 ? input.minBendRadiusMm : 0;
+  const startIsOutOfPlane = input.startIsOutOfPlane === true;
+  const endIsOutOfPlane = input.endIsOutOfPlane === true;
+
+  const segLengths: number[] = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    segLengths.push(segmentLength(pts[i] as Point2D, pts[i + 1] as Point2D));
+  }
+
+  const radii = new Array<number>(pts.length).fill(0);
+  const clampedByInPlane = new Array<boolean>(pts.length).fill(false);
+
+  for (let i = 1; i < pts.length - 1; i++) {
+    const lenIn = segLengths[i - 1] as number;
+    const lenOut = segLengths[i] as number;
+    radii[i] = Math.min(targetRadius, lenIn, lenOut);
+
+    const inLimit = i === 1 && startIsOutOfPlane ? Number.POSITIVE_INFINITY : lenIn;
+    const outLimit = i === pts.length - 2 && endIsOutOfPlane ? Number.POSITIVE_INFINITY : lenOut;
+    if (targetRadius > 0 && Math.min(inLimit, outLimit) < targetRadius - EPSILON) {
+      clampedByInPlane[i] = true;
+    }
+  }
+
+  // Allocate shared interior segment lengths between adjacent corners.
+  for (let i = 1; i < pts.length - 2; i++) {
+    const sharedLen = segLengths[i] as number;
+    const rA = radii[i] as number;
+    const rB = radii[i + 1] as number;
+    if (rA + rB <= sharedLen + EPSILON) {
+      continue;
+    }
+    const half = sharedLen / 2;
+    if (rA <= half) {
+      radii[i + 1] = Math.max(0, sharedLen - rA);
+      if (targetRadius > 0 && (radii[i + 1] as number) < targetRadius - EPSILON) {
+        clampedByInPlane[i + 1] = true;
+      }
+    } else if (rB <= half) {
+      radii[i] = Math.max(0, sharedLen - rB);
+      if (targetRadius > 0 && (radii[i] as number) < targetRadius - EPSILON) {
+        clampedByInPlane[i] = true;
+      }
+    } else {
+      radii[i] = half;
+      radii[i + 1] = half;
+      if (targetRadius > 0 && half < targetRadius - EPSILON) {
+        clampedByInPlane[i] = true;
+        clampedByInPlane[i + 1] = true;
+      }
+    }
+  }
 
   const commands: string[] = [`M ${formatCoord(first.x)} ${formatCoord(first.y)}`];
 
@@ -98,14 +159,11 @@ export function filletPolyline(input: FilletInput): FilletResult {
     const curr = pts[i] as Point2D;
     const next = pts[i + 1] as Point2D;
 
-    const lenIn = segmentLength(prev, curr);
-    const lenOut = segmentLength(curr, next);
-    const maxIn = i === 1 ? lenIn : lenIn / 2;
-    const maxOut = i === pts.length - 2 ? lenOut : lenOut / 2;
-    const maxAllowed = Math.min(maxIn, maxOut);
-    const actualRadius = Math.min(targetRadius, maxAllowed);
+    const lenIn = segLengths[i - 1] as number;
+    const lenOut = segLengths[i] as number;
+    const actualRadius = radii[i] as number;
 
-    if (targetRadius > 0 && actualRadius < targetRadius - EPSILON) {
+    if (targetRadius > 0 && clampedByInPlane[i] && actualRadius < targetRadius - EPSILON) {
       diagnostics.push({
         severity: "warning",
         code: "BEND_RADIUS_VIOLATION",

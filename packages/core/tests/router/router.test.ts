@@ -649,4 +649,88 @@ describe("routeCables (2.5D rack cable channel router)", () => {
       }),
     );
   });
+
+  it("routes short nearly-aligned vertical patches as smooth S-curves without bend-radius warnings", () => {
+    const rack = makeBaseRack({ uTotal: 12, widthMm: 800 });
+    const hardware: CableManagementItem[] = [
+      { id: "duct-9", kind: "finger-duct", face: "front", uStart: 9, uHeight: 1 },
+    ];
+    const pFrom = makePort(rack, "patch-1", "p1", 12, "front", 42);
+    const pTo = makePort(rack, "sw-1", "eth1", 10, "front", 56);
+    const result = routeCables({
+      rack,
+      ports: makePortsMap([pFrom, pTo]),
+      hardware,
+      cables: [
+        {
+          id: "c-patch-1",
+          type: "cat6",
+          from: { deviceId: "patch-1", portId: "p1" },
+          to: { deviceId: "sw-1", portId: "eth1" },
+        },
+      ],
+    });
+
+    expect(result.diagnostics).toEqual([]);
+    expect(result.segments).toHaveLength(1);
+    const d = result.segments[0]?.svgPathD ?? "";
+    expect(d).toContain(" C ");
+    const startMatch = d.match(/^M\s+([\d.+-]+)\s+([\d.+-]+)/);
+    const endMatch = d.match(/([\d.+-]+)\s+([\d.+-]+)$/);
+    expect(Number(startMatch?.[1])).toBeCloseTo(pFrom.xMm, 2);
+    expect(Number(startMatch?.[2])).toBeCloseTo(pFrom.yMm, 2);
+    expect(Number(endMatch?.[1])).toBeCloseTo(pTo.xMm, 2);
+    expect(Number(endMatch?.[2])).toBeCloseTo(pTo.yMm, 2);
+  });
+
+  it("routes adjacent-U wide-horizontal cables across the intermediate seam without bend-radius warnings", () => {
+    const rack = makeBaseRack({ uTotal: 8, widthMm: 800 });
+    const pFrom = makePort(rack, "pdu", "out1", 3, "rear", 64);
+    const pTo = makePort(rack, "srv", "psu1", 2, "rear", 386);
+    const result = routeCables({
+      rack,
+      ports: makePortsMap([pFrom, pTo]),
+      hardware: [{ id: "pdu-0u", kind: "pdu-0u", face: "rear", side: "right" }],
+      cables: [
+        {
+          id: "c-pwr",
+          type: "power-ac",
+          from: { deviceId: "pdu", portId: "out1" },
+          to: { deviceId: "srv", portId: "psu1" },
+        },
+      ],
+    });
+
+    expect(result.diagnostics).toEqual([]);
+    expect(result.segments).toHaveLength(1);
+  });
+
+  it("aligns brush-passthrough portal X to the port X so adjacent switch-to-brush cables route cleanly", () => {
+    const rack = makeBaseRack({ uTotal: 12, widthMm: 800 });
+    const hardware: CableManagementItem[] = [
+      { id: "brush-11", kind: "brush-passthrough", face: "both", uStart: 11, uHeight: 1 },
+      { id: "duct-9", kind: "finger-duct", face: "front", uStart: 9, uHeight: 1 },
+    ];
+    const pFrom = makePort(rack, "sw-core", "eth3", 10, "front", 88);
+    const pTo = makePort(rack, "srv-app", "nic1", 6, "rear", 110);
+    const result = routeCables({
+      rack,
+      ports: makePortsMap([pFrom, pTo]),
+      hardware,
+      cables: [
+        {
+          id: "c-app-nic1",
+          type: "cat6a-shielded",
+          from: { deviceId: "sw-core", portId: "eth3" },
+          to: { deviceId: "srv-app", portId: "nic1" },
+          viaPassthroughId: "brush-11",
+          onCma: true,
+        },
+      ],
+    });
+
+    expect(result.diagnostics).toEqual([]);
+    const frontSeg = result.segments.find((s) => s.face === "front");
+    expect(frontSeg?.portalMarkers[0]?.xMm).toBeCloseTo(pFrom.xMm, 2);
+  });
 });
