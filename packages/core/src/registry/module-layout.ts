@@ -2,6 +2,7 @@ import type {
   DeviceMetadata,
   DevicePlacement,
   InstalledModuleSpec,
+  ModuleBayFace,
   ModuleBaySpec,
   ModuleSpec,
   PortCoord,
@@ -12,13 +13,17 @@ import type {
 export interface ModuleBayGeometry {
   readonly bay: ModuleBaySpec;
   readonly index: number;
-  readonly face: ViewFace;
+  readonly face: ModuleBayFace;
   readonly xMm: number;
   readonly yMm: number;
   readonly widthMm: number;
   readonly heightMm: number;
   readonly cxMm: number;
   readonly cyMm: number;
+}
+
+export function moduleBayMatchesFace(bayFace: ModuleBayFace, targetFace: ViewFace): boolean {
+  return bayFace === "both" || bayFace === targetFace;
 }
 
 export interface ResolvedInstalledModule {
@@ -56,7 +61,7 @@ export function computeModuleBayGeometries(params: {
   const defaultFace: ViewFace = params.defaultFace ?? "front";
 
   // Precompute centered auto-layout X positions per face for bays without explicit dxMm
-  const autoByFace = new Map<ViewFace, { index: number; widthMm: number }[]>();
+  const autoByFace = new Map<ModuleBayFace, { index: number; widthMm: number }[]>();
   for (let i = 0; i < params.bays.length; i++) {
     const bay = params.bays[i];
     if (!bay || bay.dxMm !== undefined) {
@@ -188,61 +193,78 @@ export function resolveModulePorts(
   deviceId: string,
   installed: ResolvedInstalledModule,
 ): readonly ResolvedPort[] {
-  const count = installed.ports.length;
-  if (count === 0) {
+  if (installed.ports.length === 0) {
     return [];
   }
 
-  const face = installed.bayGeometry.face;
+  const portsByFace = new Map<ViewFace, PortCoord[]>();
+  for (const coord of installed.ports) {
+    const portFace: ViewFace =
+      installed.bayGeometry.face === "both" ? coord.face : installed.bayGeometry.face;
+    const list = portsByFace.get(portFace) ?? [];
+    list.push(coord);
+    portsByFace.set(portFace, list);
+  }
+
+  const padX = Math.min(4, installed.renderWidthMm / 2);
+  const padY = Math.min(4, installed.renderHeightMm / 2);
   const resolved: ResolvedPort[] = [];
 
-  for (let i = 0; i < count; i++) {
-    const coord = installed.ports[i];
-    if (!coord) {
-      continue;
-    }
+  for (const [portFace, facePorts] of portsByFace.entries()) {
+    const count = facePorts.length;
+    for (let i = 0; i < count; i++) {
+      const coord = facePorts[i];
+      if (!coord) {
+        continue;
+      }
 
-    let xMm: number;
-    if (coord.dxMm !== undefined || coord.nx !== undefined) {
-      const localX =
-        coord.dxMm !== undefined ? coord.dxMm : (coord.nx ?? 0.5) * installed.renderWidthMm;
-      xMm = installed.xMm + Math.min(Math.max(localX, 4), Math.max(4, installed.renderWidthMm - 4));
-    } else {
-      const margin = Math.min(18, installed.renderWidthMm / (count + 1));
-      const usable = Math.max(0, installed.renderWidthMm - 2 * margin);
-      xMm =
-        count === 1
-          ? installed.xMm + installed.renderWidthMm / 2
-          : installed.xMm + margin + (i * usable) / (count - 1);
-    }
+      let xMm: number;
+      if (coord.dxMm !== undefined || coord.nx !== undefined) {
+        const localX =
+          coord.dxMm !== undefined ? coord.dxMm : (coord.nx ?? 0.5) * installed.renderWidthMm;
+        xMm =
+          installed.xMm +
+          Math.min(Math.max(localX, padX), Math.max(padX, installed.renderWidthMm - padX));
+      } else {
+        const margin = Math.min(18, installed.renderWidthMm / (count + 1));
+        const usable = Math.max(0, installed.renderWidthMm - 2 * margin);
+        xMm =
+          count === 1
+            ? installed.xMm + installed.renderWidthMm / 2
+            : installed.xMm + margin + (i * usable) / (count - 1);
+      }
 
-    let yMm: number;
-    if (coord.dyMm !== undefined || coord.ny !== undefined) {
-      const localY =
-        coord.dyMm !== undefined ? coord.dyMm : (coord.ny ?? 0.62) * installed.renderHeightMm;
-      yMm =
-        installed.yMm + Math.min(Math.max(localY, 4), Math.max(4, installed.renderHeightMm - 4));
-    } else {
-      yMm = installed.yMm + installed.renderHeightMm * 0.64;
-    }
+      let yMm: number;
+      if (coord.dyMm !== undefined || coord.ny !== undefined) {
+        const localY =
+          coord.dyMm !== undefined ? coord.dyMm : (coord.ny ?? 0.62) * installed.renderHeightMm;
+        yMm =
+          installed.yMm +
+          Math.min(Math.max(localY, padY), Math.max(padY, installed.renderHeightMm - padY));
+      } else {
+        yMm = installed.yMm + installed.renderHeightMm * 0.64;
+      }
 
-    const qualifiedPortId = `${installed.module.bay}/${coord.portId}`;
-    resolved.push({
-      key: `${deviceId}:${qualifiedPortId}`,
-      deviceId,
-      portId: qualifiedPortId,
-      face,
-      xMm: Number(xMm.toFixed(3)),
-      yMm: Number(yMm.toFixed(3)),
-      exitDir: coord.exitDir ?? "out",
-      ...(coord.connector !== undefined ? { connector: coord.connector } : {}),
-      ...(coord.category !== undefined ? { category: coord.category } : {}),
-      ...(coord.supportedCables !== undefined ? { supportedCables: coord.supportedCables } : {}),
-      ...(coord.maxSpeedGbps !== undefined ? { maxSpeedGbps: coord.maxSpeedGbps } : {}),
-      ...(coord.maxPowerWatts !== undefined ? { maxPowerWatts: coord.maxPowerWatts } : {}),
-      ...(coord.poeWatts !== undefined ? { poeWatts: coord.poeWatts } : {}),
-      ...(coord.maxBandwidthGbps !== undefined ? { maxBandwidthGbps: coord.maxBandwidthGbps } : {}),
-    });
+      const qualifiedPortId = `${installed.module.bay}/${coord.portId}`;
+      resolved.push({
+        key: `${deviceId}:${qualifiedPortId}`,
+        deviceId,
+        portId: qualifiedPortId,
+        face: portFace,
+        xMm: Number(xMm.toFixed(3)),
+        yMm: Number(yMm.toFixed(3)),
+        exitDir: coord.exitDir ?? "out",
+        ...(coord.connector !== undefined ? { connector: coord.connector } : {}),
+        ...(coord.category !== undefined ? { category: coord.category } : {}),
+        ...(coord.supportedCables !== undefined ? { supportedCables: coord.supportedCables } : {}),
+        ...(coord.maxSpeedGbps !== undefined ? { maxSpeedGbps: coord.maxSpeedGbps } : {}),
+        ...(coord.maxPowerWatts !== undefined ? { maxPowerWatts: coord.maxPowerWatts } : {}),
+        ...(coord.poeWatts !== undefined ? { poeWatts: coord.poeWatts } : {}),
+        ...(coord.maxBandwidthGbps !== undefined
+          ? { maxBandwidthGbps: coord.maxBandwidthGbps }
+          : {}),
+      });
+    }
   }
 
   return resolved;

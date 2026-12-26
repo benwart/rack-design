@@ -489,7 +489,11 @@ function validateDeviceModules(
     const modWidthMm = mod.widthMm ?? catalog?.widthMm;
     const modHeightMm = mod.heightMm ?? catalog?.heightMm;
     const formFactor = mod.formFactor ?? catalog?.formFactor;
-    const loc = { xMm: bayGeom.cxMm, yMm: bayGeom.cyMm, face: bayGeom.face };
+    const loc = {
+      xMm: bayGeom.cxMm,
+      yMm: bayGeom.cyMm,
+      face: bayGeom.face === "both" ? device.face : bayGeom.face,
+    };
 
     if (
       bayGeom.bay.acceptedFormFactors !== undefined &&
@@ -573,7 +577,11 @@ function validateDeviceModules(
           severity: "error",
           code: "MODULE_BAY_COLLISION",
           message: `Module "${modLabel}" on "${device.id}" collides with "${existing}" in module bay "${spanned.bay.id}".`,
-          location: { xMm: spanned.cxMm, yMm: spanned.cyMm, face: spanned.face },
+          location: {
+            xMm: spanned.cxMm,
+            yMm: spanned.cyMm,
+            face: spanned.face === "both" ? device.face : spanned.face,
+          },
           ...(mod.line !== undefined ? { line: mod.line } : {}),
           ...(mod.column !== undefined ? { column: mod.column } : {}),
         });

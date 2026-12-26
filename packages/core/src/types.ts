@@ -194,13 +194,15 @@ export interface DeviceMountKitSpec {
   readonly earSide?: DeviceMountKitEarSide;
 }
 
+export type ModuleBayFace = ViewFace | "both";
+
 export interface ModuleBaySpec {
   readonly id: string;
   readonly widthMm: number;
   readonly heightMm?: number;
   readonly maxBaySpan?: number;
   readonly acceptedFormFactors?: readonly string[];
-  readonly face?: ViewFace;
+  readonly face?: ModuleBayFace;
   readonly dxMm?: number;
   readonly dyMm?: number;
 }

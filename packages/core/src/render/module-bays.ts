@@ -1,6 +1,7 @@
 import {
   computeModuleBayGeometries,
   type ModuleBayGeometry,
+  moduleBayMatchesFace,
   type ResolvedInstalledModule,
   resolveInstalledModules,
 } from "../registry/module-layout.js";
@@ -194,7 +195,7 @@ export function renderModuleBays(params: RenderModuleBaysParams): string {
     defaultFace: params.device.face,
   });
 
-  const faceBays = bayGeoms.filter((g) => g.face === params.face);
+  const faceBays = bayGeoms.filter((g) => moduleBayMatchesFace(g.face, params.face));
   if (faceBays.length === 0) {
     return "";
   }
@@ -203,7 +204,7 @@ export function renderModuleBays(params: RenderModuleBaysParams): string {
     device: params.device,
     bayGeometries: bayGeoms,
     resolveModule: params.resolveModule,
-  }).filter((m) => m.bayGeometry.face === params.face);
+  }).filter((m) => moduleBayMatchesFace(m.bayGeometry.face, params.face));
 
   const occupiedBayIds = new Set<string>();
   for (const mod of installedModules) {

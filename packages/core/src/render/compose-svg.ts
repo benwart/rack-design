@@ -1,5 +1,5 @@
 import { isValidColor, validateImageHref } from "../dsl/validators.js";
-import { resolveDeviceModuleBays } from "../registry/module-layout.js";
+import { moduleBayMatchesFace, resolveDeviceModuleBays } from "../registry/module-layout.js";
 import { resolveDevicePcieSlots } from "../registry/pcie-layout.js";
 import { createDefaultRegistry } from "../registry/registry.js";
 import {
@@ -1295,7 +1295,10 @@ export function composeRackSvg(
           d.face === offset.face ||
           d.isFullDepth === true ||
           resolveDeviceShelf(d, meta) !== undefined ||
-          (portsByDeviceFace.get(`${d.id}:${offset.face}`)?.length ?? 0) > 0
+          (portsByDeviceFace.get(`${d.id}:${offset.face}`)?.length ?? 0) > 0 ||
+          resolveDeviceModuleBays(d, meta).some((b) =>
+            moduleBayMatchesFace(b.face ?? d.face, offset.face),
+          )
         );
       })
       .slice()

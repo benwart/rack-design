@@ -9,6 +9,7 @@ export {
 export type { ModuleBayGeometry, ResolvedInstalledModule } from "./module-layout.js";
 export {
   computeModuleBayGeometries,
+  moduleBayMatchesFace,
   resolveDeviceModuleBays,
   resolveInstalledModules,
   resolveModulePorts,
