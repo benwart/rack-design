@@ -1,3 +1,10 @@
+## [1.5.0](https://github.com/benwart/rack-design/compare/v1.4.0...v1.5.0) (2026-12-26)
+
+### Features
+
+* add SemVer schemaVersion support to Rack YAML DSL ([8d27b68](https://github.com/benwart/rack-design/commit/8d27b6821c36c6c95b6b4d595b91d6e77da99748ecbdcc0c1ff5eddcc9a9f755))
+* style passthrough and cable-management hardware minimally ([feb12fe](https://github.com/benwart/rack-design/commit/feb12fe62ae5722a7171916811eda251d2d32a266c72b75e2eca46e99aa6c339))
+
 ## [1.4.0](https://github.com/benwart/rack-design/compare/v1.3.0...v1.4.0) (2026-12-26)
 
 ### Features
