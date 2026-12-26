@@ -40,6 +40,7 @@ import type {
   InlineDriveSpec,
   InstalledCardSpec,
   InstalledModuleSpec,
+  ModuleBayFace,
   ModuleBaySpec,
   PcieBracketHeight,
   PcieSlotOrientation,
@@ -1684,10 +1685,10 @@ function parseModuleBays(
     }
 
     const faceField = readString(ctx, item, ["face"]);
-    let face: ViewFace | undefined;
+    let face: ModuleBayFace | undefined;
     if (faceField.value !== undefined) {
-      if (VALID_FACES.has(faceField.value)) {
-        face = faceField.value as ViewFace;
+      if (VALID_HW_FACES.has(faceField.value)) {
+        face = faceField.value as ModuleBayFace;
       } else {
         addError(
           ctx,
@@ -1745,6 +1746,38 @@ function parseModuleBays(
   return bays;
 }
 
+const MODULE_BAY_RANGE_SAME_PREFIX = /^([a-zA-Z0-9_-]*?)(\d+)\.\.\1(\d+)$/;
+const MODULE_BAY_RANGE_SHORT_END = /^([a-zA-Z0-9_-]*?)(\d+)\.\.(\d+)$/;
+
+interface ParsedModuleBayRange {
+  readonly prefix: string;
+  readonly start: number;
+  readonly end: number;
+  readonly padWidth: number;
+  readonly count: number;
+}
+
+function parseModuleBayRange(raw: string): ParsedModuleBayRange | undefined {
+  const match = MODULE_BAY_RANGE_SAME_PREFIX.exec(raw) ?? MODULE_BAY_RANGE_SHORT_END.exec(raw);
+  if (!match) {
+    return undefined;
+  }
+  const prefix = match[1] ?? "";
+  const startStr = match[2] ?? "";
+  const endStr = match[3] ?? "";
+  const start = Number(startStr);
+  const end = Number(endStr);
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end)) {
+    return undefined;
+  }
+  const count = end - start + 1;
+  if (!Number.isSafeInteger(count) || count <= 0) {
+    return undefined;
+  }
+  const padWidth = startStr.length > 1 && startStr.startsWith("0") ? startStr.length : 0;
+  return { prefix, start, end, padWidth, count };
+}
+
 function parseInstalledModules(
   ctx: ParseContext,
   seqNode: Node | undefined,
@@ -1773,13 +1806,37 @@ function parseInstalledModules(
       continue;
     }
     const pos = posOf(ctx, item);
-    const bayField = readString(ctx, item, ["bay"], true);
-    let bayValid = false;
-    if (bayField.value !== undefined) {
-      if (!isValidId(bayField.value)) {
-        addError(ctx, "INVALID_ID", `Invalid module bay '${bayField.value}'`, bayField.node);
-      } else {
-        bayValid = true;
+    const bayNode = getFieldNode(item, ["bay"]);
+    const baysNode = getFieldNode(item, ["bays"]);
+    let bayField: { readonly value?: string; readonly node?: Node } = {};
+    let singleBay: string | undefined;
+    let bayRange: ParsedModuleBayRange | undefined;
+
+    if (bayNode && baysNode) {
+      addError(
+        ctx,
+        "INVALID_MODULE_BAY_RANGE",
+        "Installed module entry cannot specify both 'bay' and 'bays'",
+        baysNode,
+      );
+    } else {
+      bayField = readString(ctx, item, baysNode ? ["bays"] : ["bay"], true);
+      if (bayField.value !== undefined) {
+        if (bayField.value.includes("..")) {
+          bayRange = parseModuleBayRange(bayField.value);
+          if (!bayRange) {
+            addError(
+              ctx,
+              "INVALID_MODULE_BAY_RANGE",
+              `Invalid module bay range '${bayField.value}'`,
+              bayField.node,
+            );
+          }
+        } else if (!isValidId(bayField.value)) {
+          addError(ctx, "INVALID_ID", `Invalid module bay '${bayField.value}'`, bayField.node);
+        } else {
+          singleBay = bayField.value;
+        }
       }
     }
 
@@ -1872,19 +1929,69 @@ function parseInstalledModules(
       }
     }
 
-    if (bayValid && bayField.value !== undefined) {
-      modules.push({
-        bay: bayField.value,
-        ...(slug !== undefined ? { slug } : {}),
-        ...(name !== undefined ? { name } : {}),
-        ...(widthMm !== undefined ? { widthMm } : {}),
-        ...(heightMm !== undefined ? { heightMm } : {}),
-        ...(baySpan !== undefined ? { baySpan } : {}),
-        ...(formFactor !== undefined ? { formFactor } : {}),
-        ...(ports !== undefined ? { ports } : {}),
-        line: pos.line,
-        column: pos.column,
-      });
+    const sharedFields = {
+      ...(slug !== undefined ? { slug } : {}),
+      ...(name !== undefined ? { name } : {}),
+      ...(widthMm !== undefined ? { widthMm } : {}),
+      ...(heightMm !== undefined ? { heightMm } : {}),
+      ...(baySpan !== undefined ? { baySpan } : {}),
+      ...(formFactor !== undefined ? { formFactor } : {}),
+      ...(ports !== undefined ? { ports } : {}),
+      line: pos.line,
+      column: pos.column,
+    };
+
+    if (bayRange !== undefined) {
+      if (baySpan !== undefined && baySpan > 1) {
+        addError(
+          ctx,
+          "INVALID_MODULE_BAY_RANGE",
+          "Module bay range cannot be combined with baySpan > 1",
+          baySpanField.node,
+        );
+      } else if (modules.length + bayRange.count > MAX_INSTALLED_MODULES) {
+        addError(
+          ctx,
+          "MAX_INSTALLED_MODULES_EXCEEDED",
+          `Installed module count (${modules.length + bayRange.count}) exceeds maximum of ${MAX_INSTALLED_MODULES}`,
+          bayField.node,
+        );
+      } else {
+        const expandedBayIds: string[] = [];
+        let allIdsValid = true;
+        for (let n = bayRange.start; n <= bayRange.end; n++) {
+          const suffix =
+            bayRange.padWidth > 0 ? String(n).padStart(bayRange.padWidth, "0") : String(n);
+          const bayId = `${bayRange.prefix}${suffix}`;
+          if (!isValidId(bayId)) {
+            addError(
+              ctx,
+              "INVALID_MODULE_BAY_RANGE",
+              `Module bay range '${bayField.value}' produced invalid bay ID '${bayId}'`,
+              bayField.node,
+            );
+            allIdsValid = false;
+            break;
+          }
+          expandedBayIds.push(bayId);
+        }
+        if (allIdsValid) {
+          for (const bayId of expandedBayIds) {
+            modules.push({ bay: bayId, ...sharedFields });
+          }
+        }
+      }
+    } else if (singleBay !== undefined) {
+      if (modules.length + 1 > MAX_INSTALLED_MODULES) {
+        addError(
+          ctx,
+          "MAX_INSTALLED_MODULES_EXCEEDED",
+          `Installed module count (${modules.length + 1}) exceeds maximum of ${MAX_INSTALLED_MODULES}`,
+          bayField.node,
+        );
+      } else {
+        modules.push({ bay: singleBay, ...sharedFields });
+      }
     }
   }
 

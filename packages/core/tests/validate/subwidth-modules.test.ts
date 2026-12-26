@@ -147,7 +147,7 @@ devices:
     uStart: 1
     uHeight: 1
     moduleBays:
-${Array.from({ length: 33 }, (_, i) => `      - id: bay-${i + 1}\n        widthMm: 10`).join("\n")}
+${Array.from({ length: 49 }, (_, i) => `      - id: bay-${i + 1}\n        widthMm: 10`).join("\n")}
 `;
     const tooManyBays = parseRackYaml(tooManyBaysYaml);
     expect(tooManyBays.ok).toBe(false);
