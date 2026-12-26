@@ -42,12 +42,12 @@ jobs:
           pnpm install --frozen-lockfile
           uv sync --frozen
 
-      - name: Lint, typecheck, test, and build docs
+      - name: Lint, typecheck, build, test, and build docs
         run: |
           pnpm run lint
           pnpm run typecheck
-          pnpm run test
           pnpm run build
+          pnpm run test
           uv run zensical build --strict
 
       - name: Verify bundled JavaScript assets

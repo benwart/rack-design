@@ -28,7 +28,7 @@ docs-build: build
 docs-serve: build
 	uv run zensical serve --dev-addr $(DOCS_HOST):$(DOCS_PORT)
 
-check: lint typecheck test build docs-build
+check: lint typecheck build test docs-build
 
 clean:
 	pnpm run clean
