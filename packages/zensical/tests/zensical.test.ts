@@ -16,6 +16,7 @@ import {
   normalizeScheme,
   normalizeYamlText,
   parseInitialView,
+  renderDiagnosticAdmonitions,
   resolveActiveDslVersion,
   resolveDslVersionTarget,
   resolveFadedLabelKeys,
@@ -431,5 +432,157 @@ describe("@rack-design/zensical renderer helpers", () => {
     expect(
       resolveDslVersionTarget("/dsl-reference/", "/dsl-reference/", "https://evil.example/"),
     ).toBeNull();
+  });
+
+  it("renders GitHub-style diagnostic admonitions with icon, severity, monospace code on same header line, and XSS-safe textContent", () => {
+    interface MockNode {
+      readonly tagName: string;
+      readonly namespaceURI: string | null;
+      className: string;
+      textContent: string | null;
+      hidden: boolean;
+      innerHTMLUsed: boolean;
+      readonly attrs: Map<string, string>;
+      readonly children: MockNode[];
+      setAttribute(name: string, value: string): void;
+      append(...nodes: MockNode[]): void;
+      replaceChildren(...nodes: MockNode[]): void;
+    }
+
+    const createMockNode = (tagName: string, namespaceURI: string | null = null): MockNode => {
+      const node: MockNode = {
+        tagName,
+        namespaceURI,
+        className: "",
+        textContent: null,
+        hidden: false,
+        innerHTMLUsed: false,
+        attrs: new Map(),
+        children: [],
+        setAttribute(name: string, value: string) {
+          this.attrs.set(name, value);
+          if (name === "class") {
+            this.className = value;
+          }
+        },
+        append(...nodes: MockNode[]) {
+          this.children.push(...nodes);
+        },
+        replaceChildren(...nodes: MockNode[]) {
+          this.children.length = 0;
+          this.children.push(...nodes);
+        },
+      };
+      return node;
+    };
+
+    const doc = {
+      createElement: (tag: string) => createMockNode(tag, null),
+      createElementNS: (ns: string, tag: string) => createMockNode(tag, ns),
+    };
+
+    const container = createMockNode("div");
+
+    // Empty diagnostics clears and hides the container
+    renderDiagnosticAdmonitions(container, [], doc);
+    expect(container.hidden).toBe(true);
+    expect(container.children).toHaveLength(0);
+
+    // Render error, warning, and info diagnostics including XSS payload strings
+    const xssCode = '<img src=x onerror="alert(1)">';
+    const xssMsg = '<script>alert("xss")</script> invalid cable';
+    renderDiagnosticAdmonitions(
+      container,
+      [
+        {
+          severity: "error",
+          code: "PORT_CABLE_INCOMPATIBLE",
+          message: "power-ac cannot connect to rj45",
+          line: 12,
+          column: 5,
+        },
+        {
+          severity: "warning",
+          code: "CHANNEL_FILL_EXCEEDED",
+          message: "Duct fill is 58% (> 40%)",
+          line: 42,
+        },
+        {
+          severity: "info",
+          code: xssCode,
+          message: xssMsg,
+        },
+      ],
+      doc,
+    );
+
+    expect(container.hidden).toBe(false);
+    expect(container.children).toHaveLength(1);
+    const list = container.children[0];
+    expect(list?.className).toBe("rd-diag-list");
+    expect(list?.children).toHaveLength(3);
+
+    const [errItem, warnItem, infoItem] = list?.children ?? [];
+    expect(errItem).toBeDefined();
+    expect(warnItem).toBeDefined();
+    expect(infoItem).toBeDefined();
+    if (!errItem || !warnItem || !infoItem) {
+      return;
+    }
+
+    // Admonition root classes and data attributes
+    expect(errItem.className).toBe("rd-diag-admonition rd-diag-error");
+    expect(errItem.attrs.get("data-diag-severity")).toBe("error");
+    expect(errItem.attrs.get("data-diag-code")).toBe("PORT_CABLE_INCOMPATIBLE");
+    expect(warnItem.className).toBe("rd-diag-admonition rd-diag-warning");
+    expect(warnItem.attrs.get("data-diag-severity")).toBe("warning");
+    expect(infoItem.className).toBe("rd-diag-admonition rd-diag-info");
+    expect(infoItem.attrs.get("data-diag-severity")).toBe("info");
+
+    // Header line contains severity (with 16x16 inline SVG icon + label) and monospace code sibling
+    const errHeader = errItem.children[0];
+    expect(errHeader?.className).toBe("rd-diag-header");
+    expect(errHeader?.children).toHaveLength(2);
+
+    const errSeverity = errHeader?.children[0];
+    expect(errSeverity?.className).toBe("rd-diag-severity");
+    const errSvg = errSeverity?.children[0];
+    expect(errSvg?.tagName).toBe("svg");
+    expect(errSvg?.namespaceURI).toBe("http://www.w3.org/2000/svg");
+    expect(errSvg?.attrs.get("class")).toBe("rd-diag-icon");
+    expect(errSvg?.attrs.get("viewBox")).toBe("0 0 16 16");
+    expect(errSvg?.attrs.get("width")).toBe("16");
+    expect(errSvg?.attrs.get("height")).toBe("16");
+    expect(errSvg?.attrs.get("aria-hidden")).toBe("true");
+    expect(errSvg?.children[0]?.tagName).toBe("path");
+
+    const errLabel = errSeverity?.children[1];
+    expect(errLabel?.className).toBe("rd-diag-severity-label");
+    expect(errLabel?.textContent).toBe("Error");
+
+    const errCode = errHeader?.children[1];
+    expect(errCode?.tagName).toBe("code");
+    expect(errCode?.className).toBe("rd-diag-code");
+    expect(errCode?.textContent).toBe("PORT_CABLE_INCOMPATIBLE");
+
+    // Warning and Info labels
+    expect(warnItem.children[0]?.children[0]?.children[1]?.textContent).toBe("Warning");
+    expect(infoItem.children[0]?.children[0]?.children[1]?.textContent).toBe("Info");
+
+    // Message body formatting with line:col, line only, and no location
+    const errMsg = errItem.children[1];
+    expect(errMsg?.className).toBe("rd-diag-message");
+    expect(errMsg?.textContent).toBe("power-ac cannot connect to rj45 (line 12:5)");
+
+    const warnMsg = warnItem.children[1];
+    expect(warnMsg?.textContent).toBe("Duct fill is 58% (> 40%) (line 42)");
+
+    // Untrusted strings are preserved verbatim as textContent with zero child HTML nodes
+    const infoCode = infoItem.children[0]?.children[1];
+    const infoMsg = infoItem.children[1];
+    expect(infoCode?.textContent).toBe(xssCode);
+    expect(infoCode?.children).toHaveLength(0);
+    expect(infoMsg?.textContent).toBe(xssMsg);
+    expect(infoMsg?.children).toHaveLength(0);
   });
 });

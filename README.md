@@ -8,7 +8,7 @@
 
 **Rack Design** is a declarative YAML DSL and browser-native SVG renderer for **EIA-310 19-inch racks** with physical cable routing, bend-radius fillets, front-to-rear brush passthroughs, and TIA-569 channel fill diagnostics.
 
-Explore the live interactive 12U Core Rack demo, switch between **Front**, **Rear**, and **Side-by-Side** views, and toggle semantic layers (**Data**, **Power**, **AV**, **Cable Mgmt**, **Rails/CMA**, **Accessories**, **Labels**, and **Diagnostics**) on the [live documentation site](https://benwart.github.io/rack-design/) or browse [Examples & Diagnostics](https://benwart.github.io/rack-design/examples/).
+Explore the live interactive 12U Core Rack demo, switch between **Front**, **Rear**, and **Side-by-Side** views, and toggle semantic layers (**Data**, **Power**, **AV**, **Cable Mgmt**, **Rails/CMA**, **Accessories**, **Labels**, and **Diagnostics**) on the [live documentation site](https://benwart.github.io/rack-design/), browse [Examples](https://benwart.github.io/rack-design/examples/), or inspect [Errors & Warnings](https://benwart.github.io/rack-design/diagnostics/).
 
 ## Key Capabilities
 
@@ -71,7 +71,8 @@ cables:
 ## Documentation
 
 - [Overview & Interactive 12U Demo](https://benwart.github.io/rack-design/)
-- [Examples & Diagnostics](https://benwart.github.io/rack-design/examples/)
+- [Examples](https://benwart.github.io/rack-design/examples/)
+- [Errors & Warnings](https://benwart.github.io/rack-design/diagnostics/)
 - [DSL Reference](https://benwart.github.io/rack-design/dsl-reference/)
 - [Port-Array Annotator](https://benwart.github.io/rack-design/annotator/)
 

@@ -421,53 +421,27 @@ cables:
     }
   });
 
-  it("keeps docs/examples.md clean and adapter showcases diagnostic-free while warning and validation demos trigger expected diagnostics", async () => {
+  it("keeps every block in docs/examples.md 100% diagnostic-free with unique SVG IDs and verified feature showcases", async () => {
     const examplesMd = await readDocFile("docs/examples.md");
     const blocks = [...examplesMd.matchAll(/```rack\n([\s\S]*?)```/g)]
       .map((m) => m[1])
       .filter((b): b is string => b !== undefined);
-    expect(blocks.length).toBeGreaterThanOrEqual(4);
+    expect(blocks.length).toBe(11);
 
-    const [warningYaml, cleanYaml, incompatYaml, adaptersYaml] = blocks;
-    expect(warningYaml).toBeDefined();
-    expect(cleanYaml).toBeDefined();
-    expect(incompatYaml).toBeDefined();
-    expect(adaptersYaml).toBeDefined();
-    if (!warningYaml || !cleanYaml || !incompatYaml || !adaptersYaml) {
-      return;
-    }
-
-    const warningDemo = renderRack(warningYaml, { view: "side-by-side" });
-    expect(warningDemo.ok).toBe(true);
-    expect(warningDemo.diagnostics.some((d) => d.code === "CHANNEL_FILL_EXCEEDED")).toBe(true);
-    expect(warningDemo.diagnostics.some((d) => d.code === "BEND_RADIUS_VIOLATION")).toBe(true);
-
-    const cleanDemo = renderRack(cleanYaml, { view: "side-by-side" });
-    expect(cleanDemo.ok).toBe(true);
-    expect(cleanDemo.diagnostics).toEqual([]);
-
-    const incompatDemo = renderRack(incompatYaml, { view: "side-by-side" });
-    expect(incompatDemo.ok).toBe(true);
-    expect(
-      incompatDemo.diagnostics.filter((d) => d.code === "PORT_CABLE_INCOMPATIBLE").length,
-    ).toBeGreaterThanOrEqual(2);
-
-    const adaptersDemo = renderRack(adaptersYaml, { view: "side-by-side" });
-    expect(adaptersDemo.ok).toBe(true);
-    expect(adaptersDemo.diagnostics).toEqual([]);
-    expect(adaptersDemo.svg).toContain('class="rack-adapter-badge"');
-    expect(adaptersDemo.svg).toContain('data-adapter-from="usb-c"');
-    expect(adaptersDemo.svg).toContain('data-adapter-from="sfp+"');
-
-    // Verify all docs/examples.md blocks are on schemaVersion 1.1.0 and have zero duplicate SVG IDs across the page
-    expect(blocks.length).toBe(17);
+    // Every single block in docs/examples.md must be v1.1.0, valid, 0 errors/0 warnings, and unique SVG IDs
     const seenSvgIds = new Set<string>();
     const duplicateSvgIds: string[] = [];
-    for (const block of blocks) {
+    for (const [idx, block] of blocks.entries()) {
       expect(block).toContain('schemaVersion: "1.1.0"');
       const parsed = renderRack(block);
-      expect(parsed.ok).toBe(true);
+      expect(parsed.ok, `docs/examples.md block #${idx} should parse cleanly`).toBe(true);
+      expect(
+        parsed.diagnostics,
+        `docs/examples.md block #${idx} should have 0 errors and 0 warnings`,
+      ).toEqual([]);
       const rendered = renderRack(block, { view: parsed.spec?.view ?? "side-by-side" });
+      expect(rendered.ok).toBe(true);
+      expect(rendered.diagnostics).toEqual([]);
       for (const m of (rendered.svg ?? "").matchAll(/\sid="([^"]+)"/g)) {
         const id = m[1] as string;
         if (seenSvgIds.has(id)) {
@@ -478,25 +452,20 @@ cables:
     }
     expect(duplicateSvgIds).toEqual([]);
 
-    const cleanIndices = [1, 3, 4, 6, 8, 9, 11, 12, 14, 15, 16];
-    for (const idx of cleanIndices) {
-      const yaml = blocks[idx];
-      expect(yaml).toBeDefined();
-      if (!yaml) {
-        continue;
-      }
-      const rendered = renderRack(yaml);
-      expect(rendered.ok, `Example block #${idx} should parse cleanly`).toBe(true);
-      expect(rendered.diagnostics, `Example block #${idx} should have 0 diagnostics`).toEqual([]);
-    }
-
-    const enclosedYaml = blocks[12];
-    const depthErrorYaml = blocks[13];
+    const adaptersYaml = blocks[1];
+    const enclosedYaml = blocks[7];
+    expect(adaptersYaml).toBeDefined();
     expect(enclosedYaml).toBeDefined();
-    expect(depthErrorYaml).toBeDefined();
-    if (!enclosedYaml || !depthErrorYaml) {
+    if (!adaptersYaml || !enclosedYaml) {
       return;
     }
+
+    const adaptersDemo = renderRack(adaptersYaml, { view: "side-by-side" });
+    expect(adaptersDemo.ok).toBe(true);
+    expect(adaptersDemo.diagnostics).toEqual([]);
+    expect(adaptersDemo.svg).toContain('class="rack-adapter-badge"');
+    expect(adaptersDemo.svg).toContain('data-adapter-from="usb-c"');
+    expect(adaptersDemo.svg).toContain('data-adapter-from="sfp+"');
 
     const enclosed2x2 = renderRack(enclosedYaml, { view: "2x2" });
     expect(enclosed2x2.ok).toBe(true);
@@ -514,9 +483,86 @@ cables:
     expect(panelsIdx).toBeGreaterThan(portHitIdx);
     expect(doorsIdx).toBeGreaterThan(panelsIdx);
     expect(diagIdx).toBeGreaterThan(doorsIdx);
+  });
+
+  it("verifies every block in docs/diagnostics.md triggers its expected validation errors or warnings with unique SVG IDs", async () => {
+    const diagnosticsMd = await readDocFile("docs/diagnostics.md");
+    const blocks = [...diagnosticsMd.matchAll(/```rack\n([\s\S]*?)```/g)]
+      .map((m) => m[1])
+      .filter((b): b is string => b !== undefined);
+    expect(blocks.length).toBe(6);
+
+    const seenSvgIds = new Set<string>();
+    const duplicateSvgIds: string[] = [];
+    for (const [idx, block] of blocks.entries()) {
+      expect(block).toContain('schemaVersion: "1.1.0"');
+      const parsed = renderRack(block);
+      expect(parsed.ok, `docs/diagnostics.md block #${idx} should parse cleanly`).toBe(true);
+      expect(
+        parsed.diagnostics.length,
+        `docs/diagnostics.md block #${idx} should emit at least one diagnostic`,
+      ).toBeGreaterThan(0);
+      const rendered = renderRack(block, { view: parsed.spec?.view ?? "side-by-side" });
+      for (const m of (rendered.svg ?? "").matchAll(/\sid="([^"]+)"/g)) {
+        const id = m[1] as string;
+        if (seenSvgIds.has(id)) {
+          duplicateSvgIds.push(id);
+        }
+        seenSvgIds.add(id);
+      }
+    }
+    expect(duplicateSvgIds).toEqual([]);
+
+    const [warningYaml, incompatYaml, slotDriveYaml, subWidthYaml, shelfYaml, depthErrorYaml] =
+      blocks;
+    if (
+      !warningYaml ||
+      !incompatYaml ||
+      !slotDriveYaml ||
+      !subWidthYaml ||
+      !shelfYaml ||
+      !depthErrorYaml
+    ) {
+      return;
+    }
+
+    const warningDemo = renderRack(warningYaml, { view: "side-by-side" });
+    expect(warningDemo.diagnostics.some((d) => d.code === "CHANNEL_FILL_EXCEEDED")).toBe(true);
+    expect(warningDemo.diagnostics.some((d) => d.code === "BEND_RADIUS_VIOLATION")).toBe(true);
+
+    const incompatDemo = renderRack(incompatYaml, { view: "side-by-side" });
+    expect(
+      incompatDemo.diagnostics.filter((d) => d.code === "PORT_CABLE_INCOMPATIBLE").length,
+    ).toBeGreaterThanOrEqual(2);
+
+    const slotDriveDemo = renderRack(slotDriveYaml, { view: "side-by-side" });
+    expect(slotDriveDemo.diagnostics.some((d) => d.code === "PCIE_HEIGHT_INCOMPATIBLE")).toBe(true);
+    expect(slotDriveDemo.diagnostics.some((d) => d.code === "PCIE_SLOT_COLLISION")).toBe(true);
+    expect(slotDriveDemo.diagnostics.some((d) => d.code === "DRIVE_FORM_FACTOR_INCOMPATIBLE")).toBe(
+      true,
+    );
+    expect(slotDriveDemo.diagnostics.some((d) => d.code === "DRIVE_INTERFACE_INCOMPATIBLE")).toBe(
+      true,
+    );
+
+    const subWidthDemo = renderRack(subWidthYaml, { view: "side-by-side" });
+    expect(subWidthDemo.diagnostics.some((d) => d.code === "DEVICE_WIDTH_OVERFLOW")).toBe(true);
+    expect(subWidthDemo.diagnostics.some((d) => d.code === "DEVICE_HORIZONTAL_COLLISION")).toBe(
+      true,
+    );
+    expect(subWidthDemo.diagnostics.some((d) => d.code === "DEVICE_UNSUPPORTED_MOUNT")).toBe(true);
+    expect(subWidthDemo.diagnostics.some((d) => d.code === "MODULE_FORM_FACTOR_INCOMPATIBLE")).toBe(
+      true,
+    );
+    expect(subWidthDemo.diagnostics.some((d) => d.code === "MODULE_SIZE_OVERFLOW")).toBe(true);
+    expect(subWidthDemo.diagnostics.some((d) => d.code === "MODULE_BAY_COLLISION")).toBe(true);
+
+    const shelfDemo = renderRack(shelfYaml, { view: "side-by-side" });
+    expect(shelfDemo.diagnostics.some((d) => d.code === "SHELF_HEIGHT_OVERFLOW")).toBe(true);
+    expect(shelfDemo.diagnostics.some((d) => d.code === "SHELF_ITEM_COLLISION")).toBe(true);
+    expect(shelfDemo.diagnostics.some((d) => d.code === "SHELF_CLEARANCE_COLLISION")).toBe(true);
 
     const depthError4Wide = renderRack(depthErrorYaml, { view: "4-wide" });
-    expect(depthError4Wide.ok).toBe(true);
     expect(depthError4Wide.diagnostics.some((d) => d.code === "DEVICE_DEPTH_EXCEEDS_RACK")).toBe(
       true,
     );
@@ -716,12 +762,12 @@ cables:
     expect(reversedErrors.some((d) => d.message.includes("player-1:hdmi-out"))).toBe(true);
   });
 
-  it("validates docs/examples.md block 16 end-to-end: 0U PDU routing, AC connectors, multi-array/combo M.2 bays, shelf-item power, and computeRackPowerSummary", async () => {
+  it("validates docs/examples.md 0U PDU showcase end-to-end: 0U PDU routing, AC connectors, multi-array/combo M.2 bays, shelf-item power, and computeRackPowerSummary", async () => {
     const examplesMd = await readDocFile("docs/examples.md");
     const blocks = [...examplesMd.matchAll(/```rack\n([\s\S]*?)```/g)]
       .map((m) => m[1])
       .filter((b): b is string => b !== undefined);
-    const showcaseYaml = blocks[16];
+    const showcaseYaml = blocks[10];
     expect(showcaseYaml).toBeDefined();
     if (!showcaseYaml) {
       return;

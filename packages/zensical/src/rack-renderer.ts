@@ -14,6 +14,7 @@ import {
   normalizeScheme,
   normalizeYamlText,
   parseInitialView,
+  renderDiagnosticAdmonitions,
   resolveActiveDslVersion,
   resolveDslVersionTarget,
   resolveFadedLabelKeys,
@@ -53,41 +54,7 @@ function parseSvgSafe(svgText: string): SVGSVGElement | null {
 }
 
 function renderDiagnosticsPanel(container: HTMLElement, diagnostics: readonly Diagnostic[]): void {
-  if (diagnostics.length === 0) {
-    container.replaceChildren();
-    container.hidden = true;
-    return;
-  }
-
-  const list = document.createElement("ul");
-  list.className = "rack-diagnostics-list";
-
-  for (const diag of diagnostics) {
-    const item = document.createElement("li");
-    item.className = `rack-diag rack-diag--${diag.severity}`;
-
-    const badge = document.createElement("span");
-    badge.className = "rack-diag-badge";
-    badge.textContent = diag.severity.toUpperCase();
-
-    const code = document.createElement("code");
-    code.className = "rack-diag-code";
-    code.textContent = diag.code;
-
-    const msg = document.createElement("span");
-    msg.className = "rack-diag-msg";
-    const loc =
-      diag.line !== undefined
-        ? ` (line ${diag.line}${diag.column !== undefined ? `:${diag.column}` : ""})`
-        : "";
-    msg.textContent = `${diag.message}${loc}`;
-
-    item.append(badge, code, msg);
-    list.append(item);
-  }
-
-  container.replaceChildren(list);
-  container.hidden = false;
+  renderDiagnosticAdmonitions<Element>(container, diagnostics, document);
 }
 
 function mountRackWidget(sourceEl: HTMLElement, yamlSource: string): void {

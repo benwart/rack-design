@@ -9,7 +9,8 @@ site_dir = "site"
 
 nav = [
   { "Overview" = "index.md" },
-  { "Examples & Diagnostics" = "examples.md" },
+  { "Examples" = "examples.md" },
+  { "Errors & Warnings" = "diagnostics.md" },
   { "DSL Reference" = "dsl-reference.md" },
   { "Port-Array Annotator" = "annotator.md" },
 ]

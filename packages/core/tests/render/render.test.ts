@@ -1130,7 +1130,7 @@ describe("Server drive bay rendering", () => {
     }
 
     // Docs YAML examples
-    for (const relDoc of ["docs/index.md", "docs/examples.md"]) {
+    for (const relDoc of ["docs/index.md", "docs/examples.md", "docs/diagnostics.md"]) {
       const md = await readDocFile(relDoc);
       const blocks = [...md.matchAll(/```rack\n([\s\S]*?)```/g)];
       expect(blocks.length, `${relDoc} rack blocks`).toBeGreaterThan(0);
