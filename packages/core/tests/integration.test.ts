@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { renderRack, resolvePorts } from "../src/index.js";
+import { computeRackPowerSummary, renderRack, resolvePorts } from "../src/index.js";
 
 async function readDocFile(repoRelativePath: string): Promise<string> {
   const fsModuleId = "node:fs";
@@ -460,7 +460,7 @@ cables:
     expect(adaptersDemo.svg).toContain('data-adapter-from="sfp+"');
 
     // Verify all docs/examples.md blocks are on schemaVersion 1.1.0 and have zero duplicate SVG IDs across the page
-    expect(blocks.length).toBe(16);
+    expect(blocks.length).toBe(17);
     const seenSvgIds = new Set<string>();
     const duplicateSvgIds: string[] = [];
     for (const block of blocks) {
@@ -478,7 +478,7 @@ cables:
     }
     expect(duplicateSvgIds).toEqual([]);
 
-    const cleanIndices = [1, 3, 4, 6, 8, 9, 11, 12, 14, 15];
+    const cleanIndices = [1, 3, 4, 6, 8, 9, 11, 12, 14, 15, 16];
     for (const idx of cleanIndices) {
       const yaml = blocks[idx];
       expect(yaml).toBeDefined();
@@ -714,5 +714,81 @@ cables:
     expect(reversedErrors.length).toBe(2);
     expect(reversedErrors.some((d) => d.message.includes("display-1:hdmi-in"))).toBe(true);
     expect(reversedErrors.some((d) => d.message.includes("player-1:hdmi-out"))).toBe(true);
+  });
+
+  it("validates docs/examples.md block 16 end-to-end: 0U PDU routing, AC connectors, multi-array/combo M.2 bays, shelf-item power, and computeRackPowerSummary", async () => {
+    const examplesMd = await readDocFile("docs/examples.md");
+    const blocks = [...examplesMd.matchAll(/```rack\n([\s\S]*?)```/g)]
+      .map((m) => m[1])
+      .filter((b): b is string => b !== undefined);
+    const showcaseYaml = blocks[16];
+    expect(showcaseYaml).toBeDefined();
+    if (!showcaseYaml) {
+      return;
+    }
+
+    const result = renderRack(showcaseYaml, { view: "side-by-side" });
+    expect(result.ok).toBe(true);
+    expect(result.diagnostics).toEqual([]);
+    expect(result.spec).toBeDefined();
+    expect(result.ports).toBeDefined();
+    expect(result.routeResult).toBeDefined();
+    if (!result.spec || !result.ports || !result.routeResult) {
+      return;
+    }
+
+    // 0U PDU ports resolved with catalog + inline override metadata
+    const pduInlet = result.ports.get("pdu-0u-pwr:inlet");
+    const pduOut8 = result.ports.get("pdu-0u-pwr:out8");
+    const pduOut2 = result.ports.get("pdu-0u-pwr:out2");
+    expect(pduInlet?.connector).toBe("nema-l5-30");
+    expect(pduOut8?.connector).toBe("nema-5-20");
+    expect(pduOut8?.outletBank).toBe("Bank A");
+    expect(pduOut8?.switched).toBe(true);
+    expect(pduOut8?.batteryBacked).toBe(true);
+    expect(pduOut8?.surgeProtected).toBe(true);
+    expect(pduOut2?.connector).toBe("nema-5-15");
+    expect(pduOut2?.outletBank).toBe("Bank A");
+    expect(pduOut2?.switched).toBe(true);
+
+    // Shelf-item C8 port resolved and all 3 power cables routed cleanly
+    const shelfC8 = result.ports.get("shelf-edge-2u:mini-nas-1/psu-c8");
+    expect(shelfC8?.connector).toBe("c8");
+    expect(result.routeResult.segments.some((s) => s.cableId === "c-ups-pdu-l530")).toBe(true);
+    expect(result.routeResult.segments.some((s) => s.cableId === "c-pdu-nas-520")).toBe(true);
+    expect(result.routeResult.segments.some((s) => s.cableId === "c-pdu-edge-c8")).toBe(true);
+
+    // Multi-array & combo drive bays on server + M.2 drive bays & manufacturer on shelf item
+    const nas = result.spec.devices.find((d) => d.id === "nas-hybrid-2u");
+    expect(Array.isArray(nas?.driveBays)).toBe(true);
+    if (Array.isArray(nas?.driveBays)) {
+      expect(nas.driveBays.length).toBe(2);
+      expect(nas.driveBays[0]?.acceptedFormFactors).toEqual(["3.5", "2.5"]);
+      expect(nas.driveBays[0]?.hotSwap).toBe(true);
+      expect(nas.driveBays[1]?.formFactor).toBe("m.2");
+      expect(nas.driveBays[1]?.face).toBe("rear");
+      expect(nas.driveBays[1]?.dxMm).toBe(48);
+    }
+
+    const shelf = result.spec.devices.find((d) => d.id === "shelf-edge-2u");
+    const miniNas = shelf?.shelfItems?.find((item) => item.id === "mini-nas-1");
+    expect(miniNas?.manufacturer).toBe("Generic");
+    expect(miniNas?.power?.maxPowerWatts).toBe(65);
+    expect(miniNas?.driveBays).toBeDefined();
+
+    // Rack power rollup aggregates devices + shelf items + 0U PDU
+    const summary = computeRackPowerSummary(result.spec);
+    expect(summary.deviceCount).toBe(3);
+    expect(summary.shelfItemCount).toBe(1);
+    expect(summary.zeroUPduCount).toBe(1);
+    expect(summary.totalMaxPowerWatts).toBe(420 + 65 + 2700 + 2880);
+    expect(summary.totalHeatDissipationBtuHr).toBe(1433 + 222 + 680);
+    expect(summary.totalUpsCapacityVa).toBe(3000);
+    expect(summary.totalUpsBatteryWh).toBe(864);
+    expect(summary.hasUpsBackup).toBe(true);
+
+    expect(result.svg).toContain('data-layer="cables-power"');
+    expect(result.svg).not.toContain("NaN");
+    expect(result.svg).not.toContain("Infinity");
   });
 });

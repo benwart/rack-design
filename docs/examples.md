@@ -1785,3 +1785,215 @@ cables:
     to: kvm-sink-1:hdmi-in
     label: 4K60 HDMI AOC (5m)
 ```
+
+## 0U Port-Bearing PDUs, AC Connectors & Hybrid M.2 / Combo Storage
+
+A 12U 800mm rack combining a **0U vertical port-bearing PDU** (`generic-pdu-0u-24p` with inline `nema-5-20` outlet override), a **2U Online UPS** with full VA/Wh/runtime/voltage/amperage metadata and `nema-l5-30` / `nema-5-20` outlets (`outletBank`, `switched`, `batteryBacked`, `surgeProtected`), a **2U hybrid storage server** with multi-array `driveBays` (front combo `3.5"`/`2.5"` hot-swap bays + rear `m.2` NVMe bays with an explicit bounding box), and a **2U shelf** holding a compact M.2 edge NAS with `manufacturer`, `driveBays`, `power`, and a `c8` figure-8 AC inlet — rendering with **0 errors and 0 warnings**.
+
+```rack
+schemaVersion: "1.1.0"
+name: 0U PDU, AC Connectors & Hybrid M.2 Storage Showcase (800mm)
+model: generic-open-cabinet
+uTotal: 12
+widthMm: 800
+depthMm: 1000
+devices:
+  - id: nas-hybrid-2u
+    name: 2U Hybrid Storage Server
+    uStart: 8
+    uHeight: 2
+    face: front
+    isFullDepth: true
+    depthMm: 620
+    power:
+      maxPowerWatts: 420
+      psuCount: 2
+      psuRedundant: true
+      psuHotSwap: true
+      heatDissipationBtuHr: 1433
+    driveBays:
+      - formFactor: "3.5"
+        acceptedFormFactors: ["3.5", "2.5"]
+        hotSwap: true
+        count: 8
+        rows: 2
+        cols: 4
+        face: front
+        supportedInterfaces: [sata, sas]
+        maxSpeedGbps: 12
+        slots:
+          - bay: 1
+            drive: generic-hdd-3.5-sas
+            capacity: 18TB
+          - bay: 2
+            drive: generic-ssd-2.5-sata
+            capacity: 1.92TB
+          - bay: 7
+            populated: false
+          - bay: 8
+            populated: false
+      - formFactor: "m.2"
+        hotSwap: false
+        count: 2
+        rows: 1
+        cols: 2
+        face: rear
+        dxMm: 48
+        dyMm: 14
+        widthMm: 80
+        heightMm: 18
+        supportedInterfaces: [nvme]
+        maxSpeedGbps: 64
+        pcieGen: 4
+        pcieLanes: 4
+        slots:
+          - bay: 1
+            drive: generic-ssd-m2-nvme
+            capacity: 2TB
+          - bay: 2
+            drive: generic-ssd-m2-nvme
+            capacity: 2TB
+    ports:
+      - portId: psu-main
+        face: rear
+        connector: nema-5-20
+        category: power
+        direction: input
+        maxPowerWatts: 1800
+        dxMm: 390
+        dyMm: 44.45
+  - id: shelf-edge-2u
+    name: 2U Edge Storage Shelf
+    slug: generic-2u-shelf
+    uStart: 5
+    uHeight: 2
+    face: front
+    shelfItems:
+      - id: mini-nas-1
+        name: Compact M.2 Edge NAS
+        manufacturer: Generic
+        widthMm: 180
+        heightMm: 52
+        depthMm: 190
+        weightKg: 1.4
+        power:
+          maxPowerWatts: 65
+          heatDissipationBtuHr: 222
+        driveBays:
+          formFactor: "m.2"
+          hotSwap: false
+          count: 4
+          rows: 1
+          cols: 4
+          face: front
+          supportedInterfaces: [nvme]
+          maxSpeedGbps: 64
+          pcieGen: 4
+          pcieLanes: 4
+          slots:
+            - bay: 1
+              drive: generic-ssd-m2-nvme
+              capacity: 4TB
+            - bay: 2
+              drive: generic-ssd-m2-nvme
+              capacity: 4TB
+            - bay: 3
+              populated: false
+            - bay: 4
+              populated: false
+        ports:
+          - portId: psu-c8
+            face: rear
+            connector: c8
+            category: power
+            direction: input
+            maxPowerWatts: 90
+            nx: 0.8
+            ny: 0.5
+  - id: ups-main-2u
+    name: 2U Smart Online UPS (3000 VA)
+    uStart: 1
+    uHeight: 2
+    face: front
+    isFullDepth: true
+    depthMm: 680
+    power:
+      maxPowerWatts: 2700
+      upsCapacityVa: 3000
+      upsBatteryWh: 864
+      upsRuntimeFullLoadMin: 11
+      upsRuntimeHalfLoadMin: 28
+      nominalVoltageV: 120
+      maxInputAmps: 30
+      upsBatteryBackup: true
+      heatDissipationBtuHr: 680
+    ports:
+      - portId: out-l530
+        face: rear
+        connector: nema-l5-30
+        category: power
+        direction: output
+        maxPowerWatts: 2880
+        outletBank: Main
+        batteryBacked: true
+        surgeProtected: true
+        dxMm: 90
+        dyMm: 44.45
+      - portId: out-520
+        face: rear
+        connector: nema-5-20
+        category: power
+        direction: output
+        maxPowerWatts: 1920
+        outletBank: Group 1
+        switched: true
+        batteryBacked: true
+        surgeProtected: true
+        dxMm: 170
+        dyMm: 44.45
+hardware:
+  - id: pdu-0u-pwr
+    kind: pdu-0u
+    slug: generic-pdu-0u-24p
+    face: rear
+    side: right
+    label: Right 0U Switched PDU
+    ports:
+      - portId: inlet
+        face: rear
+        connector: nema-l5-30
+        category: power
+        direction: input
+        maxPowerWatts: 2880
+        dxMm: 27.5
+        dyMm: 1370.67
+        exitDir: left
+      - portId: out8
+        face: rear
+        connector: nema-5-20
+        category: power
+        direction: output
+        maxPowerWatts: 1920
+        outletBank: Bank A
+        switched: true
+        batteryBacked: true
+        surgeProtected: true
+        dxMm: 27.5
+        dyMm: 491.232
+cables:
+  - id: c-ups-pdu-l530
+    type: power-ac
+    from: ups-main-2u:out-l530
+    to: pdu-0u-pwr:inlet
+    label: 30A L5-30 PDU Feed
+  - id: c-pdu-nas-520
+    type: power-ac
+    from: pdu-0u-pwr:out8
+    to: nas-hybrid-2u:psu-main
+    label: NAS 20A Feed
+  - id: c-pdu-edge-c8
+    type: power-ac
+    from: pdu-0u-pwr:out2
+    to: shelf-edge-2u:mini-nas-1/psu-c8
+    label: Edge NAS Figure-8 AC
+```

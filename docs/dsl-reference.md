@@ -128,16 +128,20 @@ Every built-in device carries a realistic default `depthMm` (for example, `gener
 
 ## Server Drive Bays (`driveBays`)
 
-Any device can declare front (or optional rear) hot-swap HDD/SSD/NVMe drive bays via `driveBays` (or `drive_bays`). Built-in server slugs (`generic-server-1u`, `generic-server-2u`) include default drive bay arrays that can be overridden per device.
+Any device or shelf item can declare front or rear HDD/SSD/NVMe drive bays via `driveBays` (or `drive_bays`). `driveBays` accepts either a single mapping or a YAML sequence of up to **8** drive bay arrays (for example, front combo `3.5"`/`2.5"` hot-swap bays paired with rear `m.2` NVMe bays, or asymmetric multi-row chassis). Built-in server slugs (`generic-server-1u`, `generic-server-2u`) include default drive bay arrays that can be overridden per device.
 
 | Field | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `formFactor` | `"2.5" \| "3.5"` | Yes | SFF (`"2.5"`) or LFF (`"3.5"`) drive bay form factor |
+| `formFactor` | `"2.5" \| "3.5" \| "m.2"` | Yes | SFF (`"2.5"`), LFF (`"3.5"`), or M.2 (`"m.2"`) drive bay form factor |
+| `acceptedFormFactors` | `("2.5" \| "3.5" \| "m.2")[]` | No | Combo bay allow-list (`accepted_form_factors`), e.g. `["3.5", "2.5"]` accepts both natively without a caddy |
+| `hotSwap` | `boolean` | No | Whether bays support hot-swap removal (`hot_swap`; shown in bay tooltips) |
 | `count` | `number` | Yes | Total number of bays (`1`–`64`) |
 | `rows` | `number` | No | Grid row count (positive integer; `rows * cols >= count`) |
 | `cols` | `number` | No | Grid column count (positive integer; `rows * cols >= count`) |
 | `orientation` | `"horizontal" \| "vertical"` | No | Caddy orientation (auto-inferred from form factor, count, and U height) |
 | `face` | `"front" \| "rear"` | No | Face on which bays are rendered (default: `"front"`) |
+| `dxMm` / `dyMm` | `number` | No | Optional explicit array top-left offset in millimeters (`dx_mm`, `dy_mm`) relative to chassis clear area |
+| `widthMm` / `heightMm` | `number` | No | Optional explicit array bounding box dimensions in millimeters (`width_mm`, `height_mm`) |
 | `media` | `"hdd" \| "ssd" \| "nvme" \| "sas" \| "sata" \| "empty"` | No | Default media type for all bays |
 | `supportedInterfaces` | `("sata" \| "sas" \| "nvme")[]` | No | Optional backplane interface allow-list (enables interface validation) |
 | `maxSpeedGbps` | `number` | No | Optional backplane max link speed in Gbps |
@@ -156,8 +160,9 @@ Each bay in `driveBays.slots[]` accepts an optional `drive` slug (or inline obje
 | `generic-ssd-2.5-sata` | `2.5"` | `sata` | 6 Gbps |
 | `generic-ssd-2.5-sas` | `2.5"` | `sas` | 12 Gbps |
 | `generic-ssd-2.5-nvme` | `2.5"` | `nvme` | 64 Gbps (PCIe Gen4 x4) |
+| `generic-ssd-m2-nvme` | `M.2` | `nvme` | 64 Gbps (PCIe Gen4 x4) |
 
-Mounting a `2.5"` drive in a `3.5"` bay requires `adapter: 2.5-to-3.5-caddy`.
+Mounting a `2.5"` drive in a `3.5"`-only bay requires `adapter: 2.5-to-3.5-caddy`; combo bays with `acceptedFormFactors: ["3.5", "2.5"]` accept both form factors natively.
 
 ## PCIe Expansion Slots & Add-In Cards (`pcieSlots` / `cards`)
 
@@ -228,41 +233,65 @@ devices:
 
 ## Device Power & Thermal Metadata (`power`)
 
-Devices can declare optional chassis-level power, PoE, redundancy, thermal, and battery-backup metadata via `power`. Both `camelCase` and `snake_case` field names are accepted. When set on a device, the renderer displays a compact power/thermal summary in device hover tooltips on front, rear, and side views.
+Devices, shelf items, and 0U vertical PDUs can declare optional power, PoE, redundancy, thermal, and UPS/PDU electrical metadata via `power`. Both `camelCase` and `snake_case` field names are accepted. When set, the renderer displays a compact power/thermal summary in hover tooltips on front, rear, and side views.
 
 | Field | YAML Alias | Type | Bounds | Description |
 | :--- | :--- | :--- | :---: | :--- |
-| `maxPowerWatts` | `max_power_watts` | `number` | `(0, 100000]` | Maximum device power draw in Watts |
+| `maxPowerWatts` | `max_power_watts` | `number` | `(0, 100000]` | Maximum device power draw or PDU rating in Watts |
 | `poeBudgetWatts` | `poe_budget_watts` | `number` | `[0, 100000]` | Total PoE output power budget in Watts (`0` for non-PoE) |
 | `psuCount` | `psu_count` | `integer` | `[1, 16]` | Number of power supply units |
 | `psuRedundant` | `psu_redundant` | `boolean` | — | Whether power supplies are N+1 / redundant |
 | `psuHotSwap` | `psu_hot_swap` | `boolean` | — | Whether power supplies are hot-swappable |
 | `heatDissipationBtuHr` | `heat_dissipation_btu_hr` | `number` | `[0, 500000]` | Maximum heat dissipation in BTU/hr |
 | `upsBatteryBackup` | `ups_battery_backup` | `boolean` | — | Whether the device provides internal UPS battery backup |
+| `upsCapacityVa` | `ups_capacity_va` | `number` | `(0, 500000]` | UPS apparent power capacity in VA |
+| `upsBatteryWh` | `ups_battery_wh` | `number` | `(0, 500000]` | UPS battery energy capacity in Watt-hours |
+| `upsRuntimeFullLoadMin` | `ups_runtime_full_load_min` | `number` | `(0, 10000]` | Estimated UPS runtime at 100% load in minutes |
+| `upsRuntimeHalfLoadMin` | `ups_runtime_half_load_min` | `number` | `(0, 10000]` | Estimated UPS runtime at 50% load in minutes |
+| `nominalVoltageV` | `nominal_voltage_v` | `number` | `(0, 1000]` | Nominal AC/DC operating voltage in Volts (e.g. `120`, `208`, `240`) |
+| `maxInputAmps` | `max_input_amps` | `number` | `(0, 1000]` | Maximum input current rating in Amperes (e.g. `15`, `20`, `24`, `30`) |
 
 ```yaml
 devices:
-  - id: sw-spine
-    name: 400G Spine Switch
-    uStart: 10
-    uHeight: 1
+  - id: ups-1
+    name: 2U Online UPS (3000 VA)
+    uStart: 1
+    uHeight: 2
     face: front
     isFullDepth: true
     power:
-      maxPowerWatts: 650
-      poeBudgetWatts: 0
-      psuCount: 2
-      psuRedundant: true
-      psuHotSwap: true
-      heatDissipationBtuHr: 2218
-      upsBatteryBackup: false
+      maxPowerWatts: 2700
+      upsCapacityVa: 3000
+      upsBatteryWh: 864
+      upsRuntimeFullLoadMin: 11
+      upsRuntimeHalfLoadMin: 28
+      nominalVoltageV: 120
+      maxInputAmps: 30
+      upsBatteryBackup: true
+      heatDissipationBtuHr: 680
 ```
 
 Out-of-range numeric values emit `INVALID_POWER_SPEC`; non-mapping `power` blocks or non-boolean flags emit `INVALID_TYPE`.
 
+### Rack Power Rollup (`computeRackPowerSummary`)
+
+Programmatic consumers can call `computeRackPowerSummary(rack, options?)` from `@rack-design/core` to aggregate power, PoE, thermal, and UPS capacity across all rack `devices`, nested `shelfItems`, and `pdu-0u` hardware items (merging catalog defaults with inline overrides).
+
+| `RackPowerSummary` Field | Type | Description |
+| :--- | :--- | :--- |
+| `totalMaxPowerWatts` | `number` | Sum of `maxPowerWatts` across devices, shelf items, and 0U PDUs |
+| `totalPoeBudgetWatts` | `number` | Sum of `poeBudgetWatts` across all sources |
+| `totalHeatDissipationBtuHr` | `number` | Sum of `heatDissipationBtuHr` across all sources |
+| `totalUpsCapacityVa` | `number` | Sum of `upsCapacityVa` across all sources |
+| `totalUpsBatteryWh` | `number` | Sum of `upsBatteryWh` across all sources |
+| `hasUpsBackup` | `boolean` | `true` if any source has `upsBatteryBackup: true`, `upsCapacityVa > 0`, or `upsBatteryWh > 0` |
+| `deviceCount` | `number` | Number of top-level rack devices evaluated |
+| `shelfItemCount` | `number` | Number of shelf items evaluated |
+| `zeroUPduCount` | `number` | Number of `pdu-0u` hardware items evaluated |
+
 ## Port Performance & Cable Specs
 
-Custom device ports (`devices[].ports[]`) and built-in device templates support optional connector, direction, cable-compatibility, and performance fields:
+Custom device ports (`devices[].ports[]`), 0U PDU ports (`hardware[].ports[]`), and built-in templates support optional connector, direction, cable-compatibility, performance, and AC outlet metadata fields:
 
 | Field | YAML Alias | Type | Description |
 | :--- | :--- | :--- | :--- |
@@ -273,6 +302,10 @@ Custom device ports (`devices[].ports[]`) and built-in device templates support 
 | `maxPowerWatts` | `max_power_watts` | `number` | Maximum electrical power rating in Watts (e.g. `750`, `1800`) |
 | `poeWatts` | `poe_watts` | `number` | PoE power budget in Watts (e.g. `30` for PoE+, `90` for PoE++) |
 | `maxBandwidthGbps` | `max_bandwidth_gbps` | `number` | Maximum AV signal bandwidth in Gbps (e.g. `18`, `48` for HDMI) |
+| `outletBank` | `outlet_bank` | `string` | Optional PDU/UPS outlet bank or breaker group label (`<= 32` chars; invalid values emit `INVALID_OUTLET_BANK`) |
+| `switched` | — | `boolean` | Whether the AC outlet is remotely switched |
+| `batteryBacked` | `battery_backed` | `boolean` | Whether the AC outlet is backed by UPS battery |
+| `surgeProtected` | `surge_protected` | `boolean` | Whether the AC outlet includes surge protection |
 
 ### Supported Port Connectors (`connector`)
 
@@ -284,7 +317,7 @@ Custom device ports (`devices[].ports[]`) and built-in device templates support 
 | RF / Coax Timing | `sma`, `bnc` | `coax` |
 | Storage | `sata`, `mini-sas` | `sata-sas` |
 | Audio / Video & USB | `hdmi`, `vga`, `usb-a`, `usb-c` | `hdmi`, `vga`, `usb` (`usb-a` and `usb-c` also accept `serial-rs232`) |
-| AC Power | `c13`, `c14`, `c19`, `c20`, `nema-5-15` | `power-ac` |
+| AC Power | `c8`, `c13`, `c14`, `c19`, `c20`, `nema-5-15`, `nema-5-20`, `nema-l5-30` | `power-ac` |
 | DC Power | `usp-rps`, `dc-barrel`, `dc-terminal` | `power-dc` |
 | Generic / Custom | `other` | Any cable type |
 
@@ -405,7 +438,10 @@ The router validates every cable automatically and surfaces diagnostics in both 
 | `MODULE_FORM_FACTOR_INCOMPATIBLE` | `error` | Module `formFactor` is not listed in the bay's `acceptedFormFactors` |
 | `MODULE_SIZE_OVERFLOW` | `error` | Module `widthMm`/`heightMm` exceeds bay capacity, or `baySpan` exceeds `maxBaySpan` or contiguous bays |
 | `MODULE_BAY_COLLISION` | `error` | Two modules occupy the same bay or overlapping bay spans |
-| `INVALID_POWER_SPEC` | `error` | Device `power` numeric field is out of bounds (`maxPowerWatts`, `poeBudgetWatts`, `psuCount`, `heatDissipationBtuHr`) |
+| `INVALID_POWER_SPEC` | `error` | Device, shelf item, or 0U PDU `power` numeric field is out of bounds (`maxPowerWatts`, `poeBudgetWatts`, `psuCount`, `heatDissipationBtuHr`, `upsCapacityVa`, `upsBatteryWh`, `upsRuntimeFullLoadMin`, `upsRuntimeHalfLoadMin`, `nominalVoltageV`, `maxInputAmps`) |
+| `INVALID_OUTLET_BANK` | `error` | Port `outletBank` label is empty, exceeds `32` characters, or contains unsafe characters |
+| `INVALID_HARDWARE_SIZE` | `error` | Hardware `heightMm`, `widthMm`, or `depthMm` is non-positive or exceeds `2500 mm` |
+| `MAX_HARDWARE_PORTS_EXCEEDED` | `error` | 0U PDU declares more than `64` inline ports |
 | `INVALID_PORT_DIRECTION` | `error` | Port `direction` is not one of `input`, `output`, or `bidirectional` |
 | `INVALID_MODULE_BAY_KIND` | `error` | Module bay `bayKind` is not one of `interface`, `psu`, `fan`, or `storage` |
 | `INVALID_MODULE_BAY_RANGE` | `error` | Malformed bay range syntax, reversed bounds, both `bay` and `bays` specified, or range combined with `baySpan > 1` |
@@ -527,7 +563,7 @@ Rack shelves model open 19" cantilever, four-post, or sliding shelves with botto
 - `shelf.usableWidthMm` — Usable interior deck width inside the `450.85 mm` 19" clear opening (default `440` mm).
 - `shelf.clearanceU` — Optional total headroom U above the shelf deck (defaults to `uHeight`). When set taller than `uHeight`, reserves those upper U-slots so other rack devices cannot collide into the shelf headroom.
 - `shelf.maxLoadKg` — Optional weight rating in kilograms.
-- `shelfItems[]` — Desktop devices resting flush on top of the shelf deck (`id`, `slug`, `name`, `widthMm`, `heightMm`, `depthMm`, `weightKg`, `align` or `xOffsetMm`, `face`, `imageHref`, `rearImageHref`, `ports`). When `align` and `xOffsetMm` are omitted, items auto-lay out side-by-side. Catalog `ShelfItemCatalogSpec` entries may also provide `imageHref`/`rearImageHref`, with per-instance overrides; validated face-matched images render clipped to the item bounds with ports drawn on top at optional `dxMm`/`dyMm` or `nx`/`ny` coordinates (auto-laid out when omitted).
+- `shelfItems[]` — Desktop devices resting flush on top of the shelf deck (`id`, `slug`, `name`, `manufacturer`, `widthMm`, `heightMm`, `depthMm`, `weightKg`, `align` or `xOffsetMm`, `face`, `imageHref`, `rearImageHref`, `driveBays`, `power`, `ports`). When `align` and `xOffsetMm` are omitted, items auto-lay out side-by-side. Catalog `ShelfItemCatalogSpec` entries may also provide `manufacturer`, `imageHref`/`rearImageHref`, `driveBays`, and `power`, with per-instance overrides; validated face-matched images render clipped to the item bounds with ports drawn on top at optional `dxMm`/`dyMm` or `nx`/`ny` coordinates (auto-laid out when omitted). Shelf item `driveBays` participate in drive form-factor/interface validation, and shelf item `power` is included in tooltips and `computeRackPowerSummary()`.
 - **Cableable Shelf Item Ports** — Ports on shelf items are addressed as `<shelfId>:<itemId>/<portId>` (for example, `shelf-2u:mini-tall/eth0`) and participate in full connector/performance/adapter validation and 2.5D routing.
 
 ```yaml
@@ -579,10 +615,45 @@ cables:
 - `finger-duct` — Horizontal 1U finger duct for cross-rack bundles.
 - `vertical-duct` — Side vertical cable channel (`side: left | right | both`).
 - `d-ring` — Vertical or horizontal D-ring guides.
-- `pdu-0u` — Zero-U vertical PDU mounted in rear side channel.
+- `pdu-0u` — Zero-U vertical PDU mounted in a side cable channel (`side: left | right`), supporting catalog slugs, dimensions, raster faceplates, `power` specs, and up to `64` cableable `ports`.
 - `velcro` / `zip-tie` — Pinch-point bundle ties that tighten corridor track spacing.
 - `rails-cma` — Rear sliding rails with Cable Management Arm (applies dynamic bend-radius multiplier).
 - `lighting` — Rack interior LED lighting strip (`accessories` layer).
+
+### 0U Vertical Port-Bearing PDUs (`kind: pdu-0u`)
+
+`hardware[]` entries with `kind: pdu-0u` support full port resolution and cable routing using `<hardwareId>:<portId>` endpoints (for example, `pdu-right:inlet` or `pdu-right:out1`). Hardware IDs for `pdu-0u` items share the port namespace with `devices[].id` and emit `DUPLICATE_ID` on collision.
+
+| Field | YAML Alias | Type | Description |
+| :--- | :--- | :--- | :--- |
+| `slug` | — | `string` | Optional built-in or registered `ZeroUPduCatalogSpec` slug (e.g. `generic-pdu-0u-24p`) |
+| `heightMm` / `widthMm` / `depthMm` | `height_mm` / `width_mm` / `depth_mm` | `number` | Optional chassis dimensions in millimeters (`<= 2500`); clamped proportionally to the rack height and side channel when needed |
+| `imageHref` | `image_href`, `image` | `string` | Optional validated raster faceplate image (`.png`, `.jpg`, `.jpeg`, `.webp`; `https:` requires `allowHttpsImages`) |
+| `power` | — | `DevicePowerSpec` | Optional PDU electrical/thermal rating (included in tooltips and `computeRackPowerSummary()`) |
+| `ports` | — | `PortCoord[]` | Up to `64` cableable ports (`dxMm`/`dyMm` or `nx`/`ny` relative to PDU top-left; inline entries override catalog ports by `portId`) |
+
+**Built-in 0U PDU**: `generic-pdu-0u-24p` (`1485 × 55 × 56 mm`, `2880W` / `120V` / `24A`, `1x nema-l5-30` `inlet` + `24x nema-5-15` switched `out1`–`out24` across `Bank A` and `Bank B` on `face: rear`).
+
+```yaml
+hardware:
+  - id: pdu-0u-right
+    kind: pdu-0u
+    slug: generic-pdu-0u-24p
+    face: rear
+    side: right
+    label: Right 0U Switched PDU
+cables:
+  - id: c-ups-pdu
+    type: power-ac
+    from: ups-1:out-l530
+    to: pdu-0u-right:inlet
+    label: 30A L5-30 Feed
+  - id: c-pdu-srv
+    type: power-ac
+    from: pdu-0u-right:out1
+    to: srv-1:psu1
+    label: Server PSU1
+```
 
 ## Render Options & Layer Visibility
 
@@ -596,6 +667,7 @@ cables:
 | `allowHttpsImages` | `boolean` | `false` | Opt in to external HTTPS raster device overlays |
 | `resolveRackModel` | `(slug: string) => RackModelSpec \| undefined` | Built-in registry | Optional custom rack model resolver |
 | `resolveCable` | `(slug: string) => CableCatalogSpec \| undefined` | Built-in `BUILTIN_CABLES` | Optional custom cable catalog resolver (overrides `registry.getCable`) |
+| `resolveZeroUPdu` | `(slug: string) => ZeroUPduCatalogSpec \| undefined` | Built-in `BUILTIN_ZERO_U_PDUS` | Optional custom 0U PDU catalog resolver (overrides `registry.getZeroUPdu`) |
 
 In the interactive Zensical viewer, device titles render in a dedicated `labels` overlay layer that smoothly fades when hovering or focusing a device or its ports, and can be toggled with the **Labels** toolbar button. **Panels** and **Doors** toggle `enclosure-panels` and `enclosure-doors` directly on the mounted SVG without re-rendering.
 
