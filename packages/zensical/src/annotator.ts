@@ -75,14 +75,7 @@ export const CONNECTORS: readonly PortConnector[] = [
   "other",
 ];
 
-export const CATEGORIES: readonly CableCategory[] = [
-  "data",
-  "power",
-  "av",
-  "video",
-  "audio",
-  "lighting",
-];
+export const CATEGORIES: readonly CableCategory[] = ["data", "power", "video", "audio", "lighting"];
 const FACES: readonly ViewFace[] = ["front", "rear"];
 const EXIT_DIRS: readonly ExitDirection[] = ["out", "up", "down", "left", "right"];
 

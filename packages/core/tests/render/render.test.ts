@@ -190,7 +190,9 @@ describe("composeRackSvg()", () => {
       "labels",
       "cables-data",
       "cables-power",
-      "cables-av",
+      "cables-video",
+      "cables-audio",
+      "cables-lighting",
       "cable-management",
       "rails-cma",
       "accessories",
@@ -225,6 +227,55 @@ describe("composeRackSvg()", () => {
     expect(frontSvg).toContain('data-layer="diagnostics" display="none"');
     expect(frontSvg).toContain('href="./assets/switch.png"');
     expect(rearSvg).toContain('href="images/server-rear.webp"');
+
+    // Legacy cables-av hidden layer aliases cleanly to cables-video
+    const legacyHiddenSvg = composeRackSvg(SAMPLE_RACK, ports, {
+      view: "front",
+      hiddenLayers: ["cables-av"],
+    });
+    expect(legacyHiddenSvg).toContain('data-layer="cables-video" display="none"');
+  });
+
+  it("renders 1x2 and 1x4 full-width stacked column views at matching physical scale", () => {
+    const rackWithDepth: RackSpec = {
+      ...SAMPLE_RACK,
+      widthMm: 600,
+      depthMm: 800,
+    };
+    const ports = resolvePorts(rackWithDepth);
+    const frontSvg = composeRackSvg(rackWithDepth, ports, { view: "front" });
+    const stacked1x2 = composeRackSvg(rackWithDepth, ports, { view: "1x2" });
+    const stacked1x4 = composeRackSvg(rackWithDepth, ports, { view: "1x4" });
+    const grid2x2 = composeRackSvg(rackWithDepth, ports, { view: "2x2" });
+
+    const parseViewBox = (svg: string): [number, number, number, number] => {
+      const m = svg.match(/viewBox="0 0 ([0-9.]+) ([0-9.]+)"/);
+      expect(m).not.toBeNull();
+      return [0, 0, Number(m?.[1] ?? 0), Number(m?.[2] ?? 0)];
+    };
+
+    const [, , frontW, frontH] = parseViewBox(frontSvg);
+    const [, , w1x2, h1x2] = parseViewBox(stacked1x2);
+    const [, , w1x4, h1x4] = parseViewBox(stacked1x4);
+    const [, , w2x2, h2x2] = parseViewBox(grid2x2);
+
+    // 1x2 keeps exact same width as single Front view and stacks Front + Rear vertically
+    expect(w1x2).toBe(frontW);
+    expect(h1x2).toBe(h2x2);
+    expect(stacked1x2).toContain(">FRONT</text>");
+    expect(stacked1x2).toContain(">REAR</text>");
+    expect(stacked1x2).not.toContain(">LEFT</text>");
+    expect(stacked1x2).not.toContain(">RIGHT</text>");
+
+    // 1x4 stacks all 4 faces in one column sized to max(widthMm, depthMm), keeping identical scale
+    expect(w1x4).toBeLessThan(w2x2);
+    expect(w1x4).toBe(2 * 24 + 800);
+    expect(h1x4).toBeGreaterThan(h1x2);
+    expect(h1x4).toBeGreaterThan(frontH * 3.5);
+    expect(stacked1x4).toContain(">FRONT</text>");
+    expect(stacked1x4).toContain(">REAR</text>");
+    expect(stacked1x4).toContain(">LEFT</text>");
+    expect(stacked1x4).toContain(">RIGHT</text>");
   });
 
   it("accepts an injected RouterFn without importing src/router", () => {
@@ -417,7 +468,7 @@ describe("composeRackSvg()", () => {
     expect(svg).toContain('pointer-events="all"');
     expect(svg).toContain('data-layer="port-hit-targets"');
     expect(svg.indexOf('data-layer="port-hit-targets"')).toBeGreaterThan(
-      svg.indexOf('data-layer="cables-av"'),
+      svg.indexOf('data-layer="cables-lighting"'),
     );
     // Cable segment also carries data-tooltip
     expect(svg).toContain('data-tooltip="Uplink 1"');
@@ -555,7 +606,7 @@ describe("composeRackSvg()", () => {
 
     // Cable & port tooltips include adapter info with Unicode arrow
     expect(svg).toContain(
-      "Dock Display \u2022 Adapter: USB-C HDMI Dongle (usb-c \u2192 hdmi) (18 Gbps)",
+      "Dock Display \u2022 max 15m \u2022 Adapter: USB-C HDMI Dongle (usb-c \u2192 hdmi) (18 Gbps)",
     );
     expect(svg).toContain(
       "USB-C Dock \u2014 usbc1 (USB-C, front) \u2022 10 Gbps \u2022 Connected: c-hdmi-adp (Dock Display) \u2192 1U KVM:hdmi1 \u2022 Adapter: USB-C HDMI Dongle (usb-c \u2192 hdmi) (18 Gbps)",
@@ -2061,7 +2112,7 @@ describe("Wave 2A (#5 & #6): DB9 glyph, serial-rs232 CSS vars, catalog & unidire
     expect(svg).toContain('data-cable-slug="generic-hdmi-aoc-5m"');
     expect(svg).toContain('data-unidirectional="true"');
     expect(svg).toContain(
-      'data-tooltip="KVM Video \u2022 HDMI 2.1 Active Optical Cable (5m) \u2022 5m \u2022 Unidirectional (source \u2192 sink)"',
+      'data-tooltip="KVM Video \u2022 HDMI 2.1 Active Optical Cable (5m) \u2022 5m \u2022 max 15m \u2022 Unidirectional (source \u2192 sink)"',
     );
 
     // Custom catalog bidirectional cable: tooltip + data-cable-slug, no data-unidirectional

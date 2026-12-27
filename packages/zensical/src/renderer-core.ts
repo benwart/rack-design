@@ -7,38 +7,74 @@ import {
   type ViewMode,
 } from "@rack-design/core";
 
+export type ViewGroupId = "single" | "multi" | "stacked";
+
+export interface ViewModeDef {
+  readonly mode: ViewMode;
+  readonly label: string;
+  readonly group: ViewGroupId;
+  readonly cols: number;
+  readonly panes: number;
+}
+
+export type LayerGroupId = "cables" | "hardware" | "overlay";
+
 export interface LayerToggleDef {
   readonly layer: SvgLayerName;
   readonly label: string;
+  readonly group: LayerGroupId;
   readonly colorVar: string;
 }
 
-export const VIEW_MODES: readonly { readonly mode: ViewMode; readonly label: string }[] = [
-  { mode: "front", label: "Front" },
-  { mode: "rear", label: "Rear" },
-  { mode: "left", label: "Left" },
-  { mode: "right", label: "Right" },
-  { mode: "side-by-side", label: "Side-by-Side" },
-  { mode: "4-wide", label: "4-Wide" },
-  { mode: "2x2", label: "2x2" },
+export const VIEW_GROUPS: readonly { readonly id: ViewGroupId; readonly label: string }[] = [
+  { id: "single", label: "Single Face" },
+  { id: "multi", label: "Multi-Column" },
+  { id: "stacked", label: "Full-Width Stacked" },
+];
+
+export const VIEW_MODES: readonly ViewModeDef[] = [
+  { mode: "front", label: "Front", group: "single", cols: 1, panes: 1 },
+  { mode: "rear", label: "Rear", group: "single", cols: 1, panes: 1 },
+  { mode: "left", label: "Left", group: "single", cols: 1, panes: 1 },
+  { mode: "right", label: "Right", group: "single", cols: 1, panes: 1 },
+  { mode: "side-by-side", label: "Side-by-Side", group: "multi", cols: 2, panes: 2 },
+  { mode: "4-wide", label: "4-Wide", group: "multi", cols: 4, panes: 4 },
+  { mode: "2x2", label: "2x2", group: "multi", cols: 2, panes: 4 },
+  { mode: "1x2", label: "1x2 Stacked", group: "stacked", cols: 1, panes: 2 },
+  { mode: "1x4", label: "1x4 Stacked", group: "stacked", cols: 1, panes: 4 },
 ];
 
 const VALID_VIEW_MODES: ReadonlySet<string> = new Set(VIEW_MODES.map((entry) => entry.mode));
 
+export const LAYER_GROUPS: readonly { readonly id: LayerGroupId; readonly label: string }[] = [
+  { id: "cables", label: "Cables" },
+  { id: "hardware", label: "Hardware" },
+  { id: "overlay", label: "Overlay" },
+];
+
 export const LAYER_TOGGLES: readonly LayerToggleDef[] = [
-  { layer: "labels", label: "Labels", colorVar: "--rack-cat-labels" },
-  { layer: "cables-data", label: "Data", colorVar: "--rack-cat-data" },
-  { layer: "cables-power", label: "Power", colorVar: "--rack-cat-power" },
-  { layer: "cables-av", label: "AV", colorVar: "--rack-cat-av" },
-  { layer: "cables-video", label: "Video", colorVar: "--rack-cat-video" },
-  { layer: "cables-audio", label: "Audio", colorVar: "--rack-cat-audio" },
-  { layer: "cables-lighting", label: "Lighting", colorVar: "--rack-cat-lighting" },
-  { layer: "cable-management", label: "Cable Mgmt", colorVar: "--rack-cat-mgmt" },
-  { layer: "rails-cma", label: "Rails/CMA", colorVar: "--rack-cat-cma" },
-  { layer: "accessories", label: "Accessories", colorVar: "--rack-cat-accessories" },
-  { layer: "enclosure-panels", label: "Panels", colorVar: "--rack-cat-panels" },
-  { layer: "enclosure-doors", label: "Doors", colorVar: "--rack-cat-doors" },
-  { layer: "diagnostics", label: "Diagnostics", colorVar: "--rack-cat-diag" },
+  { layer: "cables-data", label: "Data", group: "cables", colorVar: "--rack-cat-data" },
+  { layer: "cables-power", label: "Power", group: "cables", colorVar: "--rack-cat-power" },
+  { layer: "cables-video", label: "Video", group: "cables", colorVar: "--rack-cat-video" },
+  { layer: "cables-audio", label: "Audio", group: "cables", colorVar: "--rack-cat-audio" },
+  { layer: "cables-lighting", label: "Lighting", group: "cables", colorVar: "--rack-cat-lighting" },
+  {
+    layer: "cable-management",
+    label: "Cable Mgmt",
+    group: "hardware",
+    colorVar: "--rack-cat-mgmt",
+  },
+  { layer: "rails-cma", label: "Rails/CMA", group: "hardware", colorVar: "--rack-cat-cma" },
+  {
+    layer: "accessories",
+    label: "Accessories",
+    group: "hardware",
+    colorVar: "--rack-cat-accessories",
+  },
+  { layer: "enclosure-panels", label: "Panels", group: "hardware", colorVar: "--rack-cat-panels" },
+  { layer: "enclosure-doors", label: "Doors", group: "hardware", colorVar: "--rack-cat-doors" },
+  { layer: "labels", label: "Labels", group: "overlay", colorVar: "--rack-cat-labels" },
+  { layer: "diagnostics", label: "Diagnostics", group: "overlay", colorVar: "--rack-cat-diag" },
 ];
 
 export function normalizeScheme(raw: string | null | undefined): "slate" | "default" {

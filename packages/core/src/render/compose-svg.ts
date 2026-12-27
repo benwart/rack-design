@@ -121,7 +121,6 @@ const ALL_LAYERS: readonly SvgLayerName[] = [
   "labels",
   "cables-data",
   "cables-power",
-  "cables-av",
   "cables-video",
   "cables-audio",
   "cables-lighting",
@@ -148,7 +147,10 @@ function isSideFace(face: ElevationFace): face is SideFace {
 }
 
 function resolveHiddenLayers(options: RenderOptions): Set<SvgLayerName> {
-  const hiddenSet = new Set<SvgLayerName>(options.hiddenLayers ?? []);
+  const hiddenSet = new Set<SvgLayerName>();
+  for (const rawLayer of options.hiddenLayers ?? []) {
+    hiddenSet.add(rawLayer === "cables-av" ? "cables-video" : rawLayer);
+  }
   const layers: LayerVisibility | undefined = options.layers;
   if (!layers) {
     return hiddenSet;
@@ -167,7 +169,7 @@ function resolveHiddenLayers(options: RenderOptions): Set<SvgLayerName> {
     if (key === "panels" || key === "doors") {
       continue;
     }
-    const layer = key as SvgLayerName;
+    const layer = (key === "cables-av" ? "cables-video" : key) as SvgLayerName;
     if (visible === false) {
       hiddenSet.add(layer);
     } else if (visible === true) {
@@ -232,6 +234,42 @@ function computeViewLayout(
       ],
       totalWidth: 2 * M + 2 * widthMm + 2 * depthMm + 3 * G,
       totalHeight: H + rackH + F,
+    };
+  }
+
+  if (view === "1x2") {
+    const row2Y = H + rackH + RG + H;
+    return {
+      placements: [
+        { face: "front", offsetX: M, offsetY: H, widthMm },
+        { face: "rear", offsetX: M, offsetY: row2Y, widthMm },
+      ],
+      totalWidth: 2 * M + widthMm,
+      totalHeight: 2 * H + 2 * rackH + RG + F,
+    };
+  }
+  if (view === "1x4") {
+    const colW = Math.max(widthMm, depthMm);
+    const stepY = rackH + RG + H;
+    return {
+      placements: [
+        { face: "front", offsetX: M + (colW - widthMm) / 2, offsetY: H, widthMm },
+        { face: "rear", offsetX: M + (colW - widthMm) / 2, offsetY: H + stepY, widthMm },
+        {
+          face: "left",
+          offsetX: M + (colW - depthMm) / 2,
+          offsetY: H + 2 * stepY,
+          widthMm: depthMm,
+        },
+        {
+          face: "right",
+          offsetX: M + (colW - depthMm) / 2,
+          offsetY: H + 3 * stepY,
+          widthMm: depthMm,
+        },
+      ],
+      totalWidth: 2 * M + colW,
+      totalHeight: 4 * H + 4 * rackH + 3 * RG + F,
     };
   }
 
@@ -1440,10 +1478,7 @@ function layerForCableCategory(category: RoutedSegment["category"]): SvgLayerNam
   if (category === "power") {
     return "cables-power";
   }
-  if (category === "av") {
-    return "cables-av";
-  }
-  if (category === "video") {
+  if (category === "av" || category === "video") {
     return "cables-video";
   }
   if (category === "audio") {
@@ -1699,7 +1734,7 @@ export function composeRackSvg(
         layerContent.get("cables-power")?.push(wrap(sideBuckets.cablesPower));
       }
       if (sideBuckets.cablesAv.length > 0) {
-        layerContent.get("cables-av")?.push(wrap(sideBuckets.cablesAv));
+        layerContent.get("cables-video")?.push(wrap(sideBuckets.cablesAv));
       }
       if (sideBuckets.cablesVideo.length > 0) {
         layerContent.get("cables-video")?.push(wrap(sideBuckets.cablesVideo));

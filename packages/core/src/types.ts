@@ -4,7 +4,8 @@ export type SideFace = "left" | "right";
 
 export type ElevationFace = ViewFace | SideFace;
 
-export type ViewMode = "front" | "rear" | "left" | "right" | "side-by-side" | "4-wide" | "2x2";
+export type ViewMode =
+  "front" | "rear" | "left" | "right" | "side-by-side" | "4-wide" | "2x2" | "1x2" | "1x4";
 
 export type RackWidthMm = 600 | 800;
 

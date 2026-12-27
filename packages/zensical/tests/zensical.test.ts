@@ -138,7 +138,7 @@ describe("@rack-design/zensical annotator helpers", () => {
     ] as const) {
       expect(CONNECTORS).toContain(required);
     }
-    expect(CATEGORIES).toEqual(["data", "power", "av", "video", "audio", "lighting"]);
+    expect(CATEGORIES).toEqual(["data", "power", "video", "audio", "lighting"]);
   });
 });
 
@@ -156,6 +156,8 @@ describe("@rack-design/zensical renderer helpers", () => {
       "side-by-side",
       "4-wide",
       "2x2",
+      "1x2",
+      "1x4",
     ] as const) {
       expect(parseInitialView(mode)).toBe(mode);
     }
@@ -174,21 +176,21 @@ describe("@rack-design/zensical renderer helpers", () => {
     );
   });
 
-  it("exposes all 7 view modes and all 13 interactive layer toggles including Video, Audio, Lighting, Panels and Doors", () => {
+  it("exposes all 9 view modes and all 12 interactive layer toggles grouped without AV", () => {
     expect(VIEW_MODES).toEqual([
-      { mode: "front", label: "Front" },
-      { mode: "rear", label: "Rear" },
-      { mode: "left", label: "Left" },
-      { mode: "right", label: "Right" },
-      { mode: "side-by-side", label: "Side-by-Side" },
-      { mode: "4-wide", label: "4-Wide" },
-      { mode: "2x2", label: "2x2" },
+      { mode: "front", label: "Front", group: "single", cols: 1, panes: 1 },
+      { mode: "rear", label: "Rear", group: "single", cols: 1, panes: 1 },
+      { mode: "left", label: "Left", group: "single", cols: 1, panes: 1 },
+      { mode: "right", label: "Right", group: "single", cols: 1, panes: 1 },
+      { mode: "side-by-side", label: "Side-by-Side", group: "multi", cols: 2, panes: 2 },
+      { mode: "4-wide", label: "4-Wide", group: "multi", cols: 4, panes: 4 },
+      { mode: "2x2", label: "2x2", group: "multi", cols: 2, panes: 4 },
+      { mode: "1x2", label: "1x2 Stacked", group: "stacked", cols: 1, panes: 2 },
+      { mode: "1x4", label: "1x4 Stacked", group: "stacked", cols: 1, panes: 4 },
     ]);
     expect(LAYER_TOGGLES.map((l) => l.layer)).toEqual([
-      "labels",
       "cables-data",
       "cables-power",
-      "cables-av",
       "cables-video",
       "cables-audio",
       "cables-lighting",
@@ -197,6 +199,7 @@ describe("@rack-design/zensical renderer helpers", () => {
       "accessories",
       "enclosure-panels",
       "enclosure-doors",
+      "labels",
       "diagnostics",
     ]);
     expect(LAYER_TOGGLES.find((l) => l.layer === "labels")?.label).toBe("Labels");
@@ -205,30 +208,35 @@ describe("@rack-design/zensical renderer helpers", () => {
     expect(LAYER_TOGGLES.find((l) => l.layer === "cables-power")?.colorVar).toBe(
       "--rack-cat-power",
     );
-    expect(LAYER_TOGGLES.find((l) => l.layer === "cables-av")?.colorVar).toBe("--rack-cat-av");
+    expect(LAYER_TOGGLES.find((l) => l.layer === "cables-av")).toBeUndefined();
     expect(LAYER_TOGGLES.find((l) => l.layer === "cables-video")).toEqual({
       layer: "cables-video",
       label: "Video",
+      group: "cables",
       colorVar: "--rack-cat-video",
     });
     expect(LAYER_TOGGLES.find((l) => l.layer === "cables-audio")).toEqual({
       layer: "cables-audio",
       label: "Audio",
+      group: "cables",
       colorVar: "--rack-cat-audio",
     });
     expect(LAYER_TOGGLES.find((l) => l.layer === "cables-lighting")).toEqual({
       layer: "cables-lighting",
       label: "Lighting",
+      group: "cables",
       colorVar: "--rack-cat-lighting",
     });
     expect(LAYER_TOGGLES.find((l) => l.layer === "enclosure-panels")).toEqual({
       layer: "enclosure-panels",
       label: "Panels",
+      group: "hardware",
       colorVar: "--rack-cat-panels",
     });
     expect(LAYER_TOGGLES.find((l) => l.layer === "enclosure-doors")).toEqual({
       layer: "enclosure-doors",
       label: "Doors",
+      group: "hardware",
       colorVar: "--rack-cat-doors",
     });
     for (const toggle of LAYER_TOGGLES) {

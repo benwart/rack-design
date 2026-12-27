@@ -216,6 +216,8 @@ const VALID_VIEW_MODES: ReadonlySet<string> = new Set([
   "side-by-side",
   "4-wide",
   "2x2",
+  "1x2",
+  "1x4",
 ]);
 const VALID_RACK_FINISHES: ReadonlySet<string> = new Set([
   "matte-black",

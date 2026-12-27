@@ -188,10 +188,12 @@ function validateEndCompatibility(
   const isSerialUsbException =
     effectiveType === "serial-rs232" && (port.connector === "usb-c" || port.connector === "usb-a");
   const isAvBroadCategoryMatch =
-    port.category === "av" &&
-    (effectiveCableCategory === "video" ||
-      effectiveCableCategory === "audio" ||
-      effectiveCableCategory === "lighting");
+    (port.category === "av" &&
+      (effectiveCableCategory === "video" ||
+        effectiveCableCategory === "audio" ||
+        effectiveCableCategory === "lighting" ||
+        effectiveCableCategory === "data")) ||
+    (effectiveCableCategory === "av" && (port.category === "video" || port.category === "audio"));
   const isBncCoaxCrossCategory =
     port.connector === "bnc" &&
     (effectiveType === "coax" ||

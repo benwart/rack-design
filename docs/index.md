@@ -4,7 +4,7 @@
 
 ## Interactive 12U Core Rack Demo
 
-Use the toolbar below to switch between **Front**, **Rear**, **Left**, **Right**, **Side-by-Side**, **4-Wide**, and **2x2** views, or toggle individual semantic layers (**Labels**, **Data**, **Power**, **AV**, **Cable Mgmt**, **Rails/CMA**, **Accessories**, **Panels**, **Doors**, and **Diagnostics**).
+Use the toolbar below to switch views (**Front**, **Rear**, **Left**, **Right**, **Side-by-Side**, **4-Wide**, **2x2**, **1x2 Stacked**, and **1x4 Stacked**) or hide individual semantic layers (**Data**, **Power**, **Video**, **Audio**, **Lighting**, **Cable Mgmt**, **Rails/CMA**, **Accessories**, **Panels**, **Doors**, **Labels**, and **Diagnostics**); hidden layers appear as removable chips in the bar.
 
 ```rack
 schemaVersion: "1.1.0"

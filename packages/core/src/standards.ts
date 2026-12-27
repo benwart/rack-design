@@ -290,7 +290,7 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
   },
   hdmi: {
     type: "hdmi",
-    category: "av",
+    category: "video",
     label: "HDMI (Copper / AOC)",
     standard: "Vendor specs (Belden / Extron / Kramer)",
     odMm: 6.5,
@@ -310,7 +310,7 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
   },
   vga: {
     type: "vga",
-    category: "av",
+    category: "video",
     label: "VGA (Analog RGB Coax)",
     standard: "Vendor specs (multi-coax)",
     odMm: 9.0,
@@ -330,7 +330,7 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
   },
   usb: {
     type: "usb",
-    category: "av",
+    category: "data",
     label: "USB (USB-A / USB-C / 3.x)",
     standard: "Vendor specs",
     odMm: 4.5,

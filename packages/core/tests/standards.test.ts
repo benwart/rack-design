@@ -174,8 +174,9 @@ describe("CABLE_DEFAULTS", () => {
     expect(CABLE_DEFAULTS["fiber-os2"].supportedConnectors).toEqual(
       expect.arrayContaining(["sfp28", "qsfp+", "qsfp28", "qsfp-dd"]),
     );
-    expect(CABLE_DEFAULTS.hdmi.category).toBe("av");
-    expect(CABLE_DEFAULTS.vga.category).toBe("av");
+    expect(CABLE_DEFAULTS.hdmi.category).toBe("video");
+    expect(CABLE_DEFAULTS.vga.category).toBe("video");
+    expect(CABLE_DEFAULTS.usb.category).toBe("data");
     expect(CABLE_DEFAULTS["dac-twinax"].bootClearanceMm).toBeGreaterThanOrEqual(35);
     expect(CABLE_DEFAULTS["dac-twinax"].maxSpeedGbps).toBe(400);
     expect(CABLE_DEFAULTS["dac-twinax"].supportedConnectors).toEqual(

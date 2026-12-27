@@ -10,6 +10,7 @@ import {
   applyFadedLabels,
   applyLayerVisibilityToSvg,
   isValidViewMode,
+  LAYER_GROUPS,
   LAYER_TOGGLES,
   normalizeScheme,
   normalizeYamlText,
@@ -20,7 +21,9 @@ import {
   resolveFadedLabelKeys,
   resolveTooltipText,
   stripInteractiveSvgTitles,
+  VIEW_GROUPS,
   VIEW_MODES,
+  type ViewModeDef,
 } from "./renderer-core.js";
 
 interface ZensicalObservable {
@@ -57,6 +60,17 @@ function renderDiagnosticsPanel(container: HTMLElement, diagnostics: readonly Di
   renderDiagnosticAdmonitions<Element>(container, diagnostics, document);
 }
 
+function createViewIcon(def: ViewModeDef): HTMLSpanElement {
+  const icon = document.createElement("span");
+  icon.className = "rack-view-ico";
+  icon.setAttribute("aria-hidden", "true");
+  icon.style.gridTemplateColumns = `repeat(${def.cols}, 1fr)`;
+  for (let i = 0; i < def.panes; i += 1) {
+    icon.append(document.createElement("span"));
+  }
+  return icon;
+}
+
 function mountRackWidget(sourceEl: HTMLElement, yamlSource: string): void {
   const explicitViewAttr = sourceEl.getAttribute("data-rack-view");
   const specDefaultView = isValidViewMode(explicitViewAttr)
@@ -64,6 +78,7 @@ function mountRackWidget(sourceEl: HTMLElement, yamlSource: string): void {
     : parseRackYaml(yamlSource).spec?.view;
   let activeView: ViewMode = parseInitialView(explicitViewAttr, specDefaultView);
   const hiddenLayers = new Set<SvgLayerName>();
+  let openPopover: "view" | "layers" | null = null;
 
   const widget = document.createElement("div");
   widget.className = "rack-widget";
@@ -75,11 +90,45 @@ function mountRackWidget(sourceEl: HTMLElement, yamlSource: string): void {
   toolbar.setAttribute("role", "toolbar");
   toolbar.setAttribute("aria-label", "Rack diagram controls");
 
-  const viewGroup = document.createElement("div");
-  viewGroup.className = "rack-toolbar-group rack-view-group";
+  const viewPopover = document.createElement("div");
+  viewPopover.className = "rack-popover";
 
-  const layerGroup = document.createElement("div");
-  layerGroup.className = "rack-toolbar-group rack-layer-group";
+  const viewTrigger = document.createElement("button");
+  viewTrigger.type = "button";
+  viewTrigger.className = "rack-btn rack-dropdown-btn";
+  viewTrigger.dataset.toolbarTrigger = "view";
+  viewTrigger.setAttribute("aria-haspopup", "menu");
+  viewTrigger.setAttribute("aria-expanded", "false");
+
+  const viewMenu = document.createElement("div");
+  viewMenu.className = "rack-popover-menu rack-view-menu";
+  viewMenu.setAttribute("role", "menu");
+  viewMenu.setAttribute("aria-label", "Select rack view");
+  viewMenu.hidden = true;
+
+  viewPopover.append(viewTrigger, viewMenu);
+
+  const layerPopover = document.createElement("div");
+  layerPopover.className = "rack-popover";
+
+  const layerTrigger = document.createElement("button");
+  layerTrigger.type = "button";
+  layerTrigger.className = "rack-btn rack-dropdown-btn";
+  layerTrigger.dataset.toolbarTrigger = "layers";
+  layerTrigger.setAttribute("aria-haspopup", "menu");
+  layerTrigger.setAttribute("aria-expanded", "false");
+
+  const layerMenu = document.createElement("div");
+  layerMenu.className = "rack-popover-menu rack-layer-menu";
+  layerMenu.setAttribute("role", "menu");
+  layerMenu.setAttribute("aria-label", "Toggle diagram layers");
+  layerMenu.hidden = true;
+
+  layerPopover.append(layerTrigger, layerMenu);
+
+  const exceptionChips = document.createElement("div");
+  exceptionChips.className = "rack-exception-chips";
+  exceptionChips.hidden = true;
 
   const schemaBadge = document.createElement("span");
   schemaBadge.className = "rack-schema-badge";
@@ -191,6 +240,33 @@ function mountRackWidget(sourceEl: HTMLElement, yamlSource: string): void {
   diagPanel.hidden = true;
 
   const viewButtons = new Map<ViewMode, HTMLButtonElement>();
+  const layerButtons = new Map<SvgLayerName, HTMLButtonElement>();
+
+  const setOpenPopover = (next: "view" | "layers" | null): void => {
+    openPopover = next;
+    const viewOpen = openPopover === "view";
+    const layerOpen = openPopover === "layers";
+    viewMenu.hidden = !viewOpen;
+    viewTrigger.classList.toggle("is-active", viewOpen);
+    viewTrigger.setAttribute("aria-expanded", String(viewOpen));
+    layerMenu.hidden = !layerOpen;
+    layerTrigger.classList.toggle("is-active", layerOpen);
+    layerTrigger.setAttribute("aria-expanded", String(layerOpen));
+  };
+
+  const syncViewTrigger = (): void => {
+    const activeDef = VIEW_MODES.find((entry) => entry.mode === activeView) ?? VIEW_MODES[0];
+    if (!activeDef) {
+      return;
+    }
+    const labelSpan = document.createElement("span");
+    labelSpan.textContent = activeDef.label;
+    const caret = document.createElement("span");
+    caret.className = "rack-caret";
+    caret.setAttribute("aria-hidden", "true");
+    caret.textContent = "\u25be";
+    viewTrigger.replaceChildren(createViewIcon(activeDef), labelSpan, caret);
+  };
 
   const applyLayerVisibility = (): void => {
     const svg = stage.querySelector("svg");
@@ -200,11 +276,85 @@ function mountRackWidget(sourceEl: HTMLElement, yamlSource: string): void {
     applyLayerVisibilityToSvg(svg, hiddenLayers);
   };
 
+  const syncLayerUi = (): void => {
+    const hiddenCount = hiddenLayers.size;
+    const labelSpan = document.createElement("span");
+    labelSpan.textContent = hiddenCount > 0 ? `Layers (${hiddenCount} off)` : "Layers";
+    const caret = document.createElement("span");
+    caret.className = "rack-caret";
+    caret.setAttribute("aria-hidden", "true");
+    caret.textContent = "\u25be";
+    layerTrigger.replaceChildren(labelSpan, caret);
+
+    for (const [layer, btn] of layerButtons.entries()) {
+      const visible = !hiddenLayers.has(layer);
+      btn.classList.toggle("is-off", !visible);
+      btn.setAttribute("aria-checked", String(visible));
+    }
+
+    if (hiddenCount === 0) {
+      exceptionChips.replaceChildren();
+      exceptionChips.hidden = true;
+      return;
+    }
+
+    const chipNodes: HTMLElement[] = [];
+    for (const def of LAYER_TOGGLES) {
+      if (!hiddenLayers.has(def.layer)) {
+        continue;
+      }
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "rack-exception-chip";
+      chip.dataset.layerException = def.layer;
+      chip.setAttribute("aria-label", `Restore ${def.label} layer`);
+      chip.setAttribute("title", `Click to show ${def.label}`);
+      chip.style.setProperty("--rack-layer-color", `var(${def.colorVar})`);
+
+      const dot = document.createElement("span");
+      dot.className = "rack-layer-dot";
+      dot.setAttribute("aria-hidden", "true");
+
+      const text = document.createElement("span");
+      text.className = "rack-exception-label";
+      text.textContent = def.label;
+
+      const close = document.createElement("span");
+      close.className = "rack-exception-close";
+      close.setAttribute("aria-hidden", "true");
+      close.textContent = "\u00d7";
+
+      chip.append(dot, text, close);
+      chip.addEventListener("click", () => {
+        hiddenLayers.delete(def.layer);
+        syncLayerUi();
+        applyLayerVisibility();
+      });
+      chipNodes.push(chip);
+    }
+
+    const resetBtn = document.createElement("button");
+    resetBtn.type = "button";
+    resetBtn.className = "rack-btn-ghost";
+    resetBtn.dataset.layerReset = "true";
+    resetBtn.textContent = "Reset";
+    resetBtn.addEventListener("click", () => {
+      hiddenLayers.clear();
+      syncLayerUi();
+      applyLayerVisibility();
+    });
+    chipNodes.push(resetBtn);
+
+    exceptionChips.replaceChildren(...chipNodes);
+    exceptionChips.hidden = false;
+  };
+
   const renderCurrent = (): void => {
+    syncViewTrigger();
     for (const [mode, btn] of viewButtons.entries()) {
       const active = mode === activeView;
       btn.classList.toggle("is-active", active);
-      btn.setAttribute("aria-pressed", String(active));
+      btn.setAttribute("aria-checked", String(active));
     }
 
     const result = renderRack(yamlSource, {
@@ -247,54 +397,142 @@ function mountRackWidget(sourceEl: HTMLElement, yamlSource: string): void {
     renderDiagnosticsPanel(diagPanel, result.diagnostics);
   };
 
-  for (const def of VIEW_MODES) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "rack-btn rack-view-btn";
-    btn.dataset.view = def.mode;
-    btn.textContent = def.label;
-    btn.addEventListener("click", () => {
-      if (activeView !== def.mode) {
-        activeView = def.mode;
-        renderCurrent();
-      }
-    });
-    viewButtons.set(def.mode, btn);
-    viewGroup.append(btn);
+  viewTrigger.addEventListener("click", (event) => {
+    event.stopPropagation();
+    setOpenPopover(openPopover === "view" ? null : "view");
+  });
+
+  layerTrigger.addEventListener("click", (event) => {
+    event.stopPropagation();
+    setOpenPopover(openPopover === "layers" ? null : "layers");
+  });
+
+  for (const group of VIEW_GROUPS) {
+    const heading = document.createElement("div");
+    heading.className = "rack-menu-section";
+    heading.textContent = group.label;
+    viewMenu.append(heading);
+
+    const grid = document.createElement("div");
+    grid.className = "rack-view-grid";
+    for (const def of VIEW_MODES.filter((entry) => entry.group === group.id)) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "rack-view-option";
+      btn.dataset.view = def.mode;
+      btn.setAttribute("role", "menuitemradio");
+      btn.setAttribute("aria-checked", String(def.mode === activeView));
+
+      const labelSpan = document.createElement("span");
+      labelSpan.textContent = def.label;
+      btn.append(createViewIcon(def), labelSpan);
+      btn.addEventListener("click", () => {
+        setOpenPopover(null);
+        if (activeView !== def.mode) {
+          activeView = def.mode;
+          renderCurrent();
+        }
+      });
+      viewButtons.set(def.mode, btn);
+      grid.append(btn);
+    }
+    viewMenu.append(grid);
   }
 
-  for (const def of LAYER_TOGGLES) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "rack-btn rack-layer-btn is-active";
-    btn.dataset.layerToggle = def.layer;
-    btn.setAttribute("aria-pressed", "true");
-    btn.style.setProperty("--rack-layer-color", `var(${def.colorVar})`);
+  for (const group of LAYER_GROUPS) {
+    const heading = document.createElement("div");
+    heading.className = "rack-menu-section";
+    heading.textContent = group.label;
+    layerMenu.append(heading);
 
-    const swatch = document.createElement("span");
-    swatch.className = "rack-btn-swatch";
-    swatch.setAttribute("aria-hidden", "true");
+    const grid = document.createElement("div");
+    grid.className = "rack-layer-grid";
+    for (const def of LAYER_TOGGLES.filter((entry) => entry.group === group.id)) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "rack-layer-option";
+      btn.dataset.layerToggle = def.layer;
+      btn.setAttribute("role", "menuitemcheckbox");
+      btn.setAttribute("aria-checked", "true");
+      btn.style.setProperty("--rack-layer-color", `var(${def.colorVar})`);
 
-    const labelSpan = document.createElement("span");
-    labelSpan.textContent = def.label;
+      const chk = document.createElement("span");
+      chk.className = "rack-chk-box";
+      chk.setAttribute("aria-hidden", "true");
 
-    btn.append(swatch, labelSpan);
-    btn.addEventListener("click", () => {
-      if (hiddenLayers.has(def.layer)) {
-        hiddenLayers.delete(def.layer);
-        btn.classList.add("is-active");
-        btn.setAttribute("aria-pressed", "true");
-      } else {
-        hiddenLayers.add(def.layer);
-        btn.classList.remove("is-active");
-        btn.setAttribute("aria-pressed", "false");
-      }
-      applyLayerVisibility();
-    });
-    layerGroup.append(btn);
+      const dot = document.createElement("span");
+      dot.className = "rack-layer-dot";
+      dot.setAttribute("aria-hidden", "true");
+
+      const labelSpan = document.createElement("span");
+      labelSpan.textContent = def.label;
+
+      btn.append(chk, dot, labelSpan);
+      btn.addEventListener("click", () => {
+        if (hiddenLayers.has(def.layer)) {
+          hiddenLayers.delete(def.layer);
+        } else {
+          hiddenLayers.add(def.layer);
+        }
+        syncLayerUi();
+        applyLayerVisibility();
+      });
+      layerButtons.set(def.layer, btn);
+      grid.append(btn);
+    }
+    layerMenu.append(grid);
   }
 
-  toolbar.append(viewGroup, layerGroup, schemaBadge);
+  const layerFooter = document.createElement("div");
+  layerFooter.className = "rack-popover-footer";
+
+  const showAllBtn = document.createElement("button");
+  showAllBtn.type = "button";
+  showAllBtn.className = "rack-btn-ghost";
+  showAllBtn.textContent = "Show all";
+  showAllBtn.addEventListener("click", () => {
+    hiddenLayers.clear();
+    syncLayerUi();
+    applyLayerVisibility();
+  });
+
+  const doneBtn = document.createElement("button");
+  doneBtn.type = "button";
+  doneBtn.className = "rack-btn-ghost";
+  doneBtn.textContent = "Done";
+  doneBtn.addEventListener("click", () => {
+    setOpenPopover(null);
+  });
+
+  layerFooter.append(showAllBtn, doneBtn);
+  layerMenu.append(layerFooter);
+
+  const onDocumentClick = (event: MouseEvent): void => {
+    if (!widget.isConnected) {
+      document.removeEventListener("click", onDocumentClick);
+      return;
+    }
+    if (openPopover === null) {
+      return;
+    }
+    const target = event.target as Node | null;
+    if (target && (viewPopover.contains(target) || layerPopover.contains(target))) {
+      return;
+    }
+    setOpenPopover(null);
+  };
+  document.addEventListener("click", onDocumentClick);
+
+  widget.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && openPopover !== null) {
+      const triggerToFocus = openPopover === "view" ? viewTrigger : layerTrigger;
+      setOpenPopover(null);
+      triggerToFocus.focus();
+    }
+  });
+
+  syncLayerUi();
+  toolbar.append(viewPopover, layerPopover, exceptionChips, schemaBadge);
   widget.append(toolbar, stage, diagPanel);
 
   // Replace the outer wrapper cleanly so Zensical's copy button never pollutes the widget
