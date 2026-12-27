@@ -1,5 +1,6 @@
 import {
   type Diagnostic,
+  parseRackYaml,
   renderRack,
   SUPPORTED_DSL_VERSIONS,
   type SvgLayerName,
@@ -7,6 +8,8 @@ import {
 } from "@rack-design/core";
 import {
   applyFadedLabels,
+  applyLayerVisibilityToSvg,
+  isValidViewMode,
   LAYER_TOGGLES,
   normalizeScheme,
   normalizeYamlText,
@@ -88,7 +91,11 @@ function renderDiagnosticsPanel(container: HTMLElement, diagnostics: readonly Di
 }
 
 function mountRackWidget(sourceEl: HTMLElement, yamlSource: string): void {
-  let activeView: ViewMode = parseInitialView(sourceEl.getAttribute("data-rack-view"));
+  const explicitViewAttr = sourceEl.getAttribute("data-rack-view");
+  const specDefaultView = isValidViewMode(explicitViewAttr)
+    ? undefined
+    : parseRackYaml(yamlSource).spec?.view;
+  let activeView: ViewMode = parseInitialView(explicitViewAttr, specDefaultView);
   const hiddenLayers = new Set<SvgLayerName>();
 
   const widget = document.createElement("div");
@@ -223,25 +230,7 @@ function mountRackWidget(sourceEl: HTMLElement, yamlSource: string): void {
     if (!svg) {
       return;
     }
-    for (const toggle of LAYER_TOGGLES) {
-      const group = svg.querySelector(`g[data-layer="${toggle.layer}"]`);
-      if (!group) {
-        continue;
-      }
-      if (hiddenLayers.has(toggle.layer)) {
-        group.setAttribute("display", "none");
-      } else {
-        group.removeAttribute("display");
-      }
-    }
-    const hideHwLabels = hiddenLayers.has("cable-management");
-    for (const hwLabel of svg.querySelectorAll(".rack-hw-label")) {
-      if (hideHwLabels) {
-        hwLabel.setAttribute("display", "none");
-      } else {
-        hwLabel.removeAttribute("display");
-      }
-    }
+    applyLayerVisibilityToSvg(svg, hiddenLayers);
   };
 
   const renderCurrent = (): void => {

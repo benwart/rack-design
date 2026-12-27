@@ -14,8 +14,14 @@ export interface LayerToggleDef {
 export const VIEW_MODES: readonly { readonly mode: ViewMode; readonly label: string }[] = [
   { mode: "front", label: "Front" },
   { mode: "rear", label: "Rear" },
+  { mode: "left", label: "Left" },
+  { mode: "right", label: "Right" },
   { mode: "side-by-side", label: "Side-by-Side" },
+  { mode: "4-wide", label: "4-Wide" },
+  { mode: "2x2", label: "2x2" },
 ];
+
+const VALID_VIEW_MODES: ReadonlySet<string> = new Set(VIEW_MODES.map((entry) => entry.mode));
 
 export const LAYER_TOGGLES: readonly LayerToggleDef[] = [
   { layer: "labels", label: "Labels", colorVar: "--rack-cat-labels" },
@@ -25,6 +31,8 @@ export const LAYER_TOGGLES: readonly LayerToggleDef[] = [
   { layer: "cable-management", label: "Cable Mgmt", colorVar: "--rack-cat-mgmt" },
   { layer: "rails-cma", label: "Rails/CMA", colorVar: "--rack-cat-cma" },
   { layer: "accessories", label: "Accessories", colorVar: "--rack-cat-accessories" },
+  { layer: "enclosure-panels", label: "Panels", colorVar: "--rack-cat-panels" },
+  { layer: "enclosure-doors", label: "Doors", colorVar: "--rack-cat-doors" },
   { layer: "diagnostics", label: "Diagnostics", colorVar: "--rack-cat-diag" },
 ];
 
@@ -32,11 +40,60 @@ export function normalizeScheme(raw: string | null | undefined): "slate" | "defa
   return raw === "slate" ? "slate" : "default";
 }
 
-export function parseInitialView(raw: string | null | undefined): ViewMode {
-  if (raw === "front" || raw === "rear" || raw === "side-by-side") {
-    return raw;
+export function isValidViewMode(raw: string | null | undefined): raw is ViewMode {
+  const trimmed = raw?.trim();
+  return trimmed !== undefined && VALID_VIEW_MODES.has(trimmed);
+}
+
+export function parseInitialView(
+  raw: string | null | undefined,
+  specView?: ViewMode | null,
+): ViewMode {
+  const trimmed = raw?.trim();
+  if (trimmed && VALID_VIEW_MODES.has(trimmed)) {
+    return trimmed as ViewMode;
+  }
+  if (specView && VALID_VIEW_MODES.has(specView)) {
+    return specView;
   }
   return "side-by-side";
+}
+
+export interface ToggleableElement {
+  setAttribute(name: string, value: string): void;
+  removeAttribute(name: string): void;
+}
+
+export interface LayerQueryableRoot {
+  querySelectorAll(selector: string): Iterable<ToggleableElement>;
+}
+
+/**
+ * Applies layer visibility toggles (including `enclosure-panels` and
+ * `enclosure-doors`) directly onto the live mounted SVG without re-rendering.
+ */
+export function applyLayerVisibilityToSvg(
+  svg: LayerQueryableRoot,
+  hiddenLayers: ReadonlySet<SvgLayerName>,
+): void {
+  for (const toggle of LAYER_TOGGLES) {
+    const hide = hiddenLayers.has(toggle.layer);
+    for (const group of svg.querySelectorAll(`g[data-layer="${toggle.layer}"]`)) {
+      if (hide) {
+        group.setAttribute("display", "none");
+      } else {
+        group.removeAttribute("display");
+      }
+    }
+  }
+  const hideHwLabels = hiddenLayers.has("cable-management");
+  for (const hwLabel of svg.querySelectorAll(".rack-hw-label")) {
+    if (hideHwLabels) {
+      hwLabel.setAttribute("display", "none");
+    } else {
+      hwLabel.removeAttribute("display");
+    }
+  }
 }
 
 export function normalizeYamlText(raw: string | null | undefined): string {

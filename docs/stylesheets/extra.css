@@ -51,6 +51,8 @@
   --rack-cat-mgmt: #475569;
   --rack-cat-cma: #52525b;
   --rack-cat-accessories: #6d5000;
+  --rack-cat-panels: #0e7490;
+  --rack-cat-doors: #4338ca;
   --rack-cat-diag: #92400e;
   --rack-layer-active-text: #ffffff;
 }
@@ -74,6 +76,8 @@
   --rack-cat-mgmt: #94a3b8;
   --rack-cat-cma: #a1a1aa;
   --rack-cat-accessories: #e0af3b;
+  --rack-cat-panels: #22d3ee;
+  --rack-cat-doors: #a5b4fc;
   --rack-cat-diag: #fbbf24;
   --rack-layer-active-text: #0f172a;
 }
@@ -102,6 +106,7 @@
 .rack-toolbar-group {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0.35rem;
 }
 
@@ -119,6 +124,7 @@
   font-weight: 600;
   cursor: pointer;
   line-height: 1.2;
+  white-space: nowrap;
   transition:
     background-color 120ms ease,
     border-color 120ms ease,
@@ -127,6 +133,11 @@
 
 .rack-btn:hover {
   border-color: var(--rack-layer-color, var(--rack-ui-accent));
+}
+
+.rack-btn:focus-visible {
+  outline: 2px solid var(--rack-layer-color, var(--rack-ui-accent));
+  outline-offset: 1px;
 }
 
 .rack-btn.is-active {
@@ -157,6 +168,22 @@
 .rack-layer-btn.is-active .rack-btn-swatch {
   opacity: 1;
   box-shadow: 0 0 0 1.5px var(--rack-layer-active-text);
+}
+
+@media (max-width: 768px) {
+  .rack-toolbar {
+    gap: 0.4rem 0.6rem;
+    padding: 0.5rem 0.6rem;
+  }
+
+  .rack-toolbar-group {
+    gap: 0.25rem;
+  }
+
+  .rack-btn {
+    padding: 0.25rem 0.5rem;
+    font-size: 0.74rem;
+  }
 }
 
 .rack-stage {

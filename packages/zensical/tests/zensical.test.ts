@@ -7,6 +7,7 @@ import {
 import { describe, expect, it } from "vitest";
 import {
   applyFadedLabels,
+  applyLayerVisibilityToSvg,
   buildPortOverlay,
   formatOverlayJson,
   formatOverlayYaml,
@@ -114,23 +115,47 @@ describe("@rack-design/zensical annotator helpers", () => {
 });
 
 describe("@rack-design/zensical renderer helpers", () => {
-  it("normalizes color schemes, view modes, and YAML whitespace", () => {
+  it("normalizes color schemes, view modes, initial view precedence, and YAML whitespace", () => {
     expect(normalizeScheme("slate")).toBe("slate");
     expect(normalizeScheme("default")).toBe("default");
     expect(normalizeScheme(null)).toBe("default");
 
-    expect(parseInitialView("front")).toBe("front");
-    expect(parseInitialView("rear")).toBe("rear");
-    expect(parseInitialView("side-by-side")).toBe("side-by-side");
+    for (const mode of [
+      "front",
+      "rear",
+      "left",
+      "right",
+      "side-by-side",
+      "4-wide",
+      "2x2",
+    ] as const) {
+      expect(parseInitialView(mode)).toBe(mode);
+    }
     expect(parseInitialView("unknown")).toBe("side-by-side");
+
+    // Precedence: data-rack-view -> spec.view -> "side-by-side"
+    expect(parseInitialView("front", "4-wide")).toBe("front");
+    expect(parseInitialView("2x2", "left")).toBe("2x2");
+    expect(parseInitialView(null, "4-wide")).toBe("4-wide");
+    expect(parseInitialView(undefined, "2x2")).toBe("2x2");
+    expect(parseInitialView("invalid", "right")).toBe("right");
+    expect(parseInitialView(null, undefined)).toBe("side-by-side");
 
     expect(normalizeYamlText("  uTotal: 12\r\n  widthMm: 800\r\n")).toBe(
       "uTotal: 12\n  widthMm: 800",
     );
   });
 
-  it("exposes all 3 view modes and all 8 interactive layer toggles including Labels with category color variables", () => {
-    expect(VIEW_MODES.map((v) => v.mode)).toEqual(["front", "rear", "side-by-side"]);
+  it("exposes all 7 view modes and all 10 interactive layer toggles including Panels and Doors", () => {
+    expect(VIEW_MODES).toEqual([
+      { mode: "front", label: "Front" },
+      { mode: "rear", label: "Rear" },
+      { mode: "left", label: "Left" },
+      { mode: "right", label: "Right" },
+      { mode: "side-by-side", label: "Side-by-Side" },
+      { mode: "4-wide", label: "4-Wide" },
+      { mode: "2x2", label: "2x2" },
+    ]);
     expect(LAYER_TOGGLES.map((l) => l.layer)).toEqual([
       "labels",
       "cables-data",
@@ -139,6 +164,8 @@ describe("@rack-design/zensical renderer helpers", () => {
       "cable-management",
       "rails-cma",
       "accessories",
+      "enclosure-panels",
+      "enclosure-doors",
       "diagnostics",
     ]);
     expect(LAYER_TOGGLES.find((l) => l.layer === "labels")?.label).toBe("Labels");
@@ -148,9 +175,70 @@ describe("@rack-design/zensical renderer helpers", () => {
       "--rack-cat-power",
     );
     expect(LAYER_TOGGLES.find((l) => l.layer === "cables-av")?.colorVar).toBe("--rack-cat-av");
+    expect(LAYER_TOGGLES.find((l) => l.layer === "enclosure-panels")).toEqual({
+      layer: "enclosure-panels",
+      label: "Panels",
+      colorVar: "--rack-cat-panels",
+    });
+    expect(LAYER_TOGGLES.find((l) => l.layer === "enclosure-doors")).toEqual({
+      layer: "enclosure-doors",
+      label: "Doors",
+      colorVar: "--rack-cat-doors",
+    });
     for (const toggle of LAYER_TOGGLES) {
       expect(toggle.colorVar).toMatch(/^--rack-/);
     }
+  });
+
+  it("toggles enclosure-panels, enclosure-doors, and cable-management layers live on mounted SVG", () => {
+    const displays = new Map<string, string | null>([
+      ['g[data-layer="enclosure-panels"]', null],
+      ['g[data-layer="enclosure-doors"]', null],
+      ['g[data-layer="cables-data"]', null],
+      ['g[data-layer="cable-management"]', null],
+      [".rack-hw-label", null],
+    ]);
+
+    const fakeSvg = {
+      querySelectorAll: (selector: string) => {
+        if (!displays.has(selector)) {
+          return [];
+        }
+        return [
+          {
+            setAttribute: (name: string, value: string) => {
+              if (name === "display") {
+                displays.set(selector, value);
+              }
+            },
+            removeAttribute: (name: string) => {
+              if (name === "display") {
+                displays.set(selector, null);
+              }
+            },
+          },
+        ];
+      },
+    };
+
+    // Default: all layers visible (panels and doors shown)
+    applyLayerVisibilityToSvg(fakeSvg, new Set());
+    expect(displays.get('g[data-layer="enclosure-panels"]')).toBeNull();
+    expect(displays.get('g[data-layer="enclosure-doors"]')).toBeNull();
+    expect(displays.get(".rack-hw-label")).toBeNull();
+
+    // Toggling Panels & Doors OFF hides their SVG layers cleanly
+    applyLayerVisibilityToSvg(fakeSvg, new Set(["enclosure-panels", "enclosure-doors"]));
+    expect(displays.get('g[data-layer="enclosure-panels"]')).toBe("none");
+    expect(displays.get('g[data-layer="enclosure-doors"]')).toBe("none");
+    expect(displays.get('g[data-layer="cables-data"]')).toBeNull();
+
+    // Toggling Panels back ON restores display while keeping Doors hidden
+    applyLayerVisibilityToSvg(fakeSvg, new Set(["enclosure-doors", "cable-management"]));
+    expect(displays.get('g[data-layer="enclosure-panels"]')).toBeNull();
+    expect(displays.get('g[data-layer="enclosure-doors"]')).toBe("none");
+    expect(displays.get('g[data-layer="cable-management"]')).toBe("none");
+    expect(displays.get(".rack-hw-label")).toBe("none");
   });
 
   it("normalizes tooltip text safely without empty strings", () => {
@@ -258,7 +346,9 @@ describe("@rack-design/zensical renderer helpers", () => {
   it("validates safe relative docs paths and resolves DSL version picker navigation", () => {
     expect(isSafeRelativeDocsPath("/dsl-reference/")).toBe(true);
     expect(isSafeRelativeDocsPath("/dsl/v1/")).toBe(true);
+    expect(isSafeRelativeDocsPath("/dsl/v1.0/")).toBe(true);
     expect(isSafeRelativeDocsPath("/rack-design/dsl-reference/")).toBe(true);
+    expect(isSafeRelativeDocsPath("/rack-design/dsl/v1.0/")).toBe(true);
 
     // Block external, protocol-relative, traversal, and injection paths
     const unsafePaths = [
@@ -295,10 +385,28 @@ describe("@rack-design/zensical renderer helpers", () => {
       },
     ];
 
-    // Default single source of truth from core
+    // Default single source of truth from core (v1.1.0 latest + v1.0.0)
     expect(
-      resolveActiveDslVersion("/dsl-reference/", "1.0.0", SUPPORTED_DSL_VERSIONS)?.version,
+      resolveActiveDslVersion("/dsl-reference/", "1.1.0", SUPPORTED_DSL_VERSIONS)?.version,
+    ).toBe("1.1.0");
+    expect(resolveActiveDslVersion("/dsl-reference/", null, SUPPORTED_DSL_VERSIONS)?.version).toBe(
+      "1.1.0",
+    );
+    expect(resolveActiveDslVersion("/dsl/v1.0/", "1.0.0", SUPPORTED_DSL_VERSIONS)?.version).toBe(
+      "1.0.0",
+    );
+    expect(
+      resolveActiveDslVersion("/rack-design/dsl/v1.0/", null, SUPPORTED_DSL_VERSIONS)?.version,
     ).toBe("1.0.0");
+    expect(
+      resolveActiveDslVersion("/rack-design/dsl-reference/", null, SUPPORTED_DSL_VERSIONS)?.version,
+    ).toBe("1.1.0");
+    expect(
+      resolveDslVersionTarget("/rack-design/dsl-reference/", "/dsl-reference/", "/dsl/v1.0/"),
+    ).toBe("/rack-design/dsl/v1.0/");
+    expect(resolveDslVersionTarget("/rack-design/dsl/v1.0/", "/dsl/v1.0/", "/dsl-reference/")).toBe(
+      "/rack-design/dsl-reference/",
+    );
 
     // Multi-version resolution by explicit attribute, pathname, or latest fallback
     expect(resolveActiveDslVersion("/dsl/v1/", null, multiVersions)?.version).toBe("1.0.0");
