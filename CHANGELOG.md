@@ -1,3 +1,9 @@
+## [1.11.0](https://github.com/benwart/rack-design/compare/v1.10.0...v1.11.0) (2026-12-27)
+
+### Features
+
+* support front/rear faceplate images on modules, shelf items, and add-in cards ([b99c8d1](https://github.com/benwart/rack-design/commit/b99c8d132ddd83a65843789f2ed6c776540413bee1892e5189238e93647f11a2))
+
 ## [1.10.0](https://github.com/benwart/rack-design/compare/v1.9.0...v1.10.0) (2026-12-27)
 
 ### Features
