@@ -1,3 +1,10 @@
+## [1.12.0](https://github.com/benwart/rack-design/compare/v1.11.0...v1.12.0) (2026-12-27)
+
+### Features
+
+* **core:** add 0U port-bearing PDUs, AC connectors, M.2/multi-array drive bays, and shelf power ([16be2ad](https://github.com/benwart/rack-design/commit/16be2ad7b7f2c409207a28159f02f9f76b8db1eb5334cc9a51435924d1def191))
+* **render:** render 0U PDUs, AC icons, M.2/multi-array bays, and shelf power ([f090ced](https://github.com/benwart/rack-design/commit/f090ceda90979b307283187cf02c543d05ba3586322a461439b1427156b7deb3))
+
 ## [1.11.0](https://github.com/benwart/rack-design/compare/v1.10.0...v1.11.0) (2026-12-27)
 
 ### Features
