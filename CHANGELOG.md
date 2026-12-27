@@ -1,3 +1,15 @@
+## [1.6.0](https://github.com/benwart/rack-design/compare/v1.5.0...v1.6.0) (2026-12-27)
+
+### Features
+
+* **core:** add 24-bay blank keystone patch panel and keystone modules ([730e434](https://github.com/benwart/rack-design/commit/730e4347535f4c2d85544b8eb9146a6eee232922194cd116261582286c1db23a))
+* **core:** add DSL module bay range shorthand, dual-face parsing, and 48-bay cap ([20e9d93](https://github.com/benwart/rack-design/commit/20e9d9393eb0e070946c304f097e7c19c3bff80ca4633dbb5d041d5fc33db6d6))
+* **core:** add dual-face module bay support ([f43cc8f](https://github.com/benwart/rack-design/commit/f43cc8f3d88083b7691afc6be5e1ac3f15dda8b5f0d7b72f14b56f938d327163))
+
+### Bug Fixes
+
+* **core:** eliminate ReDoS in module bay range parser ([258c6b6](https://github.com/benwart/rack-design/commit/258c6b6ed5ef405f79bc2abc6433e107537ad073b554301c5897fa1b4490081c))
+
 ## [1.5.0](https://github.com/benwart/rack-design/compare/v1.4.0...v1.5.0) (2026-12-26)
 
 ### Features
