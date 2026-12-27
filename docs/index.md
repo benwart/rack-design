@@ -4,11 +4,12 @@
 
 ## Interactive 12U Core Rack Demo
 
-Use the toolbar below to switch between **Front**, **Rear**, and **Side-by-Side** views, or toggle individual semantic layers (**Data**, **Power**, **AV**, **Cable Mgmt**, **Rails/CMA**, **Accessories**, and **Diagnostics**).
+Use the toolbar below to switch between **Front**, **Rear**, **Left**, **Right**, **Side-by-Side**, **4-Wide**, and **2x2** views, or toggle individual semantic layers (**Labels**, **Data**, **Power**, **AV**, **Cable Mgmt**, **Rails/CMA**, **Accessories**, **Panels**, **Doors**, and **Diagnostics**).
 
 ```rack
-schemaVersion: "1.0.0"
+schemaVersion: "1.1.0"
 name: Core Lab 12U (800mm)
+model: generic-open-cabinet
 uTotal: 12
 widthMm: 800
 depthMm: 1000

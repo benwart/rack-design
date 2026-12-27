@@ -458,5 +458,132 @@ cables:
     expect(adaptersDemo.svg).toContain('class="rack-adapter-badge"');
     expect(adaptersDemo.svg).toContain('data-adapter-from="usb-c"');
     expect(adaptersDemo.svg).toContain('data-adapter-from="sfp+"');
+
+    // Verify all docs/examples.md blocks are on schemaVersion 1.1.0 and validate non-error & depth demos
+    expect(blocks.length).toBe(14);
+    for (const block of blocks) {
+      expect(block).toContain('schemaVersion: "1.1.0"');
+    }
+
+    const cleanIndices = [1, 3, 4, 6, 8, 9, 11, 12];
+    for (const idx of cleanIndices) {
+      const yaml = blocks[idx];
+      expect(yaml).toBeDefined();
+      if (!yaml) {
+        continue;
+      }
+      const rendered = renderRack(yaml);
+      expect(rendered.ok, `Example block #${idx} should parse cleanly`).toBe(true);
+      expect(rendered.diagnostics, `Example block #${idx} should have 0 diagnostics`).toEqual([]);
+    }
+
+    const enclosedYaml = blocks[12];
+    const depthErrorYaml = blocks[13];
+    expect(enclosedYaml).toBeDefined();
+    expect(depthErrorYaml).toBeDefined();
+    if (!enclosedYaml || !depthErrorYaml) {
+      return;
+    }
+
+    const enclosed2x2 = renderRack(enclosedYaml, { view: "2x2" });
+    expect(enclosed2x2.ok).toBe(true);
+    expect(enclosed2x2.diagnostics).toEqual([]);
+    const enclosedSvg = enclosed2x2.svg ?? "";
+    expect(enclosedSvg).toContain('data-rack-frame="front"');
+    expect(enclosedSvg).toContain('data-rack-frame="rear"');
+    expect(enclosedSvg).toContain('data-rack-frame="left"');
+    expect(enclosedSvg).toContain('data-rack-frame="right"');
+    const portHitIdx = enclosedSvg.indexOf('data-layer="port-hit-targets"');
+    const panelsIdx = enclosedSvg.indexOf('data-layer="enclosure-panels"');
+    const doorsIdx = enclosedSvg.indexOf('data-layer="enclosure-doors"');
+    const diagIdx = enclosedSvg.indexOf('data-layer="diagnostics"');
+    expect(portHitIdx).toBeGreaterThan(-1);
+    expect(panelsIdx).toBeGreaterThan(portHitIdx);
+    expect(doorsIdx).toBeGreaterThan(panelsIdx);
+    expect(diagIdx).toBeGreaterThan(doorsIdx);
+
+    const depthError4Wide = renderRack(depthErrorYaml, { view: "4-wide" });
+    expect(depthError4Wide.ok).toBe(true);
+    expect(depthError4Wide.diagnostics.some((d) => d.code === "DEVICE_DEPTH_EXCEEDS_RACK")).toBe(
+      true,
+    );
+    expect(
+      depthError4Wide.diagnostics.some((d) => d.code === "CABLE_DEPTH_CLEARANCE_EXCEEDED"),
+    ).toBe(true);
+    expect(depthError4Wide.svg).toContain('data-rack-frame="left"');
+    expect(depthError4Wide.svg).toContain('data-rack-frame="right"');
+  });
+
+  it("integrates v1.1.0 rack models, 4-wide/2x2 layouts, top-z enclosure layers, and depth validation end-to-end", () => {
+    const yaml = `
+schemaVersion: "1.1.0"
+name: End-to-End Enclosure & Depth Rack
+model: generic-42u-solid-rack
+uTotal: 10
+widthMm: 800
+depthMm: 1000
+view: 4-wide
+enclosure:
+  frontDoor:
+    material: mesh
+    lockable: true
+  rearDoor:
+    material: perforated
+    hingeSide: split
+  leftPanel: solid
+  rightPanel: solid
+  topPanel:
+    material: solid
+    fans:
+      count: 4
+      diameterMm: 120
+      airflow: exhaust
+devices:
+  - id: sw-1
+    slug: generic-switch-24p-poe
+    uStart: 10
+    uHeight: 1
+    face: front
+  - id: srv-1
+    slug: generic-server-2u
+    uStart: 6
+    uHeight: 2
+    face: front
+    isFullDepth: true
+  - id: pdu-1
+    slug: generic-pdu-1u
+    uStart: 1
+    uHeight: 1
+    face: rear
+cables:
+  - id: c-pwr
+    type: power-ac
+    from: pdu-1:out1
+    to: srv-1:psu1
+`;
+    const rendered = renderRack(yaml, { view: "4-wide" });
+    expect(rendered.ok).toBe(true);
+    expect(rendered.spec?.schemaVersion).toBe("1.1.0");
+    expect(rendered.spec?.model).toBe("generic-42u-solid-rack");
+    expect(rendered.diagnostics).toEqual([]);
+
+    const svg = rendered.svg ?? "";
+    expect(svg).toContain('data-rack-frame="front"');
+    expect(svg).toContain('data-rack-frame="rear"');
+    expect(svg).toContain('data-rack-frame="left"');
+    expect(svg).toContain('data-rack-frame="right"');
+    expect(svg).toContain('data-layer="enclosure-panels"');
+    expect(svg).toContain('data-layer="enclosure-doors"');
+    expect(svg).not.toContain("NaN");
+    expect(svg).not.toContain("Infinity");
+
+    // Shorthand layers { panels: false, doors: false } hides enclosure layers
+    const hidden = renderRack(yaml, {
+      view: "2x2",
+      layers: { panels: false, doors: false },
+    });
+    expect(hidden.ok).toBe(true);
+    expect(hidden.svg).toContain('data-layer="enclosure-panels" display="none"');
+    expect(hidden.svg).toContain('data-layer="enclosure-doors" display="none"');
   });
 });

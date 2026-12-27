@@ -7,10 +7,12 @@ This page demonstrates TIA-569 channel fill diagnostics, bend-radius checks, and
 Narrow 600 mm cabinets have limited side channel width. When several thick shielded Cat6A cables share a small vertical duct (`areaMm2: 120`), the router flags both **TIA-569 >40% fill warnings** and **bend-radius violation warnings** in the `diagnostics` SVG layer and the diagnostics panel below the diagram.
 
 ```rack
-schemaVersion: "1.0.0"
+schemaVersion: "1.1.0"
 name: Compact 600mm Rack (Fill & Bend-Radius Warning Demo)
+model: generic-open-cabinet
 uTotal: 8
 widthMm: 600
+depthMm: 1000
 devices:
   - id: sw-edge
     name: Edge 24P Switch
@@ -70,10 +72,12 @@ cables:
 Upgrading to an **800 mm** cabinet provides generous vertical ducts on both sides, keeping channel fill well below the 40% TIA-569 threshold while separating power on the right from data on the left.
 
 ```rack
-schemaVersion: "1.0.0"
+schemaVersion: "1.1.0"
 name: Spacious 800mm Rack (Clean Fill)
+model: generic-open-cabinet
 uTotal: 8
 widthMm: 800
+depthMm: 1000
 devices:
   - id: sw-edge
     name: Edge 24P Switch
@@ -142,7 +146,9 @@ cables:
 Plugging incompatible cable types into ports without a valid adapter — such as an AC power cord (`power-ac`) into an `rj45` Ethernet port, or an `hdmi` cable into a `usb-c` port — emits `PORT_CABLE_INCOMPATIBLE` error diagnostics in both the SVG `diagnostics` layer and the panel below.
 
 ```rack
+schemaVersion: "1.1.0"
 name: Connector Compatibility Error Demo
+model: generic-open-cabinet
 uTotal: 6
 widthMm: 800
 devices:
@@ -206,8 +212,9 @@ cables:
 Adding `fromAdapter: usb-c-to-hdmi` and `fromAdapter: "sfp+-to-rj45"` bridges the port connectors to the cables, clearing `PORT_CABLE_INCOMPATIBLE` errors and rendering inline **ADP** coupler badges with hover tooltips.
 
 ```rack
-schemaVersion: "1.0.0"
+schemaVersion: "1.1.0"
 name: Cable Adapters Demo (Zero Errors)
+model: generic-open-cabinet
 uTotal: 8
 widthMm: 800
 devices:
@@ -272,10 +279,12 @@ cables:
 A 2U GPU/compute node with a full-height **2-slot GPU** (`generic-gpu-2slot`), a low-profile **dual-port 10G SFP+ NIC** (`generic-nic-2x10g-sfp+`), cabled add-in card ports (`srv-gpu:slot-3/sfp1` and `srv-gpu:slot-1/hdmi1`), and validated 3.5" SAS/SATA storage bays (including a 2.5" SSD mounted with `adapter: 2.5-to-3.5-caddy`) renders cleanly with **0 errors and 0 warnings**.
 
 ```rack
-schemaVersion: "1.0.0"
+schemaVersion: "1.1.0"
 name: PCIe Add-In Cards & Validated Storage Slots (Zero Errors)
+model: generic-open-cabinet
 uTotal: 9
 widthMm: 800
+depthMm: 1000
 devices:
   - id: sw-core
     name: Core 24P Switch
@@ -399,9 +408,12 @@ cables:
 Installing a full-height 2-slot GPU into a 1U low-profile slot (`PCIE_HEIGHT_INCOMPATIBLE`, `PCIE_WIDTH_OVERFLOW`), colliding a second card with a 2-slot GPU (`PCIE_SLOT_COLLISION`), and placing a 3.5" HDD or NVMe SSD into a 2.5" SATA-only bay (`DRIVE_FORM_FACTOR_INCOMPATIBLE`, `DRIVE_INTERFACE_INCOMPATIBLE`, `DRIVE_SPEED_MISMATCH`) surface actionable diagnostics automatically.
 
 ```rack
+schemaVersion: "1.1.0"
 name: Slot & Drive Validation Error Demo
+model: generic-open-cabinet
 uTotal: 6
 widthMm: 800
+depthMm: 1000
 devices:
   - id: srv-bad-1u
     name: 1U Server (Slot & Drive Errors)
@@ -448,10 +460,12 @@ devices:
 Compact networking gear (`325 mm` switch with an `extended-ear` mount kit), two `210 mm` half-width switches sharing a single 1U with `rack-ears`, and a 1U 4-bay modular carrier tray (`generic-1u-module-tray-4bay`) populated with `generic-mini-kvm` and `generic-mini-compute` modules with live cable routing to `<deviceId>:<bayId>/<portId>` ports.
 
 ```rack
-schemaVersion: "1.0.0"
+schemaVersion: "1.1.0"
 name: Sub-Width & Carrier Tray Rack (800mm)
+model: generic-open-cabinet
 uTotal: 6
 widthMm: 800
+depthMm: 1000
 devices:
   - id: sw-compact
     name: Compact 16P Switch
@@ -557,7 +571,9 @@ cables:
 Exceeding the 19" clear opening (`DEVICE_WIDTH_OVERFLOW`), placing a second switch next to a full-width `extended-ear` kit (`DEVICE_HORIZONTAL_COLLISION`), mounting a sub-width switch without a `mountKit` (`DEVICE_UNSUPPORTED_MOUNT`), and installing incompatible, oversized, or colliding modules (`MODULE_FORM_FACTOR_INCOMPATIBLE`, `MODULE_SIZE_OVERFLOW`, `MODULE_BAY_COLLISION`) surface diagnostics automatically.
 
 ```rack
+schemaVersion: "1.1.0"
 name: Sub-Width & Carrier Tray Error Demo
+model: generic-open-cabinet
 uTotal: 6
 widthMm: 800
 devices:
@@ -620,8 +636,9 @@ devices:
 A complete full-height 42U 800mm datacenter cabinet organized bottom-to-top: 4U online UPS and dual 1U/0U PDUs at the bottom, 4U 24-bay SAS JBOD and 2U storage server cabled via Mini-SAS (`sata-sas`), GPU and NVMe compute nodes with PCIe cards and rear sliding CMAs in the middle, and edge routing, 48P core switching, compact OOB switching with an extended-ear mount kit, patch panel, and 4-bay IP-KVM carrier tray at the top.
 
 ```rack
-schemaVersion: "1.0.0"
+schemaVersion: "1.1.0"
 name: Production 42U Full-Stack Datacenter Rack (800mm)
+model: generic-42u-solid-rack
 uTotal: 42
 widthMm: 800
 depthMm: 1200
@@ -989,8 +1006,9 @@ cables:
 Open rack shelves render bottom mounting support ears, a solid metal deck, and open-air usable headroom above the deck. Here a **2U four-post shelf** (`85.9 mm` usable vertical clearance) holds a `50 mm` tall mini desktop (`generic-mini-desktop-tall`) side-by-side with an ISP modem (`generic-isp-modem`), while a **1U cantilever shelf** (`41.45 mm` usable clearance) holds a `36 mm` low-profile mini desktop (`generic-mini-desktop`), with live rear Ethernet and power cabling to `<shelfId>:<itemId>/<portId>` ports and **0 errors, 0 warnings**.
 
 ```rack
-schemaVersion: "1.0.0"
+schemaVersion: "1.1.0"
 name: Rack Shelves & Desktop Devices (Zero Errors)
+model: generic-open-cabinet
 uTotal: 10
 widthMm: 800
 devices:
@@ -1079,7 +1097,9 @@ cables:
 Placing a `50 mm` tall mini desktop on a 1U shelf with only `41.45 mm` usable clearance (`SHELF_HEIGHT_OVERFLOW`), overlapping two items horizontally on the same shelf (`SHELF_ITEM_COLLISION`), and mounting another rack device inside a shelf's reserved upper `clearanceU` headroom (`SHELF_CLEARANCE_COLLISION`) surface actionable error diagnostics automatically.
 
 ```rack
+schemaVersion: "1.1.0"
 name: Rack Shelf Validation Errors
+model: generic-open-cabinet
 uTotal: 6
 widthMm: 800
 devices:
@@ -1133,10 +1153,12 @@ devices:
 A 1U **24-bay blank keystone patch panel** (`ubiquiti-uacc-rack-panel-patch-blank-24`) uses dual-face (`face: "both"`) module bays so installed jacks appear on both the front and rear views. Using bay range shorthand, bays `ks-1`–`ks-12` are populated with a 12-pack of Cat6 RJ45 keystones (`keystone-cat6-rj45`), bays `ks-13`–`ks-16` hold blank inserts (`keystone-blank`), and bays `ks-17`–`ks-24` remain empty for future expansion — with clean front patch cords and rear structured runs and **0 errors, 0 warnings**.
 
 ```rack
-schemaVersion: "1.0.0"
+schemaVersion: "1.1.0"
 name: Modular 24-Bay Keystone Patch Panel (800mm)
+model: generic-open-cabinet
 uTotal: 6
 widthMm: 800
+depthMm: 1000
 devices:
   - id: sw-core
     name: Core 24P Switch
@@ -1195,4 +1217,155 @@ cables:
     from: pdu-rear:out1
     to: srv-app:psu1
     label: App Server AC
+```
+
+## Enclosed Rack with 4-Wide & 2x2 Side Views
+
+This example starts from `model: generic-42u-solid-rack` (trimmed to `12U`, `800 mm` wide, `1000 mm` deep) and layers inline `enclosure` overrides: a lockable **mesh** front door, split **perforated** rear doors, **solid** left and right side panels, and a **solid** top panel with 4x 120 mm exhaust fans. Toggle **Panels** and **Doors** in the toolbar to inspect how top-z enclosure layers cover interior hardware and cables on `2x2` and `4-wide` views, with **0 errors and 0 warnings**.
+
+```rack
+schemaVersion: "1.1.0"
+name: Enclosed 12U Rack (2x2 Multi-View)
+model: generic-42u-solid-rack
+uTotal: 12
+widthMm: 800
+depthMm: 1000
+view: 2x2
+enclosure:
+  frontDoor:
+    material: mesh
+    lockable: true
+  rearDoor:
+    material: perforated
+    hingeSide: split
+  leftPanel: solid
+  rightPanel: solid
+  topPanel:
+    material: solid
+    fans:
+      count: 4
+      diameterMm: 120
+      airflow: exhaust
+devices:
+  - id: patch-1
+    name: 24P Cat6A Patch Panel
+    slug: generic-patch-panel-24p
+    uStart: 12
+    uHeight: 1
+    face: front
+  - id: sw-core
+    name: Core 24P PoE Switch
+    slug: generic-switch-24p-poe
+    uStart: 10
+    uHeight: 1
+    face: front
+    isFullDepth: true
+  - id: srv-app
+    name: App Server 01 (1U)
+    slug: generic-server-1u
+    uStart: 7
+    uHeight: 1
+    face: front
+    isFullDepth: true
+  - id: srv-storage
+    name: Storage Node 01 (2U)
+    slug: generic-server-2u
+    uStart: 4
+    uHeight: 2
+    face: front
+    isFullDepth: true
+  - id: pdu-rear
+    name: Rear 1U Switched PDU
+    slug: generic-pdu-1u
+    uStart: 3
+    uHeight: 1
+    face: rear
+  - id: ups-1
+    name: 2U Online UPS
+    slug: generic-ups-2u
+    uStart: 1
+    uHeight: 2
+    face: front
+    isFullDepth: true
+hardware:
+  - id: brush-11
+    kind: brush-passthrough
+    face: both
+    uStart: 11
+    uHeight: 1
+    areaMm2: 1800
+  - id: cma-7
+    kind: rails-cma
+    face: rear
+    uStart: 7
+    uHeight: 1
+cables:
+  - id: c-patch-1
+    type: cat6
+    from: patch-1:p1
+    to: sw-core:eth1
+    label: Patch 1
+  - id: c-app-nic1
+    type: cat6a-utp
+    from: sw-core:eth2
+    to: srv-app:nic1
+    viaPassthroughId: brush-11
+    onCma: true
+    label: App NIC1
+  - id: c-storage-sfp1
+    type: fiber-om3-om4
+    from: sw-core:sfp1
+    to: srv-storage:sfp1
+    viaPassthroughId: brush-11
+    label: Storage 10G
+  - id: c-pwr-app
+    type: power-ac
+    from: pdu-rear:out1
+    to: srv-app:psu1
+    label: App PSU1
+  - id: c-pwr-storage
+    type: power-ac
+    from: pdu-rear:out2
+    to: srv-storage:psu1
+    label: Storage PSU1
+```
+
+## Depth Validation Errors
+
+Mounting a `740 mm` deep 2U server inside an `800 mm` open cabinet (`usableDepthMm: 720`) triggers `DEVICE_DEPTH_EXCEEDS_RACK`, while a `710 mm` deep 1U server fits physically but overflows usable depth once rear cable boot clearance is added (`CABLE_DEPTH_CLEARANCE_EXCEEDED`). Both diagnostics render directly on the `4-wide` side elevations.
+
+```rack
+schemaVersion: "1.1.0"
+name: Depth Validation Errors (4-Wide)
+model: generic-open-cabinet
+uTotal: 6
+widthMm: 800
+view: 4-wide
+devices:
+  - id: srv-deep
+    name: 2U Server (740mm > 720mm Usable)
+    slug: generic-server-2u
+    uStart: 4
+    uHeight: 2
+    face: front
+    isFullDepth: true
+  - id: srv-tight
+    name: 1U Server (710mm + Rear Boot)
+    slug: generic-server-1u
+    uStart: 2
+    uHeight: 1
+    face: front
+    isFullDepth: true
+  - id: pdu-rear
+    name: Rear 1U PDU
+    slug: generic-pdu-1u
+    uStart: 1
+    uHeight: 1
+    face: rear
+cables:
+  - id: c-tight-pwr
+    type: power-ac
+    from: pdu-rear:out1
+    to: srv-tight:psu1
+    label: Tight Rear Power
 ```

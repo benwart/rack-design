@@ -1,44 +1,114 @@
 # DSL Reference
 
-<div class="rack-dsl-version-picker" data-dsl-version-picker data-dsl-version="1.0.0"><span>DSL Schema: <code>v1.0.0</code> (latest)</span></div>
+<div class="rack-dsl-version-picker" data-dsl-version-picker data-dsl-version="1.1.0"><span>DSL Schema: <code>v1.1.0</code> (latest)</span></div>
 
 Rack diagrams are authored inside ` ```rack ` fenced blocks in Markdown or passed directly to `renderRack(yamlSource, options)`.
 
 ## Schema Versioning (`schemaVersion`)
 
-Rack YAML documents use **Semantic Versioning (SemVer)** via top-level `schemaVersion` (aliases: `schema_version`, `version`). The current canonical schema version is `"1.0.0"`.
+Rack YAML documents use **Semantic Versioning (SemVer)** via top-level `schemaVersion` (aliases: `schema_version`, `version`). The current canonical schema version is `"1.1.0"`.
 
 ```yaml
-schemaVersion: "1.0.0"
+schemaVersion: "1.1.0"
 name: Core Lab 12U (800mm)
+model: generic-open-cabinet
 uTotal: 12
 widthMm: 800
+depthMm: 1000
 ```
 
-- **Graceful Omission Fallback**: When `schemaVersion` is omitted, the parser silently defaults to `"1.0.0"` with **0 errors and 0 warnings**, so existing racks remain valid.
-- **Short Form Normalization**: `"1.0"` is normalized to `"1.0.0"`.
+- **Graceful Omission Fallback**: When `schemaVersion` is omitted, the parser silently defaults to `"1.1.0"` with **0 errors and 0 warnings**, so existing racks remain valid.
+- **Short Form Normalization**: `"1.0"` is normalized to `"1.0.0"` and `"1.1"` is normalized to `"1.1.0"`.
 - **Major Compatibility (`1.x`)**: Major version `1` is dispatched to the v1 parser. Unsupported major versions (such as `"2.0.0"` or `"0.9.0"`) fail with `UNSUPPORTED_SCHEMA_MAJOR`.
-- **Minor & Patch Compatibility**: Matching minor (`"1.0.0"`) and patch releases (`"1.0.1"`) pass with 0 diagnostics. Newer minor versions on the same major (such as `"1.2.0"`) emit a non-blocking `NEWER_SCHEMA_MINOR` warning while continuing to render.
+- **Minor & Patch Compatibility**: Matching or older minor versions (`"1.0.0"`, `"1.1.0"`) and patch releases (`"1.1.1"`) pass with **0 diagnostics**. Newer minor versions on the same major (such as `"1.2.0"`) emit a non-blocking `NEWER_SCHEMA_MINOR` warning while continuing to render.
 - **Strict Format & Bounds**: Values must be `major.minor` or `major.minor.patch` non-negative integers (`<= 32` characters, no `v` prefix, no control characters).
 
 | Code | Severity | Meaning |
 | :--- | :--- | :--- |
 | `INVALID_SCHEMA_VERSION` | `error` | Malformed non-SemVer value (e.g. `"v1"`, `"abc"`, `"1.2.3.4"`, negative numbers, non-string/non-number, or `> 32` chars) |
 | `UNSUPPORTED_SCHEMA_MAJOR` | `error` | Breaking major schema version mismatch (e.g. `"2.0.0"` or `"0.9.0"` when only `1.x` is supported) |
-| `NEWER_SCHEMA_MINOR` | `warning` | Same supported major (`1`), but minor exceeds supported minor (`1.0.x`); newer optional features may be ignored |
+| `NEWER_SCHEMA_MINOR` | `warning` | Same supported major (`1`), but minor exceeds supported minor (`1.1.x`); newer optional features may be ignored |
 
 ## Top-Level Schema
 
 | Field | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `schemaVersion` | `string` | No | SemVer DSL schema version (default: `"1.0.0"`; aliases: `schema_version`, `version`) |
+| `schemaVersion` | `string` | No | SemVer DSL schema version (default: `"1.1.0"`; aliases: `schema_version`, `version`) |
 | `name` | `string` | No | Rack title rendered as `<title>` and `aria-label` |
-| `uTotal` | `number` | Yes | Total rack units (`1`–`60`) |
+| `model` | `string` | No | Built-in or registered rack model slug (e.g. `generic-42u-solid-rack`, `generic-open-cabinet`) |
+| `uTotal` | `number` | Yes* | Total rack units (`1`–`60`; aliases: `u_total`, `units`, `uHeight`, `u_height`). Optional when `model` is set (inherits model default) |
 | `widthMm` | `600 \| 800` | Yes | Cabinet width in millimeters |
-| `depthMm` | `number` | No | Cabinet depth in millimeters |
-| `devices` | `DevicePlacement[]` | Yes | Front/rear mounted devices |
+| `depthMm` | `number` | No | Outer cabinet depth in millimeters (`<= 2500`, default `1000` or model default) |
+| `usableDepthMm` | `number` | No | Clear mounting depth in millimeters (`<= depthMm`, default `max(100, depthMm - 150)` or model default) |
+| `sideCableClearanceMm` | `number` | No | Symmetric per-side cable clearance in millimeters (`<= 500`); overridden by `leftCableClearanceMm` / `rightCableClearanceMm` |
+| `color` | `string` | No | Cabinet frame color override (hex, CSS named color, or CSS variable) |
+| `finish` | `RackFinish` | No | Cabinet surface finish (`matte-black`, `powder-coated`, `anodized-silver`, `brushed-aluminum`, `raw-steel`, `white`) |
+| `enclosure` | `RackEnclosureSpec` | No | Per-face door and panel overrides (`frontDoor`, `rearDoor`, `leftPanel`, `rightPanel`, `topPanel`) |
+| `view` | `ViewMode` | No | Default initial view mode (`front`, `rear`, `left`, `right`, `side-by-side`, `4-wide`, `2x2`) |
+| `devices` | `DevicePlacement[]` | Yes | Front/rear mounted devices (each supports optional `depthMm`, `<= 2500`) |
 | `hardware` | `CableManagementItem[]` | No | Brush passthroughs, ducts, PDUs, velcro, CMA, lighting |
 | `cables` | `CableSpec[]` | No | Typed cable runs between `deviceId:portId` endpoints |
+
+## Rack Models & Enclosure (`model`, `enclosure`)
+
+Built-in generic rack models supply realistic defaults for outer depth, usable mounting depth, side cable clearance, finish, and enclosure panels. Any inline top-level field overrides the model default, and `enclosure` merges per face.
+
+| Slug | `uHeight` | `widthMm` | `depthMm` | `usableDepthMm` | `sideCableClearanceMm` | `finish` | Doors | Side & Top Panels |
+| :--- | :---: | :---: | :---: | :---: | :---: | :--- | :---: | :---: |
+| `generic-42u-solid-rack` | `42` | `600` | `1000` | `850` | `58.7` | `matte-black` | `open` | `solid` (no fans) |
+| `generic-open-cabinet` | `18` | `600` | `800` | `720` | `58.7` | `matte-black` | `open` | `open` (no fans) |
+
+### Enclosure Panels, Doors, Materials & Fans
+
+Each face in `enclosure` (`frontDoor`, `rearDoor`, `leftPanel`, `rightPanel`, `topPanel`) accepts either a material shorthand string (e.g. `leftPanel: solid`, `frontDoor: mesh`, `rearDoor: none`) or a mapping:
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `material` | `"open" \| "solid" \| "mesh" \| "perforated" \| "glass" \| "acrylic"` | Panel/door material (`"none"` normalized to `"open"`) |
+| `color` | `string` | Optional panel/frame color override |
+| `opacity` | `number` | Optional `(0, 1]` opacity override |
+| `lockable` | `boolean` | Renders lock handle/keyhole detail on doors |
+| `hingeSide` | `"left" \| "right" \| "split"` | Single-leaf or split French-door hinge detail |
+| `fans` | `{ count, diameterMm?, placement?, airflow? }` | Fan cutouts (`count: 1..12`, `diameterMm: 20..250`, `placement: top \| bottom \| center \| front \| rear \| distributed`, `airflow: intake \| exhaust`) |
+| `label` | `string` | Optional safe tooltip label |
+
+```yaml
+schemaVersion: "1.1.0"
+name: Enclosed 42U Rack
+model: generic-42u-solid-rack
+widthMm: 800
+view: 2x2
+enclosure:
+  frontDoor:
+    material: mesh
+    lockable: true
+  rearDoor:
+    material: perforated
+    hingeSide: split
+  leftPanel: solid
+  rightPanel: solid
+  topPanel:
+    material: solid
+    fans:
+      count: 4
+      diameterMm: 120
+      airflow: exhaust
+```
+
+In the rendered SVG, `enclosure-panels` and `enclosure-doors` sit above all interior device, cable, label, and port hit-target layers so solid/mesh/glass panels and doors realistically occlude interior gear when visible. Toggling **Panels** or **Doors** off in the toolbar reveals the full interior and restores interior port hover targets.
+
+### Device Depth (`device.depthMm`) & Depth Diagnostics
+
+Every built-in device carries a realistic default `depthMm` (for example, `generic-server-1u`: `710 mm`, `generic-server-2u`: `740 mm`, `generic-server-4u`: `760 mm`, `generic-switch-24p-poe`: `280 mm`, `generic-ups-2u`: `680 mm`), which can be overridden per placement with `depthMm` (`<= 2500`).
+
+| Code | Severity | Meaning |
+| :--- | :--- | :--- |
+| `UNKNOWN_RACK_MODEL` | `warning` | `rack.model` slug is not registered in `DeviceRegistry` |
+| `DEVICE_DEPTH_EXCEEDS_RACK` | `error` | Resolved device `depthMm` exceeds resolved `usableDepthMm` |
+| `CABLE_DEPTH_CLEARANCE_EXCEEDED` | `warning` | Device fits physically, but `depthMm + maxBootClearanceMm` for opposite-face cables exceeds `usableDepthMm` |
+| `DEVICE_DEPTH_COLLISION` | `error` | Front- and rear-mounted devices sharing a U exceed `usableDepthMm` combined (`frontDepthMm + rearDepthMm > usableDepthMm`) |
+| `SHELF_ITEM_DEPTH_EXCEEDS_RACK` | `error` | Shelf item resolved `depthMm` exceeds `usableDepthMm` |
+| `INVALID_USABLE_DEPTH` | `error` | Parse error when `usableDepthMm` exceeds outer `depthMm` |
 
 ## Built-In Device Slugs
 
@@ -413,12 +483,13 @@ cables:
 
 | Option | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `view` | `"front" \| "rear" \| "side-by-side"` | `"front"` | Rendered rack face(s) |
-| `layers` | `LayerVisibility` | `{}` (all visible) | Per-layer visibility map (e.g. `{ labels: false }`) |
-| `hiddenLayers` | `SvgLayerName[]` | `[]` | Semantic SVG layers to hide (`labels`, `cables-data`, `cables-power`, `cables-av`, `cable-management`, `rails-cma`, `accessories`, `diagnostics`) |
+| `view` | `"front" \| "rear" \| "left" \| "right" \| "side-by-side" \| "4-wide" \| "2x2"` | `"front"` | Rendered rack view(s); Zensical viewer defaults to `data-rack-view` -> `spec.view` -> `"side-by-side"` |
+| `layers` | `LayerVisibility` | `{}` (all visible) | Per-layer visibility map (e.g. `{ labels: false, panels: false, doors: false }`; `panels`/`doors` alias `enclosure-panels`/`enclosure-doors`) |
+| `hiddenLayers` | `SvgLayerName[]` | `[]` | Semantic SVG layers to hide (`labels`, `cables-data`, `cables-power`, `cables-av`, `cable-management`, `rails-cma`, `accessories`, `enclosure-panels`, `enclosure-doors`, `diagnostics`) |
 | `allowHttpsImages` | `boolean` | `false` | Opt in to external HTTPS raster device overlays |
+| `resolveRackModel` | `(slug: string) => RackModelSpec \| undefined` | Built-in registry | Optional custom rack model resolver |
 
-In the interactive Zensical viewer, device titles render in a dedicated `labels` overlay layer that smoothly fades when hovering or focusing a device or its ports, and can be toggled with the **Labels** toolbar button.
+In the interactive Zensical viewer, device titles render in a dedicated `labels` overlay layer that smoothly fades when hovering or focusing a device or its ports, and can be toggled with the **Labels** toolbar button. **Panels** and **Doors** toggle `enclosure-panels` and `enclosure-doors` directly on the mounted SVG without re-rendering.
 
 ## Cable Types & Bend-Radius Defaults
 
