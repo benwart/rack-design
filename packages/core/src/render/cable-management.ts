@@ -10,8 +10,11 @@ import {
 import type {
   CableManagementItem,
   CableManagementKind,
+  CableTiePoint,
+  ExternalExitMarker,
   RackSpec,
   RoutedSegment,
+  SlackLoopPlacement,
   ViewFace,
 } from "../types.js";
 import { escapeXml, fmtNum, sanitizeSvgId, svgEl } from "./svg-escape.js";
@@ -799,4 +802,439 @@ export function verticalDuctFrame(
     ductTopY: 8,
     ductHeight: rackH - 16,
   };
+}
+
+export function renderLacingBar(params: {
+  readonly item: CableManagementItem;
+  readonly face: ViewFace;
+  readonly panelLeft: number;
+  readonly yTop: number;
+  readonly heightMm: number;
+  readonly scopeId?: string;
+}): string {
+  const { item, face, panelLeft, yTop, heightMm, scopeId } = params;
+  const hwKey = sanitizeSvgId(`${item.id}_${face}`);
+  const hwSvgId = scopeId ? sanitizeSvgId(`${scopeId}_${item.id}_${face}`) : hwKey;
+  const tooltip = formatHardwareTooltip(item, face);
+  const clearLeft = panelLeft + RAIL_WIDTH_MM;
+  const midY = yTop + heightMm / 2;
+  const barH = Math.min(7, Math.max(4.5, heightMm * 0.16));
+  const barY = midY - barH / 2;
+  const earH = Math.min(heightMm - 8, 22);
+  const earY = midY - earH / 2;
+
+  // Evenly spaced low-contrast tie-down slots along the lacing bar
+  const slotW = 10;
+  const slotH = Math.max(2, barH - 2.6);
+  const slotY = midY - slotH / 2;
+  const slotPitch = 28;
+  const slotParts: string[] = [];
+  for (let sx = clearLeft + 14; sx + slotW <= clearLeft + CLEAR_OPENING_MM - 14; sx += slotPitch) {
+    slotParts.push(
+      svgEl("rect", {
+        x: fmtNum(sx),
+        y: fmtNum(slotY),
+        width: fmtNum(slotW),
+        height: fmtNum(slotH),
+        rx: 1,
+        fill: "var(--rack-hw-recess)",
+        "fill-opacity": 0.85,
+      }),
+    );
+  }
+
+  const parts: string[] = [
+    // Transparent hover hit area across the slot
+    svgEl("rect", {
+      x: fmtNum(panelLeft + 1),
+      y: fmtNum(yTop + 2),
+      width: fmtNum(PANEL_WIDTH_MM - 2),
+      height: fmtNum(heightMm - 4),
+      fill: "none",
+      "pointer-events": "all",
+    }),
+    // Mounting ears on left and right rails
+    svgEl("rect", {
+      class: "rack-lacing-bar-ear",
+      x: fmtNum(panelLeft + 1),
+      y: fmtNum(earY),
+      width: fmtNum(RAIL_WIDTH_MM - 1),
+      height: fmtNum(earH),
+      rx: 1.5,
+      fill: "var(--rack-lacing-bar-fill)",
+      "fill-opacity": 0.55,
+      stroke: "var(--rack-lacing-bar-stroke)",
+      "stroke-width": 0.8,
+      "stroke-opacity": 0.7,
+    }),
+    svgEl("rect", {
+      class: "rack-lacing-bar-ear",
+      x: fmtNum(panelLeft + PANEL_WIDTH_MM - RAIL_WIDTH_MM),
+      y: fmtNum(earY),
+      width: fmtNum(RAIL_WIDTH_MM - 1),
+      height: fmtNum(earH),
+      rx: 1.5,
+      fill: "var(--rack-lacing-bar-fill)",
+      "fill-opacity": 0.55,
+      stroke: "var(--rack-lacing-bar-stroke)",
+      "stroke-width": 0.8,
+      "stroke-opacity": 0.7,
+    }),
+    // Slim horizontal lacing bar
+    svgEl("rect", {
+      class: "rack-lacing-bar-rod",
+      x: fmtNum(panelLeft + 1),
+      y: fmtNum(barY),
+      width: fmtNum(PANEL_WIDTH_MM - 2),
+      height: fmtNum(barH),
+      rx: 1.5,
+      fill: "var(--rack-lacing-bar-fill)",
+      "fill-opacity": 0.6,
+      stroke: "var(--rack-lacing-bar-stroke)",
+      "stroke-width": 0.85,
+      "stroke-opacity": 0.75,
+    }),
+    ...renderMountingScrews(panelLeft, earY, earH),
+    ...slotParts,
+  ];
+
+  return svgEl(
+    "g",
+    {
+      id: hwSvgId,
+      class: "rack-hw rack-hw-lacing-bar",
+      "data-hw-kind": item.kind,
+      "data-hw-key": hwKey,
+      "data-tooltip": tooltip,
+      tabindex: "0",
+      role: "img",
+      "aria-label": tooltip,
+    },
+    parts.join(""),
+  );
+}
+
+export function renderSlackSpool(params: {
+  readonly rack: RackSpec;
+  readonly item: CableManagementItem;
+  readonly face: ViewFace;
+  readonly panelLeft: number;
+  readonly yTop: number;
+  readonly heightMm: number;
+  readonly scopeId?: string;
+}): string {
+  const { rack, item, face, panelLeft, yTop, heightMm, scopeId } = params;
+  const hwKey = sanitizeSvgId(`${item.id}_${face}`);
+  const hwSvgId = scopeId ? sanitizeSvgId(`${scopeId}_${item.id}_${face}`) : hwKey;
+  const tooltip = formatHardwareTooltip(item, face);
+
+  const isSideMounted = item.side === "left" || item.side === "right";
+  const parts: string[] = [];
+
+  if (isSideMounted) {
+    const channelW = sideChannelWidthMm(rack.widthMm);
+    const cx = item.side === "left" ? channelW / 2 : rack.widthMm - channelW / 2;
+    const cy = item.uStart !== undefined ? yTop + heightMm / 2 : rackHeightMm(rack.uTotal) / 2;
+    const outerR = Math.min(20, Math.max(10, channelW * 0.28));
+    const innerR = outerR * 0.55;
+    parts.push(
+      svgEl("circle", {
+        class: "rack-slack-spool-drum",
+        cx: fmtNum(cx),
+        cy: fmtNum(cy),
+        r: fmtNum(outerR),
+        fill: "var(--rack-slack-fill)",
+        stroke: "var(--rack-slack-stroke)",
+        "stroke-width": 1.0,
+        "stroke-opacity": 0.6,
+        "stroke-dasharray": "4 2",
+      }),
+      svgEl("circle", {
+        class: "rack-slack-spool-hub",
+        cx: fmtNum(cx),
+        cy: fmtNum(cy),
+        r: fmtNum(innerR),
+        fill: "var(--rack-hw-fill)",
+        "fill-opacity": 0.65,
+        stroke: "var(--rack-hw-stroke)",
+        "stroke-width": 0.9,
+      }),
+    );
+  } else {
+    const clearLeft = panelLeft + RAIL_WIDTH_MM;
+    const midY = yTop + heightMm / 2;
+    const barH = Math.min(8, Math.max(5, heightMm * 0.2));
+    const spoolR = Math.min(16, Math.max(9, heightMm * 0.34));
+    const spoolXs = [clearLeft + CLEAR_OPENING_MM * 0.28, clearLeft + CLEAR_OPENING_MM * 0.72];
+
+    parts.push(
+      svgEl("rect", {
+        x: fmtNum(panelLeft + 1),
+        y: fmtNum(yTop + 1),
+        width: fmtNum(PANEL_WIDTH_MM - 2),
+        height: fmtNum(heightMm - 2),
+        fill: "none",
+        "pointer-events": "all",
+      }),
+      svgEl("rect", {
+        class: "rack-slack-spool-bar",
+        x: fmtNum(panelLeft + 1),
+        y: fmtNum(midY - barH / 2),
+        width: fmtNum(PANEL_WIDTH_MM - 2),
+        height: fmtNum(barH),
+        rx: 1.5,
+        fill: "var(--rack-hw-fill)",
+        "fill-opacity": 0.55,
+        stroke: "var(--rack-hw-stroke)",
+        "stroke-width": 0.9,
+      }),
+      ...renderMountingScrews(panelLeft, yTop, heightMm),
+      ...spoolXs.flatMap((sx) => [
+        svgEl("circle", {
+          class: "rack-slack-spool-drum",
+          cx: fmtNum(sx),
+          cy: fmtNum(midY),
+          r: fmtNum(spoolR),
+          fill: "var(--rack-slack-fill)",
+          stroke: "var(--rack-slack-stroke)",
+          "stroke-width": 1.0,
+          "stroke-opacity": 0.65,
+          "stroke-dasharray": "4 2",
+        }),
+        svgEl("circle", {
+          class: "rack-slack-spool-hub",
+          cx: fmtNum(sx),
+          cy: fmtNum(midY),
+          r: fmtNum(spoolR * 0.45),
+          fill: "var(--rack-hw-fill)",
+          "fill-opacity": 0.75,
+          stroke: "var(--rack-hw-stroke)",
+          "stroke-width": 0.85,
+        }),
+      ]),
+    );
+  }
+
+  return svgEl(
+    "g",
+    {
+      id: hwSvgId,
+      class: "rack-hw rack-hw-slack-spool",
+      "data-hw-kind": item.kind,
+      "data-hw-key": hwKey,
+      "data-tooltip": tooltip,
+      tabindex: "0",
+      role: "img",
+      "aria-label": tooltip,
+    },
+    parts.join(""),
+  );
+}
+
+export function renderCableTiePoint(tiePoint: CableTiePoint, cableId: string): string {
+  const isVelcro = tiePoint.kind === "velcro";
+  const tooltip = isVelcro ? `Velcro strap \u2022 ${cableId}` : `Zip tie \u2022 ${cableId}`;
+  const parts = isVelcro
+    ? [
+        svgEl("rect", {
+          x: fmtNum(tiePoint.xMm - 4),
+          y: fmtNum(tiePoint.yMm - 1.6),
+          width: 8,
+          height: 3.2,
+          rx: 1.1,
+          fill: "var(--rack-velcro-bg)",
+          "fill-opacity": 0.8,
+          stroke: "var(--rack-velcro-stroke)",
+          "stroke-width": 0.6,
+        }),
+      ]
+    : [
+        svgEl("rect", {
+          x: fmtNum(tiePoint.xMm - 3.5),
+          y: fmtNum(tiePoint.yMm - 1.0),
+          width: 7,
+          height: 2.0,
+          rx: 0.4,
+          fill: "var(--rack-hw-detail)",
+          "fill-opacity": 0.85,
+          stroke: "var(--rack-hw-stroke)",
+          "stroke-width": 0.5,
+        }),
+        svgEl("rect", {
+          x: fmtNum(tiePoint.xMm + 2.5),
+          y: fmtNum(tiePoint.yMm - 1.6),
+          width: 2.0,
+          height: 3.2,
+          rx: 0.4,
+          fill: "var(--rack-hw-stroke)",
+        }),
+      ];
+
+  return svgEl(
+    "g",
+    {
+      class: "rack-tie-point",
+      "data-tie-kind": tiePoint.kind,
+      "data-cable-id": sanitizeSvgId(cableId),
+      "data-tooltip": tooltip,
+    },
+    parts.join(""),
+  );
+}
+
+export function renderSlackLoop(
+  slackLoop: SlackLoopPlacement,
+  cableId: string,
+  cableStroke: string,
+): string {
+  const r = Math.min(18, Math.max(8, slackLoop.radiusMm * 0.35));
+  const slackText =
+    slackLoop.slackMm >= 1000
+      ? `${fmtNum(slackLoop.slackMm / 1000)}m`
+      : `${Math.round(slackLoop.slackMm)}mm`;
+  const tooltip = `Slack coil \u2022 ${cableId} \u2022 ${slackLoop.loopCount}x loop (${slackText})`;
+
+  const parts: string[] = [
+    svgEl("circle", {
+      cx: fmtNum(slackLoop.xMm),
+      cy: fmtNum(slackLoop.yMm),
+      r: fmtNum(r),
+      fill: "var(--rack-slack-fill)",
+      stroke: cableStroke,
+      "stroke-width": 1.15,
+      "stroke-opacity": 0.65,
+      "stroke-dasharray": "3 2",
+    }),
+  ];
+
+  if (slackLoop.loopCount > 1) {
+    parts.push(
+      svgEl("circle", {
+        cx: fmtNum(slackLoop.xMm),
+        cy: fmtNum(slackLoop.yMm),
+        r: fmtNum(Math.max(4, r - 3.2)),
+        fill: "none",
+        stroke: cableStroke,
+        "stroke-width": 0.9,
+        "stroke-opacity": 0.5,
+        "stroke-dasharray": "3 2",
+      }),
+    );
+  }
+
+  parts.push(
+    svgEl(
+      "text",
+      {
+        x: fmtNum(slackLoop.xMm),
+        y: fmtNum(slackLoop.yMm),
+        "text-anchor": "middle",
+        "dominant-baseline": "central",
+        "font-size": 6.5,
+        "font-weight": "600",
+        fill: "var(--rack-hw-text)",
+        "fill-opacity": 0.85,
+        "pointer-events": "none",
+      },
+      `${slackLoop.loopCount}x`,
+    ),
+  );
+
+  return svgEl(
+    "g",
+    {
+      class: "rack-slack-loop",
+      "data-cable-id": sanitizeSvgId(cableId),
+      "data-slack-loops": slackLoop.loopCount,
+      ...(slackLoop.hardwareId ? { "data-slack-hw": sanitizeSvgId(slackLoop.hardwareId) } : {}),
+      "data-tooltip": tooltip,
+      tabindex: "0",
+      role: "img",
+      "aria-label": tooltip,
+      "pointer-events": "all",
+    },
+    parts.join(""),
+  );
+}
+
+export function renderExternalExitBadge(
+  exit: ExternalExitMarker,
+  cableId: string,
+  cableStroke: string,
+): string {
+  const arrowGlyph =
+    exit.edge === "top"
+      ? "\u2191"
+      : exit.edge === "bottom"
+        ? "\u2193"
+        : exit.edge === "left"
+          ? "\u2190"
+          : exit.edge === "right"
+            ? "\u2192"
+            : "\u2197";
+  const rawLabel = exit.label.trim();
+  const shortLabel = rawLabel.length > 14 ? `${rawLabel.slice(0, 13)}\u2026` : rawLabel;
+  const text = `${arrowGlyph} ${shortLabel}`;
+  const fontSize = 7.2;
+  const padX = 4.5;
+  const pillH = 12;
+  const pillW = Math.min(
+    84,
+    Math.max(26, Math.round((text.length * fontSize * 0.58 + padX * 2) * 10) / 10),
+  );
+  const x = exit.xMm - pillW / 2;
+  const y = exit.yMm - pillH / 2;
+  const tooltip = `External (${exit.edge}): ${rawLabel} \u2022 ${cableId}`;
+
+  const parts = [
+    svgEl("rect", {
+      x: fmtNum(x),
+      y: fmtNum(y),
+      width: fmtNum(pillW),
+      height: fmtNum(pillH),
+      rx: 3,
+      fill: "none",
+      stroke: "var(--rack-cable-halo)",
+      "stroke-width": 2.2,
+    }),
+    svgEl("rect", {
+      x: fmtNum(x),
+      y: fmtNum(y),
+      width: fmtNum(pillW),
+      height: fmtNum(pillH),
+      rx: 3,
+      fill: "var(--rack-external-bg)",
+      stroke: cableStroke,
+      "stroke-width": 1.2,
+    }),
+    svgEl(
+      "text",
+      {
+        x: fmtNum(exit.xMm),
+        y: fmtNum(exit.yMm),
+        "text-anchor": "middle",
+        "dominant-baseline": "central",
+        "font-size": fmtNum(fontSize),
+        "font-weight": "600",
+        fill: "var(--rack-external-text)",
+        "pointer-events": "none",
+      },
+      escapeXml(text),
+    ),
+  ];
+
+  return svgEl(
+    "g",
+    {
+      class: "rack-external-exit",
+      "data-external-edge": exit.edge,
+      "data-cable-id": sanitizeSvgId(cableId),
+      "data-tooltip": tooltip,
+      tabindex: "0",
+      role: "img",
+      "aria-label": tooltip,
+      "pointer-events": "all",
+    },
+    parts.join(""),
+  );
 }

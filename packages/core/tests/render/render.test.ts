@@ -2346,3 +2346,312 @@ describe("Wave 2A (#5 & #6): DB9 glyph, serial-rs232 CSS vars, catalog & unidire
     expect(svg).toContain("Storage Shelf / Desktop NAS \u2014 Bay 1 (M.2 NVMe, hot-swap, front)");
   });
 });
+
+describe("Pro-AV connector glyphs, cable management visuals & enriched tooltips (#10/#11/#12)", () => {
+  it("renders 14 distinct geometric SVG glyphs for all new AV connectors and formats AV port specs", () => {
+    const avConnectors = [
+      "displayport",
+      "smpte-311m",
+      "opticalcon",
+      "xlr-3",
+      "xlr-5",
+      "trs",
+      "ts",
+      "rca",
+      "speakon",
+      "db25",
+      "phoenix",
+      "ethercon",
+      "powercon-20a",
+      "powercon-true1",
+    ] as const;
+
+    const glyphs = new Set<string>();
+    for (const connector of avConnectors) {
+      const rack: RackSpec = {
+        name: `AV-${connector}`,
+        uTotal: 1,
+        widthMm: 600,
+        devices: [
+          {
+            id: "av-dev",
+            uStart: 1,
+            uHeight: 1,
+            face: "front",
+            ports: [
+              {
+                portId: "p1",
+                face: "front",
+                connector,
+                category: connector.startsWith("powercon") ? "power" : "audio",
+                dxMm: 100,
+                dyMm: 22,
+              },
+            ],
+          },
+        ],
+        hardware: [],
+        cables: [],
+      };
+      const ports = resolvePorts(rack);
+      const svg = composeRackSvg(rack, ports, { view: "front" });
+      expect(svg, `missing data-connector for ${connector}`).toContain(
+        `data-connector="${connector}"`,
+      );
+      const groupInner =
+        svg.match(new RegExp(`<g[^>]*data-connector="${connector}"[^>]*>([\\s\\S]*?)</g>`))?.[1] ??
+        "";
+      const normalizedGeom = groupInner
+        .replace(/<rect[^>]*fill="transparent"[^>]*\/>/g, "")
+        .replace(/<title>[\s\S]*?<\/title>/g, "");
+      expect(normalizedGeom.length, `empty glyph for ${connector}`).toBeGreaterThan(20);
+      glyphs.add(normalizedGeom);
+
+      const box = portHitBox(connector);
+      expect(box.width).toBeGreaterThanOrEqual(12);
+      expect(box.height).toBeGreaterThanOrEqual(10);
+    }
+    // Every one of the 14 AV connectors has a distinct geometric silhouette
+    expect(glyphs.size).toBe(14);
+
+    // AV port spec formatting
+    const sdiTip = formatPortTooltip({
+      deviceLabel: "Video Switcher",
+      port: {
+        key: "sw:sdi1",
+        deviceId: "sw",
+        portId: "sdi1",
+        face: "rear",
+        xMm: 100,
+        yMm: 22,
+        exitDir: "out",
+        connector: "bnc",
+        category: "video",
+        direction: "input",
+        sdiStandard: "12g-sdi",
+        impedanceOhms: 75,
+        avProtocol: "sdi",
+      },
+    });
+    expect(sdiTip).toContain("12G-SDI");
+    expect(sdiTip).toContain("75\u03a9");
+    expect(sdiTip).toContain("SDI");
+
+    const micTip = formatPortTooltip({
+      deviceLabel: "Audio Mixer",
+      port: {
+        key: "mix:ch1",
+        deviceId: "mix",
+        portId: "ch1",
+        face: "rear",
+        xMm: 100,
+        yMm: 22,
+        exitDir: "out",
+        connector: "xlr-3",
+        category: "audio",
+        direction: "input",
+        signalLevel: "mic",
+        balanced: true,
+        phantomPower48v: true,
+      },
+    });
+    expect(micTip).toContain("Mic");
+    expect(micTip).toContain("Balanced");
+    expect(micTip).toContain("+48V");
+
+    const dmxTip = formatPortTooltip({
+      deviceLabel: "DMX Node",
+      port: {
+        key: "dmx:out1",
+        deviceId: "dmx",
+        portId: "out1",
+        face: "front",
+        xMm: 100,
+        yMm: 22,
+        exitDir: "out",
+        connector: "xlr-5",
+        category: "lighting",
+        direction: "output",
+        impedanceOhms: 120,
+        signalLevel: "dmx",
+        avProtocol: "sacn",
+        dmxUniverse: 2,
+      },
+    });
+    expect(dmxTip).toContain("120\u03a9");
+    expect(dmxTip).toContain("DMX");
+    expect(dmxTip).toContain("sACN");
+    expect(dmxTip).toContain("Universe 2");
+  });
+
+  it("omits 1U box fallback for velcro/zip-tie and renders lacing-bar, slack-spool, tiePoints, slackLoop, externalExit, enriched tooltips & AV cable layers", () => {
+    const rack: RackSpec = {
+      name: "AV & Slack Rack",
+      uTotal: 6,
+      widthMm: 800,
+      devices: [
+        {
+          id: "sw-vid",
+          name: "Video Switcher",
+          slug: "generic-av-video-switcher-2u",
+          uStart: 5,
+          uHeight: 2,
+          face: "front",
+          isFullDepth: true,
+        },
+        {
+          id: "dmx-1",
+          name: "DMX Node",
+          slug: "generic-av-dmx-node-1u",
+          uStart: 1,
+          uHeight: 1,
+          face: "front",
+        },
+      ],
+      hardware: [
+        { id: "velcro-1", kind: "velcro", face: "both", side: "left", label: "Velcro Straps" },
+        { id: "ziptie-1", kind: "zip-tie", face: "front", side: "right" },
+        { id: "lbar-4", kind: "lacing-bar", face: "rear", uStart: 4, uHeight: 1, label: "Lacing" },
+        {
+          id: "spool-3",
+          kind: "slack-spool",
+          face: "rear",
+          uStart: 3,
+          uHeight: 1,
+          label: "Slack Spool",
+        },
+      ],
+      cables: [
+        {
+          id: "c-sdi-1",
+          type: "sdi-12g",
+          from: { deviceId: "sw-vid", portId: "sdi-out-1" },
+          to: { external: true, label: 'PTZ <Cam> "1"', exit: "bottom", connector: "bnc" },
+          lengthMm: 5000,
+          lengthMode: "custom",
+          label: "Cam 1 Feed",
+        },
+        {
+          id: "c-aud-1",
+          type: "audio-xlr",
+          from: { deviceId: "sw-vid", portId: "audio-in-1" },
+          to: { external: true, label: "Stage Box A", exit: "bottom", connector: "xlr-3" },
+          label: "FOH L",
+        },
+        {
+          id: "c-dmx-1",
+          type: "dmx",
+          from: { deviceId: "dmx-1", portId: "dmx-1" },
+          to: { external: true, label: "Truss Rig", exit: "top", connector: "xlr-5" },
+          label: "House Lights",
+        },
+      ],
+    };
+
+    const routeResult: RouteResult = {
+      segments: [
+        {
+          cableId: "c-sdi-1",
+          category: "video",
+          face: "rear",
+          color: "#2320c5",
+          odMm: 7.0,
+          svgPathD: "M 180 60 L 60 60 L 60 266",
+          portalMarkers: [],
+          label: "Cam 1 Feed",
+          routedLengthMm: 950,
+          serviceLoopMm: 300,
+          purchasedLengthMm: 5000,
+          excessSlackMm: 3750,
+          lengthMode: "custom",
+          externalExit: { edge: "bottom", xMm: 60, yMm: 266, label: 'PTZ <Cam> "1"' },
+          slackLoop: {
+            hardwareId: "spool-3",
+            face: "rear",
+            xMm: 240,
+            yMm: 155,
+            radiusMm: 70,
+            loopCount: 3,
+            slackMm: 3750,
+          },
+          tiePoints: [
+            { kind: "velcro", xMm: 60, yMm: 120, face: "rear" },
+            { kind: "zip-tie", xMm: 60, yMm: 180, face: "rear" },
+          ],
+        },
+        {
+          cableId: "c-aud-1",
+          category: "audio",
+          face: "rear",
+          color: "#5b5c0f",
+          odMm: 6.0,
+          svgPathD: "M 220 60 L 740 60 L 740 266",
+          portalMarkers: [],
+          label: "FOH L",
+          routedLengthMm: 700,
+          serviceLoopMm: 150,
+          purchasedLengthMm: 1000,
+          excessSlackMm: 150,
+          lengthMode: "standard",
+          externalExit: { edge: "bottom", xMm: 740, yMm: 266, label: "Stage Box A" },
+        },
+        {
+          cableId: "c-dmx-1",
+          category: "lighting",
+          face: "front",
+          color: "#951ba7",
+          odMm: 6.2,
+          svgPathD: "M 200 244 L 60 244 L 60 0",
+          portalMarkers: [],
+          label: "House Lights",
+          externalExit: { edge: "top", xMm: 60, yMm: 0, label: "Truss Rig" },
+        },
+      ],
+      diagnostics: [],
+      channelFills: [],
+    };
+
+    const ports = resolvePorts(rack);
+    const svg = composeRackSvg(rack, ports, {
+      view: "side-by-side",
+      routeResult,
+      hiddenLayers: ["cables-lighting"],
+    });
+
+    // Velcro and zip-tie do NOT render 1U hardware boxes
+    expect(svg).not.toContain('data-hw-kind="velcro"');
+    expect(svg).not.toContain('data-hw-kind="zip-tie"');
+
+    // Lacing bar and slack spool render with dedicated classes
+    expect(svg).toContain('class="rack-hw rack-hw-lacing-bar"');
+    expect(svg).toContain('data-hw-kind="lacing-bar"');
+    expect(svg).toContain('class="rack-hw rack-hw-slack-spool"');
+    expect(svg).toContain('data-hw-kind="slack-spool"');
+
+    // Tie points and slack loop render cleanly
+    expect(svg).toContain('class="rack-tie-point" data-tie-kind="velcro"');
+    expect(svg).toContain('class="rack-tie-point" data-tie-kind="zip-tie"');
+    expect(svg).toContain('class="rack-slack-loop"');
+    expect(svg).toContain('data-slack-loops="3"');
+
+    // External exit badges render with XML-escaped labels and NO native <title>
+    expect(svg).toContain('class="rack-external-exit"');
+    expect(svg).toContain('data-external-edge="bottom"');
+    expect(svg).toContain("PTZ &lt;Cam&gt; &quot;1&quot;");
+    const extBadgeMatch = svg.match(/<g class="rack-external-exit"[^>]*>[\s\S]*?<\/g>/);
+    expect(extBadgeMatch?.[0] ?? "").not.toContain("<title>");
+
+    // Enriched tooltips contain purchased/routed/service-loop/excess lengths, mode, and AV specs
+    expect(svg).toContain("Purchased: 5m (custom)");
+    expect(svg).toContain("Routed: 950mm");
+    expect(svg).toContain("Service loop: 300mm");
+    expect(svg).toContain("Excess slack: 3.75m");
+    expect(svg).toContain("12G-SDI, 75\u03a9, max 80m");
+    expect(svg).toContain("Purchased: 1m (standard)");
+
+    // New AV cable layers present and toggleable
+    expect(svg).toContain('data-layer="cables-video"');
+    expect(svg).toContain('data-layer="cables-audio"');
+    expect(svg).toContain('data-layer="cables-lighting" display="none"');
+  });
+});

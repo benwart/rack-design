@@ -1187,3 +1187,110 @@ cables:
     expect(sideCables.map((c) => c.cableId).sort()).toEqual(["rd-c-pdu-srv", "rd-c-ups-pdu"]);
   });
 });
+
+describe("Side-view Pro-AV cable layers, lacing-bar, slack-spool, velcro & external exits", () => {
+  it("renders video/audio/lighting cables, lacing-bar, slack-spool, tie-points, external exits & enriched tooltips on side views", () => {
+    const yaml = `
+schemaVersion: "1.1.0"
+name: Side AV Rack
+model: generic-42u-solid-rack
+uTotal: 8
+widthMm: 800
+depthMm: 1000
+devices:
+  - id: sw-vid
+    name: Video Switcher
+    slug: generic-av-video-switcher-2u
+    uStart: 7
+    uHeight: 2
+    face: front
+    isFullDepth: true
+  - id: rtr-vid
+    name: Video Router
+    slug: generic-av-video-router-1u
+    uStart: 5
+    uHeight: 1
+    face: front
+    isFullDepth: true
+  - id: mix-1
+    name: Audio Mixer
+    slug: generic-av-audio-mixer-3u
+    uStart: 2
+    uHeight: 3
+    face: front
+    isFullDepth: true
+  - id: dmx-1
+    name: DMX Node
+    slug: generic-av-dmx-node-1u
+    uStart: 1
+    uHeight: 1
+    face: front
+hardware:
+  - id: velcro-l
+    kind: velcro
+    face: both
+    side: left
+  - id: lbar-6
+    kind: lacing-bar
+    face: rear
+    uStart: 6
+    uHeight: 1
+    label: Rear Lacing
+  - id: spool-1
+    kind: slack-spool
+    face: rear
+    side: left
+    uStart: 4
+    uHeight: 1
+    label: Slack Spool
+cables:
+  - id: c-sdi
+    type: sdi-12g
+    from: sw-vid:sdi-out-1
+    to: rtr-vid:sdi-in-1
+    length: 1m
+    label: PGM SDI
+  - id: c-xlr
+    type: audio-xlr
+    from: mix-1:out-1
+    to: sw-vid:audio-in-1
+    label: Main Mix
+  - id: c-dmx-ext
+    type: dmx
+    from: dmx-1:dmx-1
+    to:
+      external: true
+      label: Stage Truss
+      exit: bottom
+      connector: xlr-5
+    length: 15m
+    label: House DMX
+`;
+    const res = renderRack(yaml, { view: "left" });
+    expect(res.ok).toBe(true);
+    const svg = res.svg ?? "";
+
+    // Velcro never renders a 1U box; lacing-bar and slack-spool render on side view
+    expect(svg).not.toContain('data-hw-kind="velcro"');
+    expect(svg).toContain('data-hw-kind="lacing-bar"');
+    expect(svg).toContain('data-hw-kind="slack-spool"');
+
+    // AV cable layers populated on left view
+    expect(svg).toContain('data-layer="cables-video"');
+    expect(svg).toContain('data-layer="cables-audio"');
+    expect(svg).toContain('data-layer="cables-lighting"');
+    expect(svg).toContain('data-cable-id="rd-c-sdi" data-cable-category="video"');
+    expect(svg).toContain('data-cable-id="rd-c-xlr" data-cable-category="audio"');
+    expect(svg).toContain('data-cable-id="rd-c-dmx-ext" data-cable-category="lighting"');
+
+    // External exit badge & velcro tie-points rendered in side view
+    expect(svg).toContain('class="rack-external-exit"');
+    expect(svg).toContain("Stage Truss");
+    expect(svg).toContain('class="rack-tie-point" data-tie-kind="velcro"');
+
+    // Enriched side-view cable tooltips include length & AV specs
+    expect(svg).toContain("12G-SDI, 75\u03a9, max 80m");
+    expect(svg).toContain("Purchased: 1m");
+    expect(svg).toContain("External (bottom): Stage Truss");
+  });
+});

@@ -60,9 +60,14 @@ import { isExternalEndpoint } from "../types.js";
 import {
   findCrossedPassthroughLabelKeys,
   renderBrushPassthrough,
+  renderCableTiePoint,
   renderDRing,
+  renderExternalExitBadge,
   renderFingerDuct,
   renderHardwareLabelOverlay,
+  renderLacingBar,
+  renderSlackLoop,
+  renderSlackSpool,
   renderVerticalDuct,
   resolveHardwareFill,
   verticalDuctFrame,
@@ -1039,6 +1044,10 @@ function renderHardwareItem(
     );
   }
 
+  if (item.kind === "velcro" || item.kind === "zip-tie") {
+    return "";
+  }
+
   const uStart = item.uStart ?? 1;
   const uHeight = item.uHeight ?? 1;
   const yTop = uToTopYMm(rack.uTotal, uStart, uHeight);
@@ -1052,6 +1061,12 @@ function renderHardwareItem(
   }
   if (item.kind === "d-ring") {
     return renderDRing({ item, face, panelLeft, yTop, heightMm: h, fill, scopeId });
+  }
+  if (item.kind === "lacing-bar") {
+    return renderLacingBar({ item, face, panelLeft, yTop, heightMm: h, scopeId });
+  }
+  if (item.kind === "slack-spool") {
+    return renderSlackSpool({ rack, item, face, panelLeft, yTop, heightMm: h, scopeId });
   }
 
   const parts: string[] = [
@@ -1161,6 +1176,10 @@ function renderPortalMarker(marker: PortalMarker, cableStroke: string): string {
   );
 }
 
+function formatLengthMm(mm: number): string {
+  return mm >= 1000 ? `${fmtNum(mm / 1000)}m` : `${Math.round(mm)}mm`;
+}
+
 function formatCableTooltip(
   segment: RoutedSegment,
   cable?: CableSpec,
@@ -1169,6 +1188,43 @@ function formatCableTooltip(
   const parts: string[] = [segment.label ?? segment.cableId];
   if (resolved?.catalog) {
     parts.push(`${resolved.catalog.name} \u2022 ${fmtNum(resolved.catalog.lengthM)}m`);
+  }
+  if (segment.purchasedLengthMm !== undefined) {
+    const modeSuffix = segment.lengthMode ? ` (${segment.lengthMode})` : "";
+    parts.push(`Purchased: ${formatLengthMm(segment.purchasedLengthMm)}${modeSuffix}`);
+  }
+  if (segment.routedLengthMm !== undefined) {
+    parts.push(`Routed: ${formatLengthMm(segment.routedLengthMm)}`);
+  }
+  if (segment.serviceLoopMm !== undefined && segment.serviceLoopMm > 0) {
+    parts.push(`Service loop: ${formatLengthMm(segment.serviceLoopMm)}`);
+  }
+  if (segment.excessSlackMm !== undefined && segment.excessSlackMm > 0) {
+    parts.push(`Excess slack: ${formatLengthMm(segment.excessSlackMm)}`);
+  }
+  const avSpecs: string[] = [];
+  if (resolved?.sdiStandard !== undefined) {
+    avSpecs.push(resolved.sdiStandard.toUpperCase());
+  }
+  if (resolved?.impedanceOhms !== undefined) {
+    avSpecs.push(`${resolved.impedanceOhms}\u03a9`);
+  }
+  const showMaxDist =
+    cable?.maxDistanceM !== undefined ||
+    resolved?.catalog?.maxDistanceM !== undefined ||
+    (resolved?.maxDistanceM !== undefined &&
+      (resolved.category === "video" ||
+        resolved.category === "audio" ||
+        resolved.category === "lighting" ||
+        segment.externalExit !== undefined));
+  if (showMaxDist && resolved?.maxDistanceM !== undefined) {
+    avSpecs.push(`max ${fmtNum(resolved.maxDistanceM)}m`);
+  }
+  if (avSpecs.length > 0) {
+    parts.push(avSpecs.join(", "));
+  }
+  if (segment.externalExit) {
+    parts.push(`External (${segment.externalExit.edge}): ${segment.externalExit.label}`);
   }
   if (resolved?.unidirectional) {
     parts.push("Unidirectional (source \u2192 sink)");
@@ -1293,6 +1349,22 @@ function renderCableSegment(
 
   for (const marker of segment.portalMarkers) {
     parts.push(renderPortalMarker(marker, color));
+  }
+
+  if (segment.slackLoop && segment.slackLoop.face === segment.face) {
+    parts.push(renderSlackLoop(segment.slackLoop, segment.cableId, color));
+  }
+
+  if (segment.tiePoints) {
+    for (const tp of segment.tiePoints) {
+      if (tp.face === segment.face) {
+        parts.push(renderCableTiePoint(tp, segment.cableId));
+      }
+    }
+  }
+
+  if (segment.externalExit) {
+    parts.push(renderExternalExitBadge(segment.externalExit, segment.cableId, color));
   }
 
   return svgEl(

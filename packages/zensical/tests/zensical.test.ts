@@ -5,6 +5,7 @@ import {
   U_HEIGHT_MM,
 } from "@rack-design/core";
 import { describe, expect, it } from "vitest";
+import { CATEGORIES, CONNECTORS } from "../src/annotator.js";
 import {
   applyFadedLabels,
   applyLayerVisibilityToSvg,
@@ -113,6 +114,32 @@ describe("@rack-design/zensical annotator helpers", () => {
     expect(parsedJson.uHeight).toBe(1);
     expect(parsedJson.ports).toHaveLength(2);
   });
+
+  it("exposes all 46 connectors (including 14 AV + sata/mini-sas) and all 6 cable categories in annotator", () => {
+    expect(CONNECTORS).toHaveLength(46);
+    expect(new Set(CONNECTORS).size).toBe(46);
+    for (const required of [
+      "sata",
+      "mini-sas",
+      "displayport",
+      "smpte-311m",
+      "opticalcon",
+      "xlr-3",
+      "xlr-5",
+      "trs",
+      "ts",
+      "rca",
+      "speakon",
+      "db25",
+      "phoenix",
+      "ethercon",
+      "powercon-20a",
+      "powercon-true1",
+    ] as const) {
+      expect(CONNECTORS).toContain(required);
+    }
+    expect(CATEGORIES).toEqual(["data", "power", "av", "video", "audio", "lighting"]);
+  });
 });
 
 describe("@rack-design/zensical renderer helpers", () => {
@@ -147,7 +174,7 @@ describe("@rack-design/zensical renderer helpers", () => {
     );
   });
 
-  it("exposes all 7 view modes and all 10 interactive layer toggles including Panels and Doors", () => {
+  it("exposes all 7 view modes and all 13 interactive layer toggles including Video, Audio, Lighting, Panels and Doors", () => {
     expect(VIEW_MODES).toEqual([
       { mode: "front", label: "Front" },
       { mode: "rear", label: "Rear" },
@@ -162,6 +189,9 @@ describe("@rack-design/zensical renderer helpers", () => {
       "cables-data",
       "cables-power",
       "cables-av",
+      "cables-video",
+      "cables-audio",
+      "cables-lighting",
       "cable-management",
       "rails-cma",
       "accessories",
@@ -176,6 +206,21 @@ describe("@rack-design/zensical renderer helpers", () => {
       "--rack-cat-power",
     );
     expect(LAYER_TOGGLES.find((l) => l.layer === "cables-av")?.colorVar).toBe("--rack-cat-av");
+    expect(LAYER_TOGGLES.find((l) => l.layer === "cables-video")).toEqual({
+      layer: "cables-video",
+      label: "Video",
+      colorVar: "--rack-cat-video",
+    });
+    expect(LAYER_TOGGLES.find((l) => l.layer === "cables-audio")).toEqual({
+      layer: "cables-audio",
+      label: "Audio",
+      colorVar: "--rack-cat-audio",
+    });
+    expect(LAYER_TOGGLES.find((l) => l.layer === "cables-lighting")).toEqual({
+      layer: "cables-lighting",
+      label: "Lighting",
+      colorVar: "--rack-cat-lighting",
+    });
     expect(LAYER_TOGGLES.find((l) => l.layer === "enclosure-panels")).toEqual({
       layer: "enclosure-panels",
       label: "Panels",

@@ -25,6 +25,9 @@ import type {
   DeviceMetadata,
   DevicePlacement,
   DevicePowerSpec,
+  ExternalEndpointSpec,
+  ExternalExitEdge,
+  ExternalExitMarker,
   RackSpec,
   ResolvedPort,
   RoutedSegment,
@@ -34,7 +37,12 @@ import type {
   ZeroUPduCatalogSpec,
 } from "../types.js";
 import { isExternalEndpoint } from "../types.js";
-import { resolveHardwareFill } from "./cable-management.js";
+import {
+  formatHardwareTooltip,
+  renderCableTiePoint,
+  renderExternalExitBadge,
+  resolveHardwareFill,
+} from "./cable-management.js";
 import { formatAdapterSummary } from "./port-icons.js";
 import { escapeXml, fmtNum, isSafeSvgPathD, sanitizeSvgId, svgEl } from "./svg-escape.js";
 import { resolveCableColorCss } from "./theme.js";
@@ -513,6 +521,21 @@ interface PlannedSideCable {
   readonly toAnchor: Point2D;
   readonly passthroughY?: number;
   readonly passthroughKey?: string;
+  readonly segment?: RoutedSegment;
+}
+
+interface PlannedSideExternalCable {
+  readonly cable: CableSpec;
+  readonly resolved: ResolvedCableSpec;
+  readonly category: CableCategory;
+  readonly color: string;
+  readonly odMm: number;
+  readonly minBendRadiusMm: number;
+  readonly rackPort: ResolvedPort;
+  readonly rackAnchor: Point2D;
+  readonly exitEdge: ExternalExitEdge;
+  readonly exitLabel: string;
+  readonly segment?: RoutedSegment;
 }
 
 function resolvePortSideAnchor(
@@ -623,10 +646,55 @@ function resolvePassthroughCorridor(params: {
   return { yMm: midY, key: `mid-${Math.round(midY)}` };
 }
 
-function formatSideCableTooltip(cable: CableSpec, resolved?: ResolvedCableSpec): string {
+function formatSideLengthMm(mm: number): string {
+  return mm >= 1000 ? `${fmtNum(mm / 1000)}m` : `${Math.round(mm)}mm`;
+}
+
+function formatSideCableTooltip(
+  cable: CableSpec,
+  resolved?: ResolvedCableSpec,
+  segment?: RoutedSegment,
+): string {
   const parts: string[] = [cable.label ?? cable.id];
   if (resolved?.catalog) {
     parts.push(`${resolved.catalog.name} \u2022 ${fmtNum(resolved.catalog.lengthM)}m`);
+  }
+  if (segment?.purchasedLengthMm !== undefined) {
+    const modeSuffix = segment.lengthMode ? ` (${segment.lengthMode})` : "";
+    parts.push(`Purchased: ${formatSideLengthMm(segment.purchasedLengthMm)}${modeSuffix}`);
+  }
+  if (segment?.routedLengthMm !== undefined) {
+    parts.push(`Routed: ${formatSideLengthMm(segment.routedLengthMm)}`);
+  }
+  if (segment?.serviceLoopMm !== undefined && segment.serviceLoopMm > 0) {
+    parts.push(`Service loop: ${formatSideLengthMm(segment.serviceLoopMm)}`);
+  }
+  if (segment?.excessSlackMm !== undefined && segment.excessSlackMm > 0) {
+    parts.push(`Excess slack: ${formatSideLengthMm(segment.excessSlackMm)}`);
+  }
+  const avSpecs: string[] = [];
+  if (resolved?.sdiStandard !== undefined) {
+    avSpecs.push(resolved.sdiStandard.toUpperCase());
+  }
+  if (resolved?.impedanceOhms !== undefined) {
+    avSpecs.push(`${resolved.impedanceOhms}\u03a9`);
+  }
+  const showMaxDist =
+    cable.maxDistanceM !== undefined ||
+    resolved?.catalog?.maxDistanceM !== undefined ||
+    (resolved?.maxDistanceM !== undefined &&
+      (resolved.category === "video" ||
+        resolved.category === "audio" ||
+        resolved.category === "lighting" ||
+        segment?.externalExit !== undefined));
+  if (showMaxDist && resolved?.maxDistanceM !== undefined) {
+    avSpecs.push(`max ${fmtNum(resolved.maxDistanceM)}m`);
+  }
+  if (avSpecs.length > 0) {
+    parts.push(avSpecs.join(", "));
+  }
+  if (segment?.externalExit) {
+    parts.push(`External (${segment.externalExit.edge}): ${segment.externalExit.label}`);
   }
   if (resolved?.unidirectional) {
     parts.push("Unidirectional (source \u2192 sink)");
@@ -725,17 +793,16 @@ function renderSideCables(params: {
   const baseRearTrunkX = geom.rearLimitX + rearDir * baseRearOffset;
 
   const visibleCables: PlannedSideCable[] = [];
+  const visibleExternalCables: PlannedSideExternalCable[] = [];
   const frontIntervals: TrackInterval[] = [];
   const rearIntervals: TrackInterval[] = [];
   const passIntervalsByKey = new Map<string, TrackInterval[]>();
+  const rackH = rackHeightMm(rack.uTotal);
 
   for (const cable of rack.cables) {
-    if (isExternalEndpoint(cable.from) || isExternalEndpoint(cable.to)) {
-      continue;
-    }
-    const fromPort = lookupPort(ports, portIndex, cable.from);
-    const toPort = lookupPort(ports, portIndex, cable.to);
-    if (!fromPort || !toPort) {
+    const fromExt = isExternalEndpoint(cable.from);
+    const toExt = isExternalEndpoint(cable.to);
+    if (fromExt && toExt) {
       continue;
     }
 
@@ -746,6 +813,55 @@ function renderSideCables(params: {
     const defaults = CABLE_DEFAULTS[resolvedCable.type];
     const category = resolvedCable.category;
     const segments = segmentsByCableId.get(cable.id);
+
+    if (fromExt || toExt) {
+      const extSpec = (fromExt ? cable.from : cable.to) as ExternalEndpointSpec;
+      const rackRef = fromExt ? cable.to : cable.from;
+      if (isExternalEndpoint(rackRef)) {
+        continue;
+      }
+      const rackPort = lookupPort(ports, portIndex, rackRef);
+      if (!rackPort) {
+        continue;
+      }
+      const segSide = segments?.find((s) => s.side !== undefined)?.side;
+      const cabinetSide = segSide ?? preferredVerticalSide(category, layout);
+      if (cabinetSide !== geom.face) {
+        continue;
+      }
+      const rackAnchor = resolvePortSideAnchor(geom, rackPort, deviceSpans, shelfItemSpans);
+      if (!rackAnchor) {
+        continue;
+      }
+      const rawColor = isValidColor(resolvedCable.color)
+        ? resolvedCable.color
+        : defaults.defaultColor;
+      const color = resolveCableColorCss(rawColor);
+      const exitEdge: ExternalExitEdge =
+        segments?.[0]?.externalExit?.edge ?? extSpec.exit ?? "bottom";
+      const exitLabel = segments?.[0]?.externalExit?.label ?? extSpec.label;
+      visibleExternalCables.push({
+        cable,
+        resolved: resolvedCable,
+        category,
+        color,
+        odMm: resolvedCable.odMm,
+        minBendRadiusMm: resolvedCable.minBendRadiusMm,
+        rackPort,
+        rackAnchor,
+        exitEdge,
+        exitLabel,
+        ...(segments?.[0] !== undefined ? { segment: segments[0] } : {}),
+      });
+      continue;
+    }
+
+    const fromPort = lookupPort(ports, portIndex, cable.from);
+    const toPort = lookupPort(ports, portIndex, cable.to);
+    if (!fromPort || !toPort) {
+      continue;
+    }
+
     const cabinetSide = resolveCableCabinetSide({
       cable,
       fromPort,
@@ -843,6 +959,7 @@ function renderSideCables(params: {
       toAnchor,
       ...(passthroughY !== undefined ? { passthroughY } : {}),
       ...(passthroughKey !== undefined ? { passthroughKey } : {}),
+      ...(segments?.[0] !== undefined ? { segment: segments[0] } : {}),
     });
   }
 
@@ -915,7 +1032,32 @@ function renderSideCables(params: {
 
     const coreWidth = Math.max(1.5, Math.min(10, planned.odMm * 0.65));
     const haloWidth = coreWidth + 2.6;
-    const tooltipText = formatSideCableTooltip(planned.cable, planned.resolved);
+    const tooltipText = formatSideCableTooltip(planned.cable, planned.resolved, planned.segment);
+    const cableChildren: string[] = [
+      svgEl("path", {
+        d: filleted.svgPathD,
+        fill: "none",
+        stroke: "var(--rack-cable-halo)",
+        "stroke-width": fmtNum(haloWidth),
+        "stroke-linecap": "round",
+        "stroke-linejoin": "round",
+      }),
+      svgEl("path", {
+        d: filleted.svgPathD,
+        fill: "none",
+        stroke: planned.color,
+        "stroke-width": fmtNum(coreWidth),
+        "stroke-linecap": "round",
+        "stroke-linejoin": "round",
+      }),
+    ];
+
+    if (planned.segment?.tiePoints) {
+      for (const tp of planned.segment.tiePoints) {
+        const tieX = tp.face === "front" ? frontTrunkX : rearTrunkX;
+        cableChildren.push(renderCableTiePoint({ ...tp, xMm: tieX }, planned.cable.id));
+      }
+    }
 
     buckets[planned.category].push(
       svgEl(
@@ -929,24 +1071,87 @@ function renderSideCables(params: {
           ...(planned.resolved.unidirectional ? { "data-unidirectional": "true" } : {}),
           "data-tooltip": tooltipText,
         },
-        [
-          svgEl("path", {
-            d: filleted.svgPathD,
-            fill: "none",
-            stroke: "var(--rack-cable-halo)",
-            "stroke-width": fmtNum(haloWidth),
-            "stroke-linecap": "round",
-            "stroke-linejoin": "round",
-          }),
-          svgEl("path", {
-            d: filleted.svgPathD,
-            fill: "none",
-            stroke: planned.color,
-            "stroke-width": fmtNum(coreWidth),
-            "stroke-linecap": "round",
-            "stroke-linejoin": "round",
-          }),
-        ].join(""),
+        cableChildren.join(""),
+      ),
+    );
+  }
+
+  for (const ext of visibleExternalCables) {
+    const trunkX = ext.rackPort.face === "front" ? baseFrontTrunkX : baseRearTrunkX;
+    let exitPoint: Point2D;
+    let polyline: readonly Point2D[];
+    if (ext.exitEdge === "top") {
+      exitPoint = { x: trunkX, y: 0 };
+      polyline = [ext.rackAnchor, { x: trunkX, y: ext.rackAnchor.y }, exitPoint];
+    } else if (ext.exitEdge === "bottom") {
+      exitPoint = { x: trunkX, y: rackH };
+      polyline = [ext.rackAnchor, { x: trunkX, y: ext.rackAnchor.y }, exitPoint];
+    } else if (ext.exitEdge === "rear") {
+      exitPoint = { x: geom.face === "left" ? 0 : geom.depthMm, y: ext.rackAnchor.y };
+      polyline = [ext.rackAnchor, exitPoint];
+    } else {
+      exitPoint = { x: trunkX, y: ext.rackAnchor.y };
+      polyline = [ext.rackAnchor, exitPoint];
+    }
+
+    const filleted = filletPolyline({
+      points: polyline,
+      minBendRadiusMm: ext.minBendRadiusMm,
+      cableId: ext.cable.id,
+      face: ext.rackPort.face,
+    });
+    if (!isSafeSvgPathD(filleted.svgPathD)) {
+      continue;
+    }
+
+    const coreWidth = Math.max(1.5, Math.min(10, ext.odMm * 0.65));
+    const haloWidth = coreWidth + 2.6;
+    const exitMarker: ExternalExitMarker = {
+      edge: ext.exitEdge,
+      xMm: exitPoint.x,
+      yMm: exitPoint.y,
+      label: ext.exitLabel,
+    };
+    const tooltipText = formatSideCableTooltip(ext.cable, ext.resolved, ext.segment);
+    const extChildren: string[] = [
+      svgEl("path", {
+        d: filleted.svgPathD,
+        fill: "none",
+        stroke: "var(--rack-cable-halo)",
+        "stroke-width": fmtNum(haloWidth),
+        "stroke-linecap": "round",
+        "stroke-linejoin": "round",
+      }),
+      svgEl("path", {
+        d: filleted.svgPathD,
+        fill: "none",
+        stroke: ext.color,
+        "stroke-width": fmtNum(coreWidth),
+        "stroke-linecap": "round",
+        "stroke-linejoin": "round",
+      }),
+      renderExternalExitBadge(exitMarker, ext.cable.id, ext.color),
+    ];
+
+    if (ext.segment?.tiePoints) {
+      for (const tp of ext.segment.tiePoints) {
+        extChildren.push(renderCableTiePoint({ ...tp, xMm: trunkX }, ext.cable.id));
+      }
+    }
+
+    buckets[ext.category].push(
+      svgEl(
+        "g",
+        {
+          "data-side-cable": "true",
+          "data-side-face": geom.face,
+          "data-cable-id": sanitizeSvgId(ext.cable.id),
+          "data-cable-category": ext.category,
+          ...(ext.cable.slug ? { "data-cable-slug": ext.cable.slug } : {}),
+          ...(ext.resolved.unidirectional ? { "data-unidirectional": "true" } : {}),
+          "data-tooltip": tooltipText,
+        },
+        extChildren.join(""),
       ),
     );
   }
@@ -1252,6 +1457,94 @@ export function renderSideViewContents(params: {
             stroke: "var(--rack-hw-stroke)",
             "stroke-width": 1.1,
           }),
+        ),
+      );
+      continue;
+    }
+
+    if (item.kind === "lacing-bar") {
+      const uStart = item.uStart ?? 1;
+      const uHeight = item.uHeight ?? 1;
+      const yTop = uToTopYMm(rack.uTotal, uStart, uHeight);
+      const h = uHeight * U_HEIGHT_MM;
+      const midY = yTop + h / 2;
+      const anchorFace = item.face === "front" ? "front" : "rear";
+      const barX =
+        anchorFace === "front"
+          ? geom.frontRailX + (face === "left" ? 6 : -14)
+          : geom.rearLimitX + (face === "left" ? -14 : 6);
+      const tooltip = formatHardwareTooltip(item, anchorFace);
+      cableMgmtParts.push(
+        svgEl(
+          "g",
+          {
+            id: scopedId(`${item.id}_${face}`),
+            class: "rack-hw rack-hw-lacing-bar",
+            "data-hw-kind": item.kind,
+            "data-tooltip": tooltip,
+          },
+          svgEl("rect", {
+            x: fmtNum(barX),
+            y: fmtNum(midY - 3.5),
+            width: 8,
+            height: 7,
+            rx: 1.5,
+            fill: "var(--rack-lacing-bar-fill)",
+            "fill-opacity": 0.65,
+            stroke: "var(--rack-lacing-bar-stroke)",
+            "stroke-width": 0.85,
+          }),
+        ),
+      );
+      continue;
+    }
+
+    if (item.kind === "slack-spool") {
+      if (item.side && item.side !== "both" && item.side !== face) {
+        continue;
+      }
+      const uStart = item.uStart ?? 1;
+      const uHeight = item.uHeight ?? 1;
+      const yTop =
+        item.uStart !== undefined ? uToTopYMm(rack.uTotal, uStart, uHeight) : rackH / 2 - 16;
+      const h = item.uStart !== undefined ? uHeight * U_HEIGHT_MM : 32;
+      const midY = yTop + h / 2;
+      const anchorFace = item.face === "front" ? "front" : "rear";
+      const cx =
+        anchorFace === "front"
+          ? geom.frontRailX + (face === "left" ? 12 : -12)
+          : geom.rearLimitX + (face === "left" ? -12 : 12);
+      const tooltip = formatHardwareTooltip(item, anchorFace);
+      cableMgmtParts.push(
+        svgEl(
+          "g",
+          {
+            id: scopedId(`${item.id}_${face}`),
+            class: "rack-hw rack-hw-slack-spool",
+            "data-hw-kind": item.kind,
+            "data-tooltip": tooltip,
+          },
+          [
+            svgEl("circle", {
+              cx: fmtNum(cx),
+              cy: fmtNum(midY),
+              r: 11,
+              fill: "var(--rack-slack-fill)",
+              stroke: "var(--rack-slack-stroke)",
+              "stroke-width": 0.95,
+              "stroke-opacity": 0.65,
+              "stroke-dasharray": "3 2",
+            }),
+            svgEl("circle", {
+              cx: fmtNum(cx),
+              cy: fmtNum(midY),
+              r: 4.5,
+              fill: "var(--rack-hw-fill)",
+              "fill-opacity": 0.75,
+              stroke: "var(--rack-hw-stroke)",
+              "stroke-width": 0.8,
+            }),
+          ].join(""),
         ),
       );
       continue;

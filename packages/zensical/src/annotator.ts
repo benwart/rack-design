@@ -26,7 +26,7 @@ declare global {
 
 const MOUNTED_ATTR = "data-annotator-mounted";
 
-const CONNECTORS: readonly PortConnector[] = [
+export const CONNECTORS: readonly PortConnector[] = [
   "rj45",
   "sfp+",
   "sfp",
@@ -38,9 +38,25 @@ const CONNECTORS: readonly PortConnector[] = [
   "lc",
   "sc",
   "hdmi",
+  "displayport",
+  "smpte-311m",
+  "opticalcon",
   "vga",
   "usb-a",
   "usb-c",
+  "sata",
+  "mini-sas",
+  "xlr-3",
+  "xlr-5",
+  "trs",
+  "ts",
+  "rca",
+  "speakon",
+  "db25",
+  "phoenix",
+  "ethercon",
+  "powercon-20a",
+  "powercon-true1",
   "c8",
   "c13",
   "c14",
@@ -59,7 +75,14 @@ const CONNECTORS: readonly PortConnector[] = [
   "other",
 ];
 
-const CATEGORIES: readonly CableCategory[] = ["data", "power", "av"];
+export const CATEGORIES: readonly CableCategory[] = [
+  "data",
+  "power",
+  "av",
+  "video",
+  "audio",
+  "lighting",
+];
 const FACES: readonly ViewFace[] = ["front", "rear"];
 const EXIT_DIRS: readonly ExitDirection[] = ["out", "up", "down", "left", "right"];
 

@@ -55,6 +55,9 @@
   --rack-cat-data: #2e4fa2;
   --rack-cat-power: #932b2a;
   --rack-cat-av: #7a337f;
+  --rack-cat-video: #2041c5;
+  --rack-cat-audio: #7b5014;
+  --rack-cat-lighting: #951ba7;
   --rack-cat-mgmt: #475569;
   --rack-cat-cma: #52525b;
   --rack-cat-accessories: #6d5000;
@@ -87,6 +90,9 @@
   --rack-cat-data: #95b6ff;
   --rack-cat-power: #ff958d;
   --rack-cat-av: #e497e8;
+  --rack-cat-video: #8b96f4;
+  --rack-cat-audio: #edb645;
+  --rack-cat-lighting: #eb68f0;
   --rack-cat-mgmt: #94a3b8;
   --rack-cat-cma: #a1a1aa;
   --rack-cat-accessories: #e0af3b;
