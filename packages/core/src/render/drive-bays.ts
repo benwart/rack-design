@@ -30,10 +30,19 @@ interface PhysicalBaySize {
   readonly heightMm: number;
 }
 
+export function formatFormFactor(ff: DriveBayFormFactor): string {
+  return ff === "m.2" ? "M.2" : `${ff}"`;
+}
+
 function physicalBaySize(
   formFactor: DriveBayFormFactor,
   orientation: DriveBayOrientation,
 ): PhysicalBaySize {
+  if (formFactor === "m.2") {
+    return orientation === "vertical"
+      ? { widthMm: 10, heightMm: 32 }
+      : { widthMm: 32, heightMm: 10 };
+  }
   if (formFactor === "2.5") {
     return orientation === "vertical"
       ? { widthMm: 18, heightMm: 74 }
@@ -71,19 +80,27 @@ export function formatDriveBayTooltip(params: {
   readonly pcieLanes?: number;
   readonly adapter?: string;
   readonly supportedInterfaces?: readonly DriveInterface[];
+  readonly acceptedFormFactors?: readonly DriveBayFormFactor[];
+  readonly hotSwap?: boolean;
 }): string {
   const bayHead = params.slotLabel ? `Bay ${params.bay}: ${params.slotLabel}` : `Bay ${params.bay}`;
+  const hotSwapHint = params.hotSwap ? ", hot-swap" : "";
   if (!params.populated || params.media === "empty") {
+    const ffLabel =
+      params.acceptedFormFactors && params.acceptedFormFactors.length > 0
+        ? params.acceptedFormFactors.map(formatFormFactor).join("/")
+        : formatFormFactor(params.formFactor);
     const ifaceHint =
       params.supportedInterfaces && params.supportedInterfaces.length > 0
         ? `, ${params.supportedInterfaces.map((i) => i.toUpperCase()).join("/")}`
         : "";
-    return `${params.deviceLabel} \u2014 ${bayHead} (${params.formFactor}" Empty${ifaceHint}, ${params.face})`;
+    return `${params.deviceLabel} \u2014 ${bayHead} (${ffLabel} Empty${ifaceHint}${hotSwapHint}, ${params.face})`;
   }
   const mediaText = params.media ? formatDriveMediaLabel(params.media) : "Drive";
   const specText = params.capacity ? `${mediaText} \u2013 ${params.capacity}` : mediaText;
+  const ffLabel = formatFormFactor(params.formFactor);
   const parts: string[] = [
-    `${params.deviceLabel} \u2014 ${bayHead} (${params.formFactor}" ${specText}, ${params.face})`,
+    `${params.deviceLabel} \u2014 ${bayHead} (${ffLabel} ${specText}${hotSwapHint}, ${params.face})`,
   ];
   const driveDesc = params.driveName ?? params.driveSlug;
   if (driveDesc) {
@@ -126,12 +143,12 @@ export function resolveDriveBayGrid(spec: DriveBayArraySpec, uHeight: number): D
   }
 
   if (orientation === "vertical") {
-    const uPerRow = spec.formFactor === "3.5" ? 3 : 2;
+    const uPerRow = spec.formFactor === "3.5" ? 3 : spec.formFactor === "m.2" ? 1 : 2;
     const rows = Math.max(1, Math.floor(uHeight / uPerRow));
     return { rows, cols: Math.ceil(spec.count / rows), orientation };
   }
 
-  if (spec.formFactor === "3.5") {
+  if (spec.formFactor === "m.2" || spec.formFactor === "3.5") {
     const cols = Math.min(spec.count, 4);
     return { rows: Math.ceil(spec.count / cols), cols, orientation };
   }
@@ -435,6 +452,7 @@ export interface RenderDriveBaysParams {
   readonly driveBays: DriveBayArraySpec;
   readonly facePorts: readonly ResolvedPort[];
   readonly resolveStorageDrive?: (slug: string) => StorageDriveSpec | undefined;
+  readonly arrayIndex?: number;
 }
 
 export function renderDriveBayArray(params: RenderDriveBaysParams): string {
@@ -443,23 +461,60 @@ export function renderDriveBayArray(params: RenderDriveBaysParams): string {
     return "";
   }
 
-  const bayTopY = params.deviceTopY + VERTICAL_PADDING_MM;
-  const bayBottomY = params.deviceTopY + params.deviceHeightMm - VERTICAL_PADDING_MM;
-  const availH = bayBottomY - bayTopY;
-  if (availH < 8) {
-    return "";
-  }
+  const hasExplicitBox =
+    params.driveBays.dxMm !== undefined ||
+    params.driveBays.dyMm !== undefined ||
+    params.driveBays.widthMm !== undefined ||
+    params.driveBays.heightMm !== undefined;
 
-  const span = findFreeHorizontalSpan(
-    params.clearLeftX + SIDE_PADDING_MM,
-    params.clearRightX - SIDE_PADDING_MM,
-    bayTopY,
-    bayBottomY,
-    params.facePorts,
-  );
-  const availW = span.end - span.start;
-  if (availW < 16) {
-    return "";
+  let spanStart: number;
+  let availW: number;
+  let bayTopY: number;
+  let availH: number;
+
+  if (hasExplicitBox) {
+    const deviceBottomY = params.deviceTopY + params.deviceHeightMm;
+    const rawLeft = params.clearLeftX + (params.driveBays.dxMm ?? 0);
+    const rawTop = params.deviceTopY + (params.driveBays.dyMm ?? 0);
+    const rawRight =
+      params.driveBays.widthMm !== undefined
+        ? rawLeft + params.driveBays.widthMm
+        : params.clearRightX;
+    const rawBottom =
+      params.driveBays.heightMm !== undefined ? rawTop + params.driveBays.heightMm : deviceBottomY;
+
+    const clampedLeft = Math.max(params.clearLeftX, Math.min(params.clearRightX, rawLeft));
+    const clampedRight = Math.max(clampedLeft, Math.min(params.clearRightX, rawRight));
+    const clampedTop = Math.max(params.deviceTopY, Math.min(deviceBottomY, rawTop));
+    const clampedBottom = Math.max(clampedTop, Math.min(deviceBottomY, rawBottom));
+
+    spanStart = clampedLeft;
+    availW = clampedRight - clampedLeft;
+    bayTopY = clampedTop;
+    availH = clampedBottom - clampedTop;
+    if (availW < 8 || availH < 6) {
+      return "";
+    }
+  } else {
+    bayTopY = params.deviceTopY + VERTICAL_PADDING_MM;
+    const bayBottomY = params.deviceTopY + params.deviceHeightMm - VERTICAL_PADDING_MM;
+    availH = bayBottomY - bayTopY;
+    if (availH < 8) {
+      return "";
+    }
+
+    const span = findFreeHorizontalSpan(
+      params.clearLeftX + SIDE_PADDING_MM,
+      params.clearRightX - SIDE_PADDING_MM,
+      bayTopY,
+      bayBottomY,
+      params.facePorts,
+    );
+    spanStart = span.start;
+    availW = span.end - span.start;
+    if (availW < 16) {
+      return "";
+    }
   }
 
   const grid = resolveDriveBayGrid(params.driveBays, params.uHeight);
@@ -484,13 +539,15 @@ export function renderDriveBayArray(params: RenderDriveBaysParams): string {
   }
 
   const defaultMedia = params.driveBays.media;
+  const arraySuffix =
+    params.arrayIndex !== undefined && params.arrayIndex > 0 ? `_a${params.arrayIndex}` : "";
   const bayGroups: string[] = [];
 
   for (let i = 0; i < params.driveBays.count; i++) {
     const bayNum = i + 1;
     const row = Math.floor(i / grid.cols);
     const col = i % grid.cols;
-    const x = span.start + col * (cellW + gapX);
+    const x = spanStart + col * (cellW + gapX);
     const y = startY + row * (cellH + gapY);
 
     const slot = slotByBay.get(bayNum);
@@ -536,6 +593,10 @@ export function renderDriveBayArray(params: RenderDriveBaysParams): string {
       ...(params.driveBays.supportedInterfaces !== undefined
         ? { supportedInterfaces: params.driveBays.supportedInterfaces }
         : {}),
+      ...(params.driveBays.acceptedFormFactors !== undefined
+        ? { acceptedFormFactors: params.driveBays.acceptedFormFactors }
+        : {}),
+      ...(params.driveBays.hotSwap !== undefined ? { hotSwap: params.driveBays.hotSwap } : {}),
     });
 
     const bodySvg =
@@ -547,7 +608,7 @@ export function renderDriveBayArray(params: RenderDriveBaysParams): string {
       svgEl(
         "g",
         {
-          "data-drive-bay": sanitizeSvgId(`${params.deviceId}_bay_${bayNum}`),
+          "data-drive-bay": sanitizeSvgId(`${params.deviceId}_bay_${bayNum}${arraySuffix}`),
           "data-bay-index": bayNum,
           "data-form-factor": params.driveBays.formFactor,
           "data-populated": String(populated),
@@ -566,7 +627,7 @@ export function renderDriveBayArray(params: RenderDriveBaysParams): string {
   return svgEl(
     "g",
     {
-      "data-drive-bay-array": sanitizeSvgId(`${params.deviceId}_${params.face}`),
+      "data-drive-bay-array": sanitizeSvgId(`${params.deviceId}_${params.face}${arraySuffix}`),
       "data-form-factor": params.driveBays.formFactor,
     },
     bayGroups.join(""),

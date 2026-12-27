@@ -31,6 +31,7 @@ import type {
   RouteResult,
   ShelfItemCatalogSpec,
   SideFace,
+  ZeroUPduCatalogSpec,
 } from "../types.js";
 import { resolveHardwareFill } from "./cable-management.js";
 import { formatAdapterSummary } from "./port-icons.js";
@@ -152,6 +153,24 @@ export function formatDevicePowerSummary(power: DevicePowerSpec): string | undef
     );
   } else if (psuFlags.length > 0) {
     parts.push(`PSU (${psuFlags.join(", ")})`);
+  }
+  if (power.upsCapacityVa !== undefined) {
+    parts.push(`${fmtNum(power.upsCapacityVa)} VA`);
+  }
+  if (power.upsBatteryWh !== undefined) {
+    parts.push(`${fmtNum(power.upsBatteryWh)} Wh`);
+  }
+  if (power.upsRuntimeFullLoadMin !== undefined) {
+    parts.push(`${fmtNum(power.upsRuntimeFullLoadMin)}m @ 100%`);
+  }
+  if (power.upsRuntimeHalfLoadMin !== undefined) {
+    parts.push(`${fmtNum(power.upsRuntimeHalfLoadMin)}m @ 50%`);
+  }
+  if (power.nominalVoltageV !== undefined) {
+    parts.push(`${fmtNum(power.nominalVoltageV)}V`);
+  }
+  if (power.maxInputAmps !== undefined) {
+    parts.push(`${fmtNum(power.maxInputAmps)}A`);
   }
   if (power.heatDissipationBtuHr !== undefined) {
     parts.push(`${fmtNum(power.heatDissipationBtuHr)} BTU/hr`);
@@ -930,6 +949,7 @@ export function renderSideViewContents(params: {
   readonly routeResult?: RouteResult;
   readonly resolveMetadata: (slug: string) => DeviceMetadata | undefined;
   readonly resolveShelfItem: (slug: string) => ShelfItemCatalogSpec | undefined;
+  readonly resolveZeroUPdu?: (slug: string) => ZeroUPduCatalogSpec | undefined;
   readonly resolveCable?: (slug: string) => CableCatalogSpec | undefined;
   readonly scopeId?: string;
 }): SideViewRenderBuckets {
@@ -941,6 +961,7 @@ export function renderSideViewContents(params: {
     routeResult,
     resolveMetadata,
     resolveShelfItem,
+    resolveZeroUPdu,
     resolveCable,
     scopeId,
   } = params;
@@ -1164,6 +1185,10 @@ export function renderSideViewContents(params: {
   for (const item of rack.hardware) {
     const fill = resolveHardwareFill(item);
     if (hardwareMatchesSide(item, face)) {
+      const pduCatalog =
+        item.kind === "pdu-0u" && item.slug && resolveZeroUPdu
+          ? resolveZeroUPdu(item.slug)
+          : undefined;
       const ductW = item.kind === "pdu-0u" ? 28 : 34;
       const rearEdgeX =
         face === "left"
@@ -1174,13 +1199,28 @@ export function renderSideViewContents(params: {
       const topY = item.uStart !== undefined ? uToTopYMm(rack.uTotal, uStart, uHeight) : 4;
       const h = item.uStart !== undefined ? uHeight * U_HEIGHT_MM : rackH - 8;
 
+      if (item.kind === "pdu-0u") {
+        deviceSpans.set(item.id, {
+          xStart: rearEdgeX,
+          xEnd: rearEdgeX + ductW,
+        });
+      }
+
+      const hwLabel = item.label ?? pduCatalog?.name ?? item.id;
+      const pduPower =
+        item.kind === "pdu-0u" && (pduCatalog?.power || item.power)
+          ? { ...pduCatalog?.power, ...item.power }
+          : undefined;
+      const pduPowerSummary = pduPower ? formatDevicePowerSummary(pduPower) : undefined;
+      const hwTooltip = pduPowerSummary ? `${hwLabel} \u2014 ${pduPowerSummary}` : hwLabel;
+
       cableMgmtParts.push(
         svgEl(
           "g",
           {
             id: scopedId(`${item.id}_${face}`),
             "data-hw-kind": item.kind,
-            "data-tooltip": item.label ?? item.id,
+            "data-tooltip": hwTooltip,
           },
           svgEl("rect", {
             x: fmtNum(rearEdgeX),

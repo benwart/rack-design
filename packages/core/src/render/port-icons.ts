@@ -62,6 +62,18 @@ export function formatPortSpecs(port: ResolvedPort): string | undefined {
   if (port.maxPowerWatts !== undefined) {
     parts.push(`${port.maxPowerWatts}W`);
   }
+  if (port.outletBank) {
+    parts.push(port.outletBank);
+  }
+  if (port.switched) {
+    parts.push("Switched");
+  }
+  if (port.batteryBacked) {
+    parts.push("Battery-backed");
+  }
+  if (port.surgeProtected) {
+    parts.push("Surge-protected");
+  }
   return parts.length > 0 ? parts.join(", ") : undefined;
 }
 
@@ -120,16 +132,20 @@ export function portHitBox(connector: PortConnector): { width: number; height: n
     case "qsfp+":
     case "qsfp28":
       return { width: 17, height: 10 };
+    case "nema-l5-30":
+      return { width: 16, height: 16 };
     case "c13":
     case "c14":
     case "c19":
     case "c20":
     case "nema-5-15":
+    case "nema-5-20":
       return { width: 16, height: 12 };
     case "usp-rps":
       return { width: 16, height: 11 };
     case "dc-terminal":
       return { width: 15, height: 11 };
+    case "c8":
     case "sfp":
     case "sfp+":
     case "sfp28":
@@ -505,6 +521,31 @@ function renderMiniSasShape(cx: number, cy: number, stroke: string): string {
   ].join("");
 }
 
+function renderIecC8Shape(cx: number, cy: number, stroke: string): string {
+  // IEC 60320 C8 figure-8 2-prong inlet with pinched center waist
+  const d = [
+    `M ${fmtNum(cx - 2.6)} ${fmtNum(cy - 3.6)}`,
+    `C ${fmtNum(cx - 5.8)} ${fmtNum(cy - 3.6)}, ${fmtNum(cx - 5.8)} ${fmtNum(cy + 3.6)}, ${fmtNum(cx - 2.6)} ${fmtNum(cy + 3.6)}`,
+    `C ${fmtNum(cx - 1.1)} ${fmtNum(cy + 3.6)}, ${fmtNum(cx - 0.8)} ${fmtNum(cy + 2.0)}, ${fmtNum(cx)} ${fmtNum(cy + 2.0)}`,
+    `C ${fmtNum(cx + 0.8)} ${fmtNum(cy + 2.0)}, ${fmtNum(cx + 1.1)} ${fmtNum(cy + 3.6)}, ${fmtNum(cx + 2.6)} ${fmtNum(cy + 3.6)}`,
+    `C ${fmtNum(cx + 5.8)} ${fmtNum(cy + 3.6)}, ${fmtNum(cx + 5.8)} ${fmtNum(cy - 3.6)}, ${fmtNum(cx + 2.6)} ${fmtNum(cy - 3.6)}`,
+    `C ${fmtNum(cx + 1.1)} ${fmtNum(cy - 3.6)}, ${fmtNum(cx + 0.8)} ${fmtNum(cy - 2.0)}, ${fmtNum(cx)} ${fmtNum(cy - 2.0)}`,
+    `C ${fmtNum(cx - 0.8)} ${fmtNum(cy - 2.0)}, ${fmtNum(cx - 1.1)} ${fmtNum(cy - 3.6)}, ${fmtNum(cx - 2.6)} ${fmtNum(cy - 3.6)}`,
+    "Z",
+  ].join(" ");
+  return [
+    svgEl("path", {
+      d,
+      fill: "var(--rack-port-fill)",
+      stroke,
+      "stroke-width": 1.1,
+      "stroke-linejoin": "round",
+    }),
+    svgEl("circle", { cx: fmtNum(cx - 2.5), cy: fmtNum(cy), r: 1.15, fill: stroke }),
+    svgEl("circle", { cx: fmtNum(cx + 2.5), cy: fmtNum(cy), r: 1.15, fill: stroke }),
+  ].join("");
+}
+
 function renderIecC13Shape(cx: number, cy: number, stroke: string): string {
   // IEC 60320 C13/C14: beveled-top trapezoid with 3 vertical prong slots
   const points = [
@@ -625,6 +666,108 @@ function renderNema515Shape(cx: number, cy: number, stroke: string): string {
       cy: fmtNum(cy + 2.6),
       r: 1.3,
       fill: stroke,
+    }),
+  ].join("");
+}
+
+function renderNema520Shape(cx: number, cy: number, stroke: string): string {
+  // NEMA 5-20R: T-slot neutral on left + vertical hot on right + ground pin below
+  return [
+    svgEl("rect", {
+      x: fmtNum(cx - 6.5),
+      y: fmtNum(cy - 5.2),
+      width: 13,
+      height: 10.4,
+      rx: 2,
+      fill: "var(--rack-port-fill)",
+      stroke,
+      "stroke-width": 1.1,
+    }),
+    // Left T-slot neutral (vertical + horizontal crossbar extending left)
+    svgEl("line", {
+      x1: fmtNum(cx - 2.6),
+      y1: fmtNum(cy - 3.2),
+      x2: fmtNum(cx - 2.6),
+      y2: fmtNum(cy + 0.4),
+      stroke,
+      "stroke-width": 1.2,
+    }),
+    svgEl("line", {
+      x1: fmtNum(cx - 4.9),
+      y1: fmtNum(cy - 1.4),
+      x2: fmtNum(cx - 2.6),
+      y2: fmtNum(cy - 1.4),
+      stroke,
+      "stroke-width": 1.2,
+    }),
+    // Right vertical hot slot
+    svgEl("line", {
+      x1: fmtNum(cx + 3.0),
+      y1: fmtNum(cy - 3.2),
+      x2: fmtNum(cx + 3.0),
+      y2: fmtNum(cy + 0.4),
+      stroke,
+      "stroke-width": 1.2,
+    }),
+    // Ground pin
+    svgEl("circle", {
+      cx: fmtNum(cx),
+      cy: fmtNum(cy + 2.6),
+      r: 1.3,
+      fill: stroke,
+    }),
+  ].join("");
+}
+
+function renderNemaL530Shape(cx: number, cy: number, stroke: string): string {
+  // NEMA L5-30 circular twist-lock receptacle with 3 curved blade arcs
+  const r = 3.8;
+  const arc = (startDeg: number, endDeg: number): string => {
+    const a1 = (startDeg * Math.PI) / 180;
+    const a2 = (endDeg * Math.PI) / 180;
+    const x1 = cx + r * Math.cos(a1);
+    const y1 = cy + r * Math.sin(a1);
+    const x2 = cx + r * Math.cos(a2);
+    const y2 = cy + r * Math.sin(a2);
+    return `M ${fmtNum(x1)} ${fmtNum(y1)} A ${fmtNum(r)} ${fmtNum(r)} 0 0 1 ${fmtNum(x2)} ${fmtNum(y2)}`;
+  };
+  return [
+    svgEl("circle", {
+      cx: fmtNum(cx),
+      cy: fmtNum(cy),
+      r: 6.4,
+      fill: "var(--rack-port-fill)",
+      stroke,
+      "stroke-width": 1.1,
+    }),
+    svgEl("circle", {
+      cx: fmtNum(cx),
+      cy: fmtNum(cy),
+      r: 1.2,
+      fill: "none",
+      stroke,
+      "stroke-width": 0.8,
+    }),
+    svgEl("path", {
+      d: arc(-145, -75),
+      fill: "none",
+      stroke,
+      "stroke-width": 1.3,
+      "stroke-linecap": "round",
+    }),
+    svgEl("path", {
+      d: arc(-25, 45),
+      fill: "none",
+      stroke,
+      "stroke-width": 1.3,
+      "stroke-linecap": "round",
+    }),
+    svgEl("path", {
+      d: arc(95, 165),
+      fill: "none",
+      stroke,
+      "stroke-width": 1.3,
+      "stroke-linecap": "round",
     }),
   ].join("");
 }
@@ -1042,6 +1185,8 @@ function renderConnectorGeometry(
       return renderSataShape(cx, cy, stroke);
     case "mini-sas":
       return renderMiniSasShape(cx, cy, stroke);
+    case "c8":
+      return renderIecC8Shape(cx, cy, stroke);
     case "c13":
     case "c14":
       return renderIecC13Shape(cx, cy, stroke);
@@ -1050,6 +1195,10 @@ function renderConnectorGeometry(
       return renderIecC19Shape(cx, cy, stroke);
     case "nema-5-15":
       return renderNema515Shape(cx, cy, stroke);
+    case "nema-5-20":
+      return renderNema520Shape(cx, cy, stroke);
+    case "nema-l5-30":
+      return renderNemaL530Shape(cx, cy, stroke);
     case "usp-rps":
       return renderUspRpsShape(cx, cy, stroke);
     case "dc-barrel":

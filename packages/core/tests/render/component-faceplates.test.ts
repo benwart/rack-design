@@ -690,4 +690,43 @@ describe("component faceplate images: SVG rendering, clipping, fallback, and por
     const rearSvg = renderRack(rack, { view: "rear" });
     expect(rearSvg).toContain('href="./assets/rear-only.png"');
   });
+
+  it("renders clipped faceplate image on 0U PDU, gates https, and suppresses rotated text when valid", () => {
+    const rack: RackSpec = {
+      uTotal: 12,
+      widthMm: 600,
+      devices: [],
+      hardware: [
+        {
+          id: "pdu-local",
+          kind: "pdu-0u",
+          face: "rear",
+          side: "right",
+          label: "Local PDU",
+          imageHref: "./assets/pdu-0u.png",
+        },
+        {
+          id: "pdu-https",
+          kind: "pdu-0u",
+          face: "rear",
+          side: "left",
+          label: "HTTPS PDU",
+          imageHref: "https://cdn.example.com/pdu-0u.png",
+        },
+      ],
+      cables: [],
+    };
+
+    const blockedSvg = renderRack(rack, { view: "rear", allowHttpsImages: false });
+    expect(blockedSvg).toContain('href="./assets/pdu-0u.png"');
+    expect(blockedSvg).not.toContain("https://cdn.example.com/pdu-0u.png");
+    // Valid image suppresses rotated label; blocked image falls back to rotated label
+    expect(blockedSvg).not.toContain(">Local PDU</text>");
+    expect(blockedSvg).toContain(">HTTPS PDU</text>");
+
+    const allowedSvg = renderRack(rack, { view: "rear", allowHttpsImages: true });
+    expect(allowedSvg).toContain('href="./assets/pdu-0u.png"');
+    expect(allowedSvg).toContain('href="https://cdn.example.com/pdu-0u.png"');
+    expect(allowedSvg).not.toContain(">HTTPS PDU</text>");
+  });
 });

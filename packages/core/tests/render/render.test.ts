@@ -1208,7 +1208,7 @@ describe("Hybrid label readability (rotated duct labels & hover-fade device Labe
 
       // Extract right 0U PDU text transform
       const rightPduMatch = svg.match(
-        /<g id="rd-[0-9a-f]{8}_pdu-right_rear" data-hw-kind="pdu-0u">[\s\S]*?<text([^>]*)>([^<]+)<\/text>/,
+        /<g id="rd-[0-9a-f]{8}_pdu-right_rear" data-hw-kind="pdu-0u"[^>]*>[\s\S]*?<text([^>]*)>([^<]+)<\/text>/,
       );
       expect(rightPduMatch, `${widthMm}mm right pdu-0u text`).not.toBeNull();
       const rightAttrs = rightPduMatch?.[1] ?? "";
@@ -2077,5 +2077,272 @@ describe("Wave 2A (#5 & #6): DB9 glyph, serial-rs232 CSS vars, catalog & unidire
       )?.[0] ?? "";
     expect(sideDacGroup).toContain('data-cable-slug="custom-dac-10g-2m"');
     expect(sideDacGroup).toContain('stroke-width="3.9"');
+  });
+
+  it("renders distinct glyphs and hitboxes for c8, nema-5-20, and nema-l5-30 with outlet metadata tooltips", () => {
+    expect(portHitBox("c8")).toEqual({ width: 14, height: 10 });
+    expect(portHitBox("nema-5-20")).toEqual({ width: 16, height: 12 });
+    expect(portHitBox("nema-l5-30")).toEqual({ width: 16, height: 16 });
+
+    const rack: RackSpec = {
+      uTotal: 4,
+      widthMm: 600,
+      devices: [
+        {
+          id: "ups-1",
+          name: "Rack UPS",
+          uStart: 1,
+          uHeight: 2,
+          face: "rear",
+          ports: [
+            {
+              portId: "in-l530",
+              face: "rear",
+              dxMm: 40,
+              dyMm: 20,
+              connector: "nema-l5-30",
+              category: "power",
+              direction: "input",
+            },
+            {
+              portId: "out-520",
+              face: "rear",
+              dxMm: 100,
+              dyMm: 20,
+              connector: "nema-5-20",
+              category: "power",
+              direction: "output",
+              maxPowerWatts: 1800,
+              outletBank: "Bank A",
+              switched: true,
+              batteryBacked: true,
+              surgeProtected: true,
+            },
+            {
+              portId: "out-c8",
+              face: "rear",
+              dxMm: 160,
+              dyMm: 20,
+              connector: "c8",
+              category: "power",
+              direction: "output",
+            },
+          ],
+        },
+      ],
+      hardware: [],
+      cables: [],
+    };
+
+    const ports = resolvePorts(rack);
+    const svg = composeRackSvg(rack, ports, { view: "rear" });
+
+    const c8Match = svg.match(
+      /<g[^>]*data-port-id="rd-ups-1_out-c8"[^>]*data-connector="c8"[^>]*>([\s\S]*?)<\/g>/,
+    );
+    const n520Match = svg.match(
+      /<g[^>]*data-port-id="rd-ups-1_out-520"[^>]*data-connector="nema-5-20"[^>]*>([\s\S]*?)<\/g>/,
+    );
+    const nl530Match = svg.match(
+      /<g[^>]*data-port-id="rd-ups-1_in-l530"[^>]*data-connector="nema-l5-30"[^>]*>([\s\S]*?)<\/g>/,
+    );
+    expect(c8Match).not.toBeNull();
+    expect(n520Match).not.toBeNull();
+    expect(nl530Match).not.toBeNull();
+
+    // Distinct glyph geometry
+    expect(c8Match?.[1]).toContain("<path ");
+    expect(n520Match?.[1]).toContain("<rect ");
+    expect(nl530Match?.[1]).toContain("A 3.8 3.8");
+
+    // Outlet metadata in tooltip
+    expect(n520Match?.[0]).toContain("1800W, Bank A, Switched, Battery-backed, Surge-protected");
+  });
+
+  it("renders port-bearing 0U PDUs with ports, hit targets, power tooltip, and suppresses rotated text", () => {
+    const rack: RackSpec = {
+      uTotal: 12,
+      widthMm: 600,
+      devices: [
+        {
+          id: "srv-1",
+          name: "App Server",
+          slug: "generic-server-1u",
+          uStart: 6,
+          uHeight: 1,
+          face: "front",
+          isFullDepth: true,
+        },
+      ],
+      hardware: [
+        {
+          id: "pdu-r",
+          kind: "pdu-0u",
+          slug: "generic-pdu-0u-24p",
+          face: "rear",
+          side: "right",
+          label: "Right 0U PDU",
+        },
+      ],
+      cables: [
+        {
+          id: "c-pwr",
+          type: "power-ac",
+          from: { deviceId: "pdu-r", portId: "out1" },
+          to: { deviceId: "srv-1", portId: "psu1" },
+        },
+      ],
+    };
+
+    const ports = resolvePorts(rack);
+    const svg = composeRackSvg(rack, ports, { view: "rear" });
+
+    // 0U PDU group includes power summary in data-tooltip
+    const pduGroupMatch = svg.match(
+      /<g id="rd-[0-9a-f]{8}_pdu-r_rear" data-hw-kind="pdu-0u" data-tooltip="([^"]+)">([\s\S]*?)<\/g>(?=<\/g>)/,
+    );
+    expect(pduGroupMatch).not.toBeNull();
+    expect(pduGroupMatch?.[1]).toContain("Right 0U PDU");
+    expect(pduGroupMatch?.[1]).toContain("2880W max");
+    expect(pduGroupMatch?.[1]).toContain("120V");
+    expect(pduGroupMatch?.[1]).toContain("24A");
+
+    // Ports rendered inside 0U PDU and rotated text suppressed
+    expect(svg).toContain('data-port-id="rd-pdu-r_out1"');
+    expect(svg).toContain('data-port-id="rd-pdu-r_inlet"');
+    expect(pduGroupMatch?.[2]).not.toContain("rotate(-90");
+
+    // Port hit targets emitted for 0U PDU ports above cables
+    const hitLayer =
+      svg.match(/<g data-layer="port-hit-targets">([\s\S]*?)<\/g>(?=<g[^>]*data-layer=)/)?.[1] ??
+      "";
+    expect(hitLayer).toContain('data-port-hit="rd-pdu-r_out1"');
+    expect(hitLayer).toContain("Connected: c-pwr \u2192 App Server:psu1");
+
+    // Remote server PSU port tooltip resolves 0U PDU label via deviceLabels
+    expect(hitLayer).toContain("Connected: c-pwr \u2192 Right 0U PDU:out1");
+  });
+
+  it("renders M.2, multi-array, explicit bounding-box, combo/hot-swap, and rear-face drive bays", () => {
+    const rack: RackSpec = {
+      uTotal: 4,
+      widthMm: 600,
+      devices: [
+        {
+          id: "nas-1",
+          name: "Hybrid NAS",
+          uStart: 1,
+          uHeight: 2,
+          face: "front",
+          isFullDepth: false,
+          driveBays: [
+            {
+              count: 3,
+              formFactor: "3.5",
+              acceptedFormFactors: ["3.5", "2.5"],
+              hotSwap: true,
+              face: "front",
+              media: "empty",
+              dxMm: 80,
+              dyMm: 4,
+              widthMm: 340,
+              heightMm: 36,
+            },
+            {
+              count: 4,
+              formFactor: "3.5",
+              face: "front",
+              media: "hdd",
+              dxMm: 20,
+              dyMm: 44,
+              widthMm: 400,
+              heightMm: 36,
+            },
+            {
+              count: 2,
+              formFactor: "m.2",
+              face: "rear",
+              media: "nvme",
+              slots: [{ bay: 1, drive: "generic-ssd-m2-nvme", capacity: "2TB" }],
+            },
+          ],
+        },
+      ],
+      hardware: [],
+      cables: [],
+    };
+
+    const ports = resolvePorts(rack);
+    const svg = composeRackSvg(rack, ports, { view: "side-by-side" });
+
+    // Multi-array unique data-drive-bay-array and data-drive-bay attributes
+    expect(svg).toContain('data-drive-bay-array="rd-nas-1_front"');
+    expect(svg).toContain('data-drive-bay-array="rd-nas-1_front_a1"');
+    expect(svg).toContain('data-drive-bay="rd-nas-1_bay_1"');
+    expect(svg).toContain('data-drive-bay="rd-nas-1_bay_1_a1"');
+
+    // Combo acceptedFormFactors + hot-swap tooltip on empty bay
+    expect(svg).toContain("Hybrid NAS \u2014 Bay 1 (3.5&quot;/2.5&quot; Empty, hot-swap, front)");
+
+    // Rear-face M.2 bays render on rear view even though device is front-mounted and not full-depth
+    expect(svg).toContain('data-drive-bay-array="rd-nas-1_rear_a2"');
+    expect(svg).toContain('data-form-factor="m.2"');
+    expect(svg).toContain("Hybrid NAS \u2014 Bay 1 (M.2 NVMe \u2013 2TB, rear)");
+  });
+
+  it("renders shelf-item driveBays and appends power summary to shelf-item tooltip", () => {
+    const rack: RackSpec = {
+      uTotal: 4,
+      widthMm: 600,
+      devices: [
+        {
+          id: "shelf-1",
+          name: "Storage Shelf",
+          slug: "generic-2u-shelf",
+          uStart: 1,
+          uHeight: 2,
+          face: "front",
+          shelfItems: [
+            {
+              id: "mini-nas",
+              name: "Desktop NAS",
+              widthMm: 200,
+              heightMm: 76,
+              depthMm: 220,
+              weightKg: 3.5,
+              power: {
+                maxPowerWatts: 65,
+                nominalVoltageV: 120,
+              },
+              driveBays: [
+                {
+                  count: 2,
+                  formFactor: "m.2",
+                  face: "front",
+                  media: "nvme",
+                  hotSwap: true,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      hardware: [],
+      cables: [],
+    };
+
+    const ports = resolvePorts(rack);
+    const svg = composeRackSvg(rack, ports, { view: "front" });
+
+    // Shelf item tooltip includes power summary
+    const itemGroup =
+      svg.match(/<g[^>]*data-shelf-item-id="rd-mini-nas"[^>]*data-tooltip="([^"]+)"/)?.[1] ?? "";
+    expect(itemGroup).toContain("Desktop NAS (mini-nas)");
+    expect(itemGroup).toContain("65W max \u00b7 120V");
+
+    // Shelf item drive bays rendered inside shelf item
+    expect(svg).toContain('data-drive-bay-array="rd-shelf-1_mini-nas_front"');
+    expect(svg).toContain('data-drive-bay="rd-shelf-1_mini-nas_bay_1"');
+    expect(svg).toContain("Storage Shelf / Desktop NAS \u2014 Bay 1 (M.2 NVMe, hot-swap, front)");
   });
 });

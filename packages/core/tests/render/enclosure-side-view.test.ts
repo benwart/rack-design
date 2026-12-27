@@ -1083,4 +1083,107 @@ cables:
       svg.match(/<g[^>]*data-device-id="rd-sw-nopwr"[^>]*data-tooltip="([^"]+)"/)?.[1] ?? "";
     expect(noPwrTip).toBe("Plain Switch \u2014 300 mm depth (front-mounted)");
   });
+
+  it("formats UPS/PDU power metadata fields in side-view tooltips and anchors cables to 0U PDUs", () => {
+    const rack: RackSpec = {
+      name: "UPS & 0U PDU Side View Rack",
+      model: "generic-open-cabinet",
+      uTotal: 12,
+      widthMm: 600,
+      depthMm: 1000,
+      usableDepthMm: 850,
+      devices: [
+        {
+          id: "ups-1",
+          name: "Smart-UPS 2200",
+          uStart: 1,
+          uHeight: 2,
+          face: "front",
+          isFullDepth: true,
+          depthMm: 650,
+          power: {
+            maxPowerWatts: 1980,
+            upsCapacityVa: 2200,
+            upsBatteryWh: 720,
+            upsRuntimeFullLoadMin: 10,
+            upsRuntimeHalfLoadMin: 25,
+            nominalVoltageV: 120,
+            maxInputAmps: 20,
+            upsBatteryBackup: true,
+          },
+          ports: [
+            {
+              portId: "out-l530",
+              face: "rear",
+              dxMm: 100,
+              dyMm: 30,
+              connector: "nema-l5-30",
+              category: "power",
+              direction: "output",
+            },
+          ],
+        },
+        {
+          id: "srv-1",
+          name: "App Server",
+          slug: "generic-server-1u",
+          uStart: 8,
+          uHeight: 1,
+          face: "front",
+          isFullDepth: true,
+          depthMm: 700,
+        },
+      ],
+      hardware: [
+        {
+          id: "pdu-0u-r",
+          kind: "pdu-0u",
+          slug: "generic-pdu-0u-24p",
+          face: "rear",
+          side: "right",
+          label: "Right 0U PDU",
+        },
+      ],
+      cables: [
+        {
+          id: "c-ups-pdu",
+          type: "power-ac",
+          from: { deviceId: "ups-1", portId: "out-l530" },
+          to: { deviceId: "pdu-0u-r", portId: "inlet" },
+        },
+        {
+          id: "c-pdu-srv",
+          type: "power-ac",
+          from: { deviceId: "pdu-0u-r", portId: "out1" },
+          to: { deviceId: "srv-1", portId: "psu1" },
+        },
+      ],
+    };
+
+    const ports = resolvePorts(rack);
+    const svg = composeRackSvg(rack, ports, { view: "right" });
+
+    // UPS tooltip includes VA, Wh, runtime @ 100% & 50%, voltage, amps
+    const upsTip =
+      svg.match(/<g[^>]*data-device-id="rd-ups-1"[^>]*data-tooltip="([^"]+)"/)?.[1] ?? "";
+    expect(upsTip).toContain("1980W max");
+    expect(upsTip).toContain("2200 VA");
+    expect(upsTip).toContain("720 Wh");
+    expect(upsTip).toContain("10m @ 100%");
+    expect(upsTip).toContain("25m @ 50%");
+    expect(upsTip).toContain("120V");
+    expect(upsTip).toContain("20A");
+    expect(upsTip).toContain("UPS");
+
+    // 0U PDU side-view group includes power summary tooltip
+    const pduTip = svg.match(/<g[^>]*data-hw-kind="pdu-0u"[^>]*data-tooltip="([^"]+)"/)?.[1] ?? "";
+    expect(pduTip).toContain("Right 0U PDU");
+    expect(pduTip).toContain("2880W max");
+    expect(pduTip).toContain("120V");
+    expect(pduTip).toContain("24A");
+
+    // Both power cables terminating on 0U PDU anchor and render in right side view
+    const sideCables = extractSideCablePaths(svg);
+    expect(sideCables.map((c) => c.cableId).sort()).toEqual(["rd-c-pdu-srv", "rd-c-ups-pdu"]);
+  });
 });

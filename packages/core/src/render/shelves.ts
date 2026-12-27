@@ -5,8 +5,16 @@ import {
 } from "../registry/shelf-layout.js";
 import { RAIL_WIDTH_MM } from "../registry/subwidth-layout.js";
 import { CLEAR_OPENING_MM, PANEL_WIDTH_MM, U_HEIGHT_MM } from "../standards.js";
-import type { DevicePlacement, ShelfItemCatalogSpec, ViewFace } from "../types.js";
+import type {
+  DevicePlacement,
+  ResolvedPort,
+  ShelfItemCatalogSpec,
+  StorageDriveSpec,
+  ViewFace,
+} from "../types.js";
+import { renderDriveBayArray } from "./drive-bays.js";
 import { renderClippedFaceplateImage, resolveValidatedFaceplateHref } from "./faceplate-image.js";
+import { formatDevicePowerSummary } from "./side-view.js";
 import { escapeXml, fmtNum, sanitizeSvgId, svgEl } from "./svg-escape.js";
 
 export function formatShelfTooltip(params: {
@@ -45,6 +53,12 @@ export function formatShelfItemTooltip(deviceLabel: string, item: ResolvedShelfI
   }
   if (item.weightKg !== undefined) {
     parts.push(`${item.weightKg} kg`);
+  }
+  if (item.power) {
+    const powerSummary = formatDevicePowerSummary(item.power);
+    if (powerSummary) {
+      parts.push(powerSummary);
+    }
   }
   return parts.join(" \u2022 ");
 }
@@ -148,9 +162,12 @@ function renderShelfItem(
   face: ViewFace,
   allowHttpsImages: boolean,
   scopeId: string,
+  itemFacePorts: readonly ResolvedPort[],
+  resolveStorageDrive?: (slug: string) => StorageDriveSpec | undefined,
 ): string {
   const tooltip = formatShelfItemTooltip(deviceLabel, item);
   const hasPortsOnFace = item.ports.some((p) => p.face === face);
+  const hasBaysOnFace = item.driveBays.some((b) => (b.face ?? "front") === face);
   const faceplateSvg = renderClippedFaceplateImage({
     face,
     ...(item.imageHref !== undefined ? { imageHref: item.imageHref } : {}),
@@ -176,6 +193,8 @@ function renderShelfItem(
     }),
   ];
 
+  const hasSchematicLabel = faceplateSvg === undefined && item.widthMm >= 32 && item.heightMm >= 16;
+
   if (faceplateSvg !== undefined) {
     parts.push(faceplateSvg);
   } else {
@@ -191,12 +210,13 @@ function renderShelfItem(
       }),
     );
 
-    // Item label positioned clear of lower-half port icons
-    if (item.widthMm >= 32 && item.heightMm >= 16) {
+    // Item label positioned clear of lower-half port icons and drive bays
+    if (hasSchematicLabel) {
       const fontSize = Math.min(7.5, Math.max(5.8, item.heightMm * 0.19));
-      const labelY = hasPortsOnFace
-        ? item.yMm + Math.min(10.5, Math.max(7.5, item.heightMm * 0.25))
-        : item.yMm + item.heightMm / 2 + 0.8;
+      const labelY =
+        hasPortsOnFace || hasBaysOnFace
+          ? item.yMm + Math.min(10.5, Math.max(7.5, item.heightMm * 0.25))
+          : item.yMm + item.heightMm / 2 + 0.8;
       parts.push(
         svgEl(
           "text",
@@ -213,6 +233,35 @@ function renderShelfItem(
           escapeXml(truncateLabel(item.name, item.widthMm - 10, fontSize)),
         ),
       );
+    }
+  }
+
+  if (hasBaysOnFace) {
+    const labelBand = hasSchematicLabel ? Math.min(14, Math.max(10, item.heightMm * 0.34)) : 0;
+    const itemUHeight = Math.max(1, Math.round(item.heightMm / U_HEIGHT_MM));
+    for (let arrayIndex = 0; arrayIndex < item.driveBays.length; arrayIndex++) {
+      const bayArray = item.driveBays[arrayIndex];
+      if (!bayArray || (bayArray.face ?? "front") !== face) {
+        continue;
+      }
+      const reserveTop = labelBand > 0 && bayArray.dyMm === undefined;
+      const baysSvg = renderDriveBayArray({
+        deviceId: `${deviceId}_${item.item.id}`,
+        deviceLabel: `${deviceLabel} / ${item.name}`,
+        uHeight: itemUHeight,
+        face,
+        clearLeftX: item.xMm,
+        clearRightX: item.xMm + item.widthMm,
+        deviceTopY: reserveTop ? item.yMm + labelBand : item.yMm,
+        deviceHeightMm: reserveTop ? Math.max(0, item.heightMm - labelBand) : item.heightMm,
+        driveBays: bayArray,
+        facePorts: itemFacePorts,
+        ...(resolveStorageDrive ? { resolveStorageDrive } : {}),
+        arrayIndex,
+      });
+      if (baysSvg.length > 0) {
+        parts.push(baysSvg);
+      }
     }
   }
 
@@ -239,12 +288,22 @@ export interface RenderRackShelfParams {
   readonly face: ViewFace;
   readonly shelfGeom: ShelfGeometry;
   readonly resolveShelfItem: (slug: string) => ShelfItemCatalogSpec | undefined;
+  readonly resolveStorageDrive?: (slug: string) => StorageDriveSpec | undefined;
+  readonly deviceFacePorts?: readonly ResolvedPort[];
   readonly allowHttpsImages?: boolean;
   readonly scopeId?: string;
 }
 
 export function renderRackShelf(params: RenderRackShelfParams): string {
-  const { device, deviceLabel, face, shelfGeom, resolveShelfItem } = params;
+  const {
+    device,
+    deviceLabel,
+    face,
+    shelfGeom,
+    resolveShelfItem,
+    resolveStorageDrive,
+    deviceFacePorts = [],
+  } = params;
   const allowHttpsImages = params.allowHttpsImages ?? false;
   const scopeId = params.scopeId ?? "rack";
   const items = resolveShelfItems({
@@ -386,11 +445,27 @@ export function renderRackShelf(params: RenderRackShelfParams): string {
         allowHttpsImages,
       }) !== undefined;
     const visibleOnFace =
-      item.face === face || hasFaceImage || item.ports.some((p) => p.face === face);
+      item.face === face ||
+      hasFaceImage ||
+      item.ports.some((p) => p.face === face) ||
+      item.driveBays.some((b) => (b.face ?? "front") === face);
     if (!visibleOnFace) {
       continue;
     }
-    parts.push(renderShelfItem(device.id, deviceLabel, item, face, allowHttpsImages, scopeId));
+    const portPrefix = `${item.item.id}/`;
+    const itemFacePorts = deviceFacePorts.filter((p) => p.portId.startsWith(portPrefix));
+    parts.push(
+      renderShelfItem(
+        device.id,
+        deviceLabel,
+        item,
+        face,
+        allowHttpsImages,
+        scopeId,
+        itemFacePorts,
+        resolveStorageDrive,
+      ),
+    );
   }
 
   return svgEl(

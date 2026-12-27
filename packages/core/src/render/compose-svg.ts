@@ -14,6 +14,7 @@ import {
   type ResolvedDeviceHorizontalSpan,
   resolveDeviceHorizontalSpan,
 } from "../registry/subwidth-layout.js";
+import { computeZeroUPduGeometry } from "../registry/zero-u-pdu-layout.js";
 import { buildPortIndex, lookupPort } from "../router/corridors.js";
 import {
   CLEAR_OPENING_MM,
@@ -53,6 +54,7 @@ import type {
   SvgLayerName,
   ViewFace,
   ViewMode,
+  ZeroUPduCatalogSpec,
 } from "../types.js";
 import {
   findCrossedPassthroughLabelKeys,
@@ -74,6 +76,7 @@ import {
   renderEnclosureSurface,
   renderTopPanelCapStrip,
 } from "./enclosure.js";
+import { renderClippedFaceplateImage } from "./faceplate-image.js";
 import { renderModuleBays } from "./module-bays.js";
 import { renderPcieSlots } from "./pcie-slots.js";
 import {
@@ -643,6 +646,8 @@ function renderDeviceOnFace(
         face,
         shelfGeom: resolvedShelfGeom,
         resolveShelfItem,
+        resolveStorageDrive,
+        deviceFacePorts: devicePorts,
         allowHttpsImages,
         scopeId,
       }),
@@ -722,7 +727,11 @@ function renderDeviceOnFace(
   }
 
   // Render server drive bays (non-overlapping with device title and rendered ports)
-  for (const bayArray of resolvedDriveBays) {
+  for (let arrayIndex = 0; arrayIndex < resolvedDriveBays.length; arrayIndex++) {
+    const bayArray = resolvedDriveBays[arrayIndex];
+    if (!bayArray) {
+      continue;
+    }
     const baysSvg = renderDriveBayArray({
       deviceId: device.id,
       deviceLabel: label,
@@ -737,6 +746,7 @@ function renderDeviceOnFace(
       driveBays: bayArray,
       facePorts: devicePorts,
       resolveStorageDrive,
+      arrayIndex,
     });
     if (baysSvg.length > 0) {
       parts.push(baysSvg);
@@ -869,6 +879,13 @@ function renderHardwareItem(
   item: CableManagementItem,
   face: ViewFace,
   scopeId: string,
+  pduCtx: {
+    readonly resolveZeroUPdu: (slug: string) => ZeroUPduCatalogSpec | undefined;
+    readonly portsByDeviceFace: ReadonlyMap<string, readonly ResolvedPort[]>;
+    readonly portTooltips: ReadonlyMap<string, string>;
+    readonly deviceLabels: ReadonlyMap<string, string>;
+    readonly allowHttpsImages: boolean;
+  },
 ): string {
   const channelW = sideChannelWidthMm(rack.widthMm);
   const panelLeft = channelW;
@@ -890,28 +907,57 @@ function renderHardwareItem(
   }
 
   if (item.kind === "pdu-0u") {
-    const side = item.side ?? "right";
-    const { x, width, ductTopY, ductHeight } = verticalDuctFrame(rack, item);
+    const catalog = item.slug ? pduCtx.resolveZeroUPdu(item.slug) : undefined;
+    const geom = computeZeroUPduGeometry(rack, item, catalog);
+    const pduPorts = pduCtx.portsByDeviceFace.get(`${item.id}:${face}`) ?? [];
+    const rawHref = item.imageHref ?? catalog?.imageHref;
+    const faceplateSvg = rawHref
+      ? renderClippedFaceplateImage({
+          face,
+          imageHref: rawHref,
+          rearImageHref: rawHref,
+          allowHttpsImages: pduCtx.allowHttpsImages,
+          clipIdSeed: `${scopeId}_pdu_${item.id}_${face}`,
+          xMm: geom.xMm,
+          yMm: geom.yMm,
+          widthMm: geom.widthMm,
+          heightMm: geom.heightMm,
+          rx: 3,
+        })
+      : undefined;
+
     const parts = [
       svgEl("rect", {
-        x: fmtNum(x),
-        y: ductTopY,
-        width: fmtNum(width),
-        height: fmtNum(ductHeight),
+        x: fmtNum(geom.xMm),
+        y: fmtNum(geom.yMm),
+        width: fmtNum(geom.widthMm),
+        height: fmtNum(geom.heightMm),
         rx: 3,
         fill,
         stroke: "var(--rack-hw-stroke)",
         "stroke-width": 1.2,
       }),
     ];
-    if (item.label) {
+
+    if (faceplateSvg !== undefined) {
+      parts.push(faceplateSvg);
+    }
+
+    const deviceLabel = pduCtx.deviceLabels.get(item.id) ?? item.label ?? catalog?.name ?? item.id;
+    for (const port of pduPorts) {
+      const portTooltip =
+        pduCtx.portTooltips.get(port.key) ?? formatPortTooltip({ deviceLabel, port });
+      parts.push(renderPortIcon(port, portTooltip));
+    }
+
+    if (item.label && pduPorts.length === 0 && faceplateSvg === undefined) {
       const { badgeX } = computeUBadgeGeometry(rack);
-      let stripLeft = x;
-      let stripRight = x + width;
-      if (side === "left") {
+      let stripLeft = geom.xMm;
+      let stripRight = geom.xMm + geom.widthMm;
+      if (geom.side === "left") {
         // Center rotated label inside the unobstructed left strip clear of U-position badges
-        const clearRight = Math.min(x + width, badgeX - 2);
-        if (clearRight > x + 6) {
+        const clearRight = Math.min(geom.xMm + geom.widthMm, badgeX - 2);
+        if (clearRight > geom.xMm + 6) {
           stripRight = clearRight;
         } else {
           stripLeft = Math.max(2, badgeX - 10);
@@ -920,8 +966,8 @@ function renderHardwareItem(
       }
       const stripWidth = Math.max(6, stripRight - stripLeft);
       const cx = (stripLeft + stripRight) / 2;
-      const cy = ductTopY + ductHeight / 2;
-      const maxLabelSpan = Math.max(0, ductHeight - 12);
+      const cy = geom.yMm + geom.heightMm / 2;
+      const maxLabelSpan = Math.max(0, geom.heightMm - 12);
 
       if (maxLabelSpan >= 10) {
         const approxCharW = (fs: number): number => fs * 0.56;
@@ -957,9 +1003,18 @@ function renderHardwareItem(
         );
       }
     }
+
+    const power = catalog?.power || item.power ? { ...catalog?.power, ...item.power } : undefined;
+    const powerSummary = power ? formatDevicePowerSummary(power) : undefined;
+    const tooltip = powerSummary ? `${deviceLabel} \u2014 ${powerSummary}` : deviceLabel;
+
     return svgEl(
       "g",
-      { id: sanitizeSvgId(`${scopeId}_${item.id}_${face}`), "data-hw-kind": item.kind },
+      {
+        id: sanitizeSvgId(`${scopeId}_${item.id}_${face}`),
+        "data-hw-kind": item.kind,
+        "data-tooltip": tooltip,
+      },
       parts.join(""),
     );
   }
@@ -1330,7 +1385,8 @@ export function composeRackSvg(
     options.resolveStorageDrive &&
     options.resolveModule &&
     options.resolveShelfItem &&
-    options.resolveRackModel
+    options.resolveRackModel &&
+    options.resolveZeroUPdu
       ? undefined
       : createDefaultRegistry();
   const resolveMetadata = (slug: string): DeviceMetadata | undefined =>
@@ -1355,6 +1411,8 @@ export function composeRackSvg(
     options.resolveRackModel
       ? options.resolveRackModel(slug)
       : fallbackRegistry?.getRackModel(slug);
+  const resolveZeroUPdu = (slug: string): ZeroUPduCatalogSpec | undefined =>
+    options.resolveZeroUPdu ? options.resolveZeroUPdu(slug) : fallbackRegistry?.getZeroUPdu(slug);
 
   const rackConfig = resolveRackConfiguration(rack, resolveRackModel);
   const rackH = rackHeightMm(rack.uTotal);
@@ -1387,6 +1445,12 @@ export function composeRackSvg(
 
   // Build port-to-cable connection index & formatted tooltip strings
   const deviceLabels = new Map<string, string>(rack.devices.map((d) => [d.id, d.name ?? d.id]));
+  for (const hw of rack.hardware) {
+    if (hw.kind === "pdu-0u" && !deviceLabels.has(hw.id)) {
+      const catalog = hw.slug ? resolveZeroUPdu(hw.slug) : undefined;
+      deviceLabels.set(hw.id, hw.label ?? catalog?.name ?? hw.id);
+    }
+  }
   const cablesById = new Map<string, CableSpec>(rack.cables.map((c) => [c.id, c]));
   const portIndex = buildPortIndex(ports);
   const portConnections = new Map<string, PortConnectionInfo>();
@@ -1500,6 +1564,7 @@ export function composeRackSvg(
         ...(routeResult ? { routeResult } : {}),
         resolveMetadata,
         resolveShelfItem,
+        resolveZeroUPdu,
         ...(options.resolveCable ? { resolveCable: options.resolveCable } : {}),
         scopeId,
       });
@@ -1592,6 +1657,9 @@ export function composeRackSvg(
           d.isFullDepth === true ||
           resolveDeviceShelf(d, meta) !== undefined ||
           (portsByDeviceFace.get(`${d.id}:${offset.face}`)?.length ?? 0) > 0 ||
+          normalizeDriveBayArrays(d.driveBays ?? meta?.driveBays).some(
+            (b) => (b.face ?? "front") === offset.face,
+          ) ||
           resolveDeviceModuleBays(d, meta).some((b) =>
             moduleBayMatchesFace(b.face ?? d.face, offset.face),
           )
@@ -1670,8 +1738,18 @@ export function composeRackSvg(
     }
 
     // Transparent port hit-target overlay rendered above cable layers so connected ports stay hoverable
-    const hitSvg = faceDevices
-      .flatMap((d) => portsByDeviceFace.get(`${d.id}:${offset.face}`) ?? [])
+    const facePdu0uIds = rack.hardware
+      .filter(
+        (hw) =>
+          hw.kind === "pdu-0u" &&
+          ((hw.face ?? "front") === "both" || (hw.face ?? "front") === offset.face),
+      )
+      .map((hw) => hw.id);
+    const hitPorts: ResolvedPort[] = [
+      ...faceDevices.flatMap((d) => portsByDeviceFace.get(`${d.id}:${offset.face}`) ?? []),
+      ...facePdu0uIds.flatMap((id) => portsByDeviceFace.get(`${id}:${offset.face}`) ?? []),
+    ];
+    const hitSvg = hitPorts
       .map((port) =>
         renderPortHitTarget(
           port,
@@ -1697,7 +1775,15 @@ export function composeRackSvg(
       }
       const targetLayer = layerForHardware(hw.kind);
       const bucket = hwByLayer.get(targetLayer) ?? [];
-      bucket.push(renderHardwareItem(rack, hw, offset.face, scopeId));
+      bucket.push(
+        renderHardwareItem(rack, hw, offset.face, scopeId, {
+          resolveZeroUPdu,
+          portsByDeviceFace,
+          portTooltips,
+          deviceLabels,
+          allowHttpsImages,
+        }),
+      );
       hwByLayer.set(targetLayer, bucket);
       const hwLabelSvg = renderHardwareLabelOverlay(
         rack,
