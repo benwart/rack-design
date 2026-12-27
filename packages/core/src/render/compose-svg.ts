@@ -83,7 +83,13 @@ import {
   renderPortIcon,
 } from "./port-icons.js";
 import { renderRackShelf } from "./shelves.js";
-import { renderSideRackFrame, renderSideULabels, renderSideViewContents } from "./side-view.js";
+import {
+  formatDevicePowerSummary,
+  renderSideRackFrame,
+  renderSideULabels,
+  renderSideViewContents,
+  resolveDevicePower,
+} from "./side-view.js";
 import { escapeXml, fmtNum, isSafeSvgPathD, sanitizeSvgId, svgEl } from "./svg-escape.js";
 import { buildThemeStyle, resolveCableColorCss } from "./theme.js";
 
@@ -612,6 +618,7 @@ function renderDeviceOnFace(
   resolveModule: (slug: string) => ModuleSpec | undefined,
   resolveShelfItem: (slug: string) => ShelfItemCatalogSpec | undefined,
   scopeId: string,
+  powerSummary?: string,
 ): string {
   const panelLeft = sideChannelWidthMm(rack.widthMm);
   const yTop = uToTopYMm(rack.uTotal, device.uStart, device.uHeight);
@@ -688,6 +695,7 @@ function renderDeviceOnFace(
       ...(span.isSubWidth
         ? { "data-subwidth": "true", "data-width-mm": fmtNum(span.widthMm) }
         : {}),
+      ...(powerSummary !== undefined ? { "data-tooltip": `${label} \u2014 ${powerSummary}` } : {}),
     }),
   );
 
@@ -1596,6 +1604,8 @@ export function composeRackSvg(
               panelLeftMm: panelLeft,
             })
           : undefined;
+        const resolvedPower = resolveDevicePower(d, meta);
+        const powerSummary = resolvedPower ? formatDevicePowerSummary(resolvedPower) : undefined;
         return renderDeviceOnFace(
           rack,
           d,
@@ -1613,6 +1623,7 @@ export function composeRackSvg(
           resolveModule,
           resolveShelfItem,
           scopeId,
+          powerSummary,
         );
       })
       .join("");

@@ -4,6 +4,7 @@ import { DeviceRegistry, resolvePorts } from "../../src/registry/index.js";
 import { composeRackSvg, THEME_PALETTE } from "../../src/render/index.js";
 import { rackHeightMm } from "../../src/standards.js";
 import type {
+  DeviceMetadata,
   EnclosureFanPlacement,
   EnclosureMaterial,
   RackModelSpec,
@@ -1014,5 +1015,72 @@ cables:
 
     expect(leftSide.map((c) => c.cableId)).toEqual(["rd-c-data"]);
     expect(rightSide.map((c) => c.cableId)).toEqual(["rd-c-pwr"]);
+  });
+
+  it("appends compact DevicePowerSpec summary to side-view device data-tooltip when power is defined", () => {
+    const rack: RackSpec = {
+      name: "Side Power Tooltip Rack",
+      model: "generic-open-cabinet",
+      uTotal: 6,
+      widthMm: 600,
+      depthMm: 1000,
+      usableDepthMm: 850,
+      devices: [
+        {
+          id: "srv-pwr",
+          name: "Compute Node",
+          slug: "custom-side-srv",
+          uStart: 4,
+          uHeight: 2,
+          face: "front",
+          depthMm: 700,
+          power: {
+            maxPowerWatts: 800,
+            upsBatteryBackup: true,
+          },
+        },
+        {
+          id: "sw-nopwr",
+          name: "Plain Switch",
+          uStart: 2,
+          uHeight: 1,
+          face: "front",
+          depthMm: 300,
+        },
+      ],
+      hardware: [],
+      cables: [],
+    };
+
+    const customMeta: DeviceMetadata = {
+      slug: "custom-side-srv",
+      model: "Custom Side Server",
+      uHeight: 2,
+      isFullDepth: true,
+      interfaces: [],
+      power: {
+        maxPowerWatts: 600,
+        psuCount: 2,
+        psuRedundant: true,
+        psuHotSwap: true,
+        heatDissipationBtuHr: 2730,
+      },
+    };
+
+    const ports = resolvePorts(rack);
+    const svg = composeRackSvg(rack, ports, {
+      view: "left",
+      resolveDeviceMetadata: (slug) => (slug === customMeta.slug ? customMeta : undefined),
+    });
+
+    const pwrTip =
+      svg.match(/<g[^>]*data-device-id="rd-srv-pwr"[^>]*data-tooltip="([^"]+)"/)?.[1] ?? "";
+    expect(pwrTip).toBe(
+      "Compute Node \u2014 700 mm depth (front-mounted) \u2022 800W max \u00b7 2x PSU (redundant, hot-swap) \u00b7 2730 BTU/hr \u00b7 UPS",
+    );
+
+    const noPwrTip =
+      svg.match(/<g[^>]*data-device-id="rd-sw-nopwr"[^>]*data-tooltip="([^"]+)"/)?.[1] ?? "";
+    expect(noPwrTip).toBe("Plain Switch \u2014 300 mm depth (front-mounted)");
   });
 });

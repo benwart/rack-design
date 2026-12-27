@@ -22,6 +22,7 @@ import type {
   CableSpec,
   DeviceMetadata,
   DevicePlacement,
+  DevicePowerSpec,
   RackSpec,
   ResolvedPort,
   RoutedSegment,
@@ -114,6 +115,49 @@ export function resolveDeviceDepthMm(
   }
   const isFull = device.isFullDepth ?? metadata?.isFullDepth ?? false;
   return isFull ? Math.min(usableDepthMm, DEFAULT_FULL_DEPTH_MM) : DEFAULT_HALF_DEPTH_MM;
+}
+
+export function resolveDevicePower(
+  device: DevicePlacement,
+  metadata: DeviceMetadata | undefined,
+): DevicePowerSpec | undefined {
+  if (!metadata?.power && !device.power) {
+    return undefined;
+  }
+  return { ...metadata?.power, ...device.power };
+}
+
+export function formatDevicePowerSummary(power: DevicePowerSpec): string | undefined {
+  const parts: string[] = [];
+  if (power.maxPowerWatts !== undefined) {
+    parts.push(`${fmtNum(power.maxPowerWatts)}W max`);
+  }
+  if (power.poeBudgetWatts !== undefined) {
+    parts.push(`${fmtNum(power.poeBudgetWatts)}W PoE`);
+  }
+  const psuFlags: string[] = [];
+  if (power.psuRedundant) {
+    psuFlags.push("redundant");
+  }
+  if (power.psuHotSwap) {
+    psuFlags.push("hot-swap");
+  }
+  if (power.psuCount !== undefined) {
+    parts.push(
+      psuFlags.length > 0
+        ? `${power.psuCount}x PSU (${psuFlags.join(", ")})`
+        : `${power.psuCount}x PSU`,
+    );
+  } else if (psuFlags.length > 0) {
+    parts.push(`PSU (${psuFlags.join(", ")})`);
+  }
+  if (power.heatDissipationBtuHr !== undefined) {
+    parts.push(`${fmtNum(power.heatDissipationBtuHr)} BTU/hr`);
+  }
+  if (power.upsBatteryBackup) {
+    parts.push("UPS");
+  }
+  return parts.length > 0 ? parts.join(" \u00b7 ") : undefined;
 }
 
 function computeDeviceSideSpan(
@@ -902,6 +946,8 @@ export function renderSideViewContents(params: {
   for (const device of sortedDevices) {
     const meta = device.slug ? resolveMetadata(device.slug) : undefined;
     const depthMm = resolveDeviceDepthMm(device, meta, config.usableDepthMm);
+    const resolvedPower = resolveDevicePower(device, meta);
+    const powerSummary = resolvedPower ? formatDevicePowerSummary(resolvedPower) : undefined;
     const yTop = uToTopYMm(rack.uTotal, device.uStart, device.uHeight);
     const heightMm = device.uHeight * U_HEIGHT_MM;
     const label = device.name ?? device.id;
@@ -999,6 +1045,10 @@ export function renderSideViewContents(params: {
         );
       }
 
+      const shelfBaseTooltip = `${label} \u2014 ${fmtNum(depthMm)} mm depth`;
+      const shelfTooltip = powerSummary
+        ? `${shelfBaseTooltip} \u2022 ${powerSummary}`
+        : shelfBaseTooltip;
       devicesParts.push(
         svgEl(
           "g",
@@ -1008,7 +1058,7 @@ export function renderSideViewContents(params: {
             "data-shelf-side": "true",
             "data-side-face": face,
             "data-depth-mm": fmtNum(depthMm),
-            "data-tooltip": `${label} \u2014 ${fmtNum(depthMm)} mm depth`,
+            "data-tooltip": shelfTooltip,
           },
           deckParts.join(""),
         ),
@@ -1063,7 +1113,8 @@ export function renderSideViewContents(params: {
       );
     }
 
-    const tooltip = `${label} \u2014 ${fmtNum(depthMm)} mm depth (${device.face}-mounted)`;
+    const baseTooltip = `${label} \u2014 ${fmtNum(depthMm)} mm depth (${device.face}-mounted)`;
+    const tooltip = powerSummary ? `${baseTooltip} \u2022 ${powerSummary}` : baseTooltip;
     devicesParts.push(
       svgEl(
         "g",

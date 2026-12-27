@@ -5,11 +5,34 @@ import {
   type ResolvedInstalledModule,
   resolveInstalledModules,
 } from "../registry/module-layout.js";
-import type { DevicePlacement, ModuleBaySpec, ModuleSpec, ViewFace } from "../types.js";
+import type {
+  DevicePlacement,
+  ModuleBayKind,
+  ModuleBaySpec,
+  ModuleSpec,
+  ViewFace,
+} from "../types.js";
 import { escapeXml, fmtNum, sanitizeSvgId, svgEl } from "./svg-escape.js";
 
+const BAY_KIND_LABELS: Readonly<Record<ModuleBayKind, string>> = {
+  interface: "Interface",
+  psu: "PSU",
+  fan: "Fan",
+  storage: "Storage",
+};
+
+function resolveBayKind(bay: ModuleBaySpec): ModuleBayKind {
+  return bay.bayKind ?? "interface";
+}
+
 export function formatModuleBayTooltip(deviceLabel: string, bay: ModuleBaySpec): string {
-  const parts: string[] = [`${deviceLabel} \u2014 ${bay.id} (Empty Module Bay, ${bay.widthMm} mm)`];
+  const bayKind = resolveBayKind(bay);
+  const kindLabel = bay.bayKind ? `Empty ${BAY_KIND_LABELS[bayKind]} Bay` : "Empty Module Bay";
+  const headDetails = [`${kindLabel}`, `${bay.widthMm} mm`];
+  if (bay.hotSwappable) {
+    headDetails.push("hot-swap");
+  }
+  const parts: string[] = [`${deviceLabel} \u2014 ${bay.id} (${headDetails.join(", ")})`];
   if (bay.acceptedFormFactors && bay.acceptedFormFactors.length > 0) {
     parts.push(`Accepts: ${bay.acceptedFormFactors.join(", ")}`);
   }
@@ -23,12 +46,19 @@ export function formatInstalledModuleTooltip(
   deviceLabel: string,
   installed: ResolvedInstalledModule,
 ): string {
+  const bay = installed.bayGeometry.bay;
   const bayLabel =
     installed.occupiedBayIds.length > 1
       ? `${installed.occupiedBayIds[0]}..${installed.occupiedBayIds[installed.occupiedBayIds.length - 1]}`
       : installed.module.bay;
   const parts: string[] = [`${deviceLabel} \u2014 ${bayLabel}: ${installed.name}`];
   parts.push(`${installed.widthMm} mm`);
+  if (bay.bayKind) {
+    parts.push(`${BAY_KIND_LABELS[bay.bayKind]} bay`);
+  }
+  if (bay.hotSwappable) {
+    parts.push("hot-swap");
+  }
   if (installed.formFactor) {
     parts.push(installed.formFactor);
   }
@@ -36,6 +66,146 @@ export function formatInstalledModuleTooltip(
     parts.push(`${installed.baySpan}-bay`);
   }
   return parts.join(" \u2022 ");
+}
+
+function renderBayRoleVisuals(params: {
+  readonly bayKind: ModuleBayKind;
+  readonly xMm: number;
+  readonly yMm: number;
+  readonly widthMm: number;
+  readonly heightMm: number;
+  readonly populated: boolean;
+}): string {
+  const { bayKind, xMm, yMm, widthMm, heightMm, populated } = params;
+  if (bayKind === "interface" || widthMm < 22 || heightMm < 14) {
+    return "";
+  }
+
+  const stroke = populated ? "var(--rack-module-stroke)" : "var(--rack-module-bay-stroke)";
+
+  if (bayKind === "psu") {
+    // Subtle power bolt icon in top-left corner
+    const bx = xMm + 5.5;
+    const by = yMm + (populated ? 7.5 : 5.5);
+    const boltD = [
+      `M ${fmtNum(bx + 1.2)} ${fmtNum(by - 3.2)}`,
+      `L ${fmtNum(bx - 1.6)} ${fmtNum(by + 0.3)}`,
+      `L ${fmtNum(bx + 0.1)} ${fmtNum(by + 0.3)}`,
+      `L ${fmtNum(bx - 1.2)} ${fmtNum(by + 3.4)}`,
+      `L ${fmtNum(bx + 1.8)} ${fmtNum(by - 0.3)}`,
+      `L ${fmtNum(bx + 0.1)} ${fmtNum(by - 0.3)}`,
+      "Z",
+    ].join(" ");
+    return svgEl("path", {
+      d: boltD,
+      fill: "var(--rack-port-power)",
+      "fill-opacity": populated ? 0.9 : 0.75,
+      "pointer-events": "none",
+    });
+  }
+
+  if (bayKind === "fan") {
+    // Subtle circular fan shroud + blade motif in top-left corner
+    const fx = xMm + 6.5;
+    const fy = yMm + (populated ? 8 : 6.5);
+    const r = 3.2;
+    const bladesD = [
+      `M ${fmtNum(fx - 2.1)} ${fmtNum(fy - 2.1)} L ${fmtNum(fx + 2.1)} ${fmtNum(fy + 2.1)}`,
+      `M ${fmtNum(fx + 2.1)} ${fmtNum(fy - 2.1)} L ${fmtNum(fx - 2.1)} ${fmtNum(fy + 2.1)}`,
+    ].join(" ");
+    return [
+      svgEl("circle", {
+        cx: fmtNum(fx),
+        cy: fmtNum(fy),
+        r: fmtNum(r),
+        fill: "none",
+        stroke,
+        "stroke-width": 0.75,
+        "stroke-opacity": 0.8,
+        "pointer-events": "none",
+      }),
+      svgEl("path", {
+        d: bladesD,
+        fill: "none",
+        stroke,
+        "stroke-width": 0.75,
+        "stroke-opacity": 0.75,
+        "pointer-events": "none",
+      }),
+    ].join("");
+  }
+
+  // storage: subtle horizontal drive-tray guide lines
+  const lineLeft = xMm + 3;
+  const lineRight = xMm + widthMm - 3;
+  const y1 = yMm + heightMm * 0.33;
+  const y2 = yMm + heightMm * 0.67;
+  return [
+    svgEl("line", {
+      x1: fmtNum(lineLeft),
+      y1: fmtNum(y1),
+      x2: fmtNum(lineRight),
+      y2: fmtNum(y1),
+      stroke,
+      "stroke-width": 0.65,
+      "stroke-opacity": 0.45,
+      "pointer-events": "none",
+    }),
+    svgEl("line", {
+      x1: fmtNum(lineLeft),
+      y1: fmtNum(y2),
+      x2: fmtNum(lineRight),
+      y2: fmtNum(y2),
+      stroke,
+      "stroke-width": 0.65,
+      "stroke-opacity": 0.45,
+      "pointer-events": "none",
+    }),
+  ].join("");
+}
+
+function renderHotSwapBadge(params: {
+  readonly xMm: number;
+  readonly yMm: number;
+  readonly widthMm: number;
+  readonly heightMm: number;
+  readonly populated: boolean;
+}): string {
+  const { xMm, yMm, widthMm, heightMm, populated } = params;
+  if (widthMm < 20 || heightMm < 12) {
+    return "";
+  }
+  const badgeW = 12.5;
+  const badgeH = 7.6;
+  const bx = xMm + widthMm - badgeW - 2;
+  const by = yMm + (populated ? 4.4 : 2);
+  return [
+    svgEl("rect", {
+      x: fmtNum(bx),
+      y: fmtNum(by),
+      width: fmtNum(badgeW),
+      height: fmtNum(badgeH),
+      rx: 1.5,
+      fill: "var(--rack-label-bg)",
+      stroke: "var(--rack-label-border)",
+      "stroke-width": 0.6,
+      "pointer-events": "none",
+    }),
+    svgEl(
+      "text",
+      {
+        x: fmtNum(bx + badgeW / 2),
+        y: fmtNum(by + badgeH / 2),
+        "text-anchor": "middle",
+        "dominant-baseline": "central",
+        "font-size": 5,
+        "font-weight": "700",
+        fill: "var(--rack-label-text)",
+        "pointer-events": "none",
+      },
+      "HS",
+    ),
+  ].join("");
 }
 
 function truncateLabel(text: string, maxWidthMm: number, fontSize: number): string {
@@ -52,6 +222,7 @@ function renderEmptyModuleBay(
   deviceLabel: string,
   geom: ModuleBayGeometry,
 ): string {
+  const bayKind = resolveBayKind(geom.bay);
   const tooltip = formatModuleBayTooltip(deviceLabel, geom.bay);
   const parts: string[] = [
     svgEl("rect", {
@@ -61,11 +232,36 @@ function renderEmptyModuleBay(
       height: fmtNum(geom.heightMm),
       rx: 2,
       fill: "var(--rack-module-bay-bg)",
-      stroke: "var(--rack-module-bay-stroke)",
+      stroke: bayKind === "psu" ? "var(--rack-port-power)" : "var(--rack-module-bay-stroke)",
       "stroke-width": 0.9,
       "stroke-dasharray": "3 2",
     }),
   ];
+
+  const roleSvg = renderBayRoleVisuals({
+    bayKind,
+    xMm: geom.xMm,
+    yMm: geom.yMm,
+    widthMm: geom.widthMm,
+    heightMm: geom.heightMm,
+    populated: false,
+  });
+  if (roleSvg.length > 0) {
+    parts.push(roleSvg);
+  }
+
+  if (geom.bay.hotSwappable) {
+    const hsBadge = renderHotSwapBadge({
+      xMm: geom.xMm,
+      yMm: geom.yMm,
+      widthMm: geom.widthMm,
+      heightMm: geom.heightMm,
+      populated: false,
+    });
+    if (hsBadge.length > 0) {
+      parts.push(hsBadge);
+    }
+  }
 
   if (geom.widthMm >= 28 && geom.heightMm >= 14) {
     parts.push(
@@ -91,6 +287,8 @@ function renderEmptyModuleBay(
     {
       "data-module-bay": sanitizeSvgId(`${deviceId}_${geom.bay.id}`),
       "data-bay-id": sanitizeSvgId(geom.bay.id),
+      "data-bay-kind": bayKind,
+      ...(geom.bay.hotSwappable ? { "data-hot-swappable": "true" } : {}),
       "data-populated": "false",
       "data-tooltip": tooltip,
       tabindex: "0",
@@ -106,7 +304,10 @@ function renderInstalledModule(
   deviceLabel: string,
   installed: ResolvedInstalledModule,
 ): string {
+  const bay = installed.bayGeometry.bay;
+  const bayKind = resolveBayKind(bay);
   const tooltip = formatInstalledModuleTooltip(deviceLabel, installed);
+  const accentFill = bayKind === "psu" ? "var(--rack-port-power)" : "var(--rack-module-accent)";
   const parts: string[] = [
     svgEl("rect", {
       x: fmtNum(installed.xMm),
@@ -124,9 +325,34 @@ function renderInstalledModule(
       width: fmtNum(Math.max(2, installed.renderWidthMm - 3)),
       height: 2.2,
       rx: 0.8,
-      fill: "var(--rack-module-accent)",
+      fill: accentFill,
     }),
   ];
+
+  const roleSvg = renderBayRoleVisuals({
+    bayKind,
+    xMm: installed.xMm,
+    yMm: installed.yMm,
+    widthMm: installed.renderWidthMm,
+    heightMm: installed.renderHeightMm,
+    populated: true,
+  });
+  if (roleSvg.length > 0) {
+    parts.push(roleSvg);
+  }
+
+  if (bay.hotSwappable) {
+    const hsBadge = renderHotSwapBadge({
+      xMm: installed.xMm,
+      yMm: installed.yMm,
+      widthMm: installed.renderWidthMm,
+      heightMm: installed.renderHeightMm,
+      populated: true,
+    });
+    if (hsBadge.length > 0) {
+      parts.push(hsBadge);
+    }
+  }
 
   if (installed.renderWidthMm >= 28 && installed.renderHeightMm >= 16) {
     const fontSize = 6.2;
@@ -157,6 +383,8 @@ function renderInstalledModule(
     {
       "data-module": sanitizeSvgId(`${deviceId}_${installed.module.bay}`),
       "data-bay-id": sanitizeSvgId(installed.module.bay),
+      "data-bay-kind": bayKind,
+      ...(bay.hotSwappable ? { "data-hot-swappable": "true" } : {}),
       "data-module-slug": installed.module.slug ? sanitizeSvgId(installed.module.slug) : undefined,
       "data-bay-span": installed.baySpan,
       "data-populated": "true",

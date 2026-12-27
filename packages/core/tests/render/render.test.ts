@@ -12,7 +12,13 @@ import {
 } from "../../src/render/index.js";
 import { formatPortTooltip, portHitBox } from "../../src/render/port-icons.js";
 import { CABLE_DEFAULTS, CABLE_TYPES } from "../../src/standards.js";
-import type { RackSpec, RouteResult, RouterFn, SvgLayerName } from "../../src/types.js";
+import type {
+  DeviceMetadata,
+  RackSpec,
+  RouteResult,
+  RouterFn,
+  SvgLayerName,
+} from "../../src/types.js";
 
 const SAMPLE_RACK: RackSpec = {
   name: "Core Rack <A&B>",
@@ -663,7 +669,7 @@ function rgbToHueDeg(hex: string): number {
 }
 
 describe("even-Lab theme palette contrast & hue distinctness", () => {
-  it("achieves >= 4.5:1 WCAG 2.1 contrast for all 12 cable types in both dark and light themes", () => {
+  it("achieves >= 4.5:1 WCAG 2.1 contrast for all 14 cable types in both dark and light themes", () => {
     for (const mode of ["light", "dark"] as const) {
       const theme = THEME_PALETTE[mode];
       for (const cableType of CABLE_TYPES) {
@@ -725,7 +731,7 @@ describe("even-Lab theme palette contrast & hue distinctness", () => {
     }
   });
 
-  it("assigns distinct evenly distributed hues across all 12 cable types", () => {
+  it("assigns distinct evenly distributed hues across all 14 cable types", () => {
     for (const mode of ["light", "dark"] as const) {
       const hues = CABLE_TYPES.map((t) => rgbToHueDeg(THEME_PALETTE[mode].cables[t])).sort(
         (a, b) => a - b,
@@ -1504,5 +1510,296 @@ describe("Passthrough & cable-management architectural styling and hover-fade la
     expect(hiddenMgmtSvg).toMatch(
       /<g[^>]*class="rack-device-label rack-hw-label"[^>]*display="none"/,
     );
+  });
+});
+
+describe("Wave 2A: 25G-400G, DC, coax glyphs, direction tooltips, bay roles & device power tooltips", () => {
+  it("renders distinct SVG connector glyphs and explicit hit boxes for all 9 new connectors", () => {
+    const newConnectors = [
+      "sfp28",
+      "qsfp+",
+      "qsfp28",
+      "qsfp-dd",
+      "usp-rps",
+      "dc-barrel",
+      "dc-terminal",
+      "sma",
+      "bnc",
+    ] as const;
+
+    expect(portHitBox("sfp28")).toEqual({ width: 14, height: 10 });
+    expect(portHitBox("qsfp+")).toEqual({ width: 17, height: 10 });
+    expect(portHitBox("qsfp28")).toEqual({ width: 17, height: 10 });
+    expect(portHitBox("qsfp-dd")).toEqual({ width: 20, height: 10 });
+    expect(portHitBox("usp-rps")).toEqual({ width: 16, height: 11 });
+    expect(portHitBox("dc-barrel")).toEqual({ width: 12, height: 12 });
+    expect(portHitBox("dc-terminal")).toEqual({ width: 15, height: 11 });
+    expect(portHitBox("sma")).toEqual({ width: 12, height: 12 });
+    expect(portHitBox("bnc")).toEqual({ width: 13, height: 12 });
+
+    const rack: RackSpec = {
+      name: "New Connectors Rack",
+      uTotal: 2,
+      widthMm: 600,
+      devices: [
+        {
+          id: "dev-conn",
+          name: "Multi-Connector Node",
+          uStart: 1,
+          uHeight: 2,
+          face: "front",
+          ports: newConnectors.map((connector, idx) => ({
+            portId: `p-${idx}`,
+            face: "front",
+            connector,
+            dxMm: 30 + idx * 45,
+            dyMm: 44,
+          })),
+        },
+      ],
+      hardware: [],
+      cables: [],
+    };
+
+    const ports = resolvePorts(rack);
+    const svg = composeRackSvg(rack, ports, { view: "front" });
+
+    const extractGroup = (connector: string): string => {
+      const escaped = connector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      return (
+        svg.match(new RegExp(`<g[^>]*data-connector="${escaped}"[^>]*>([\\s\\S]*?)</g>`))?.[1] ?? ""
+      );
+    };
+
+    const sfp28Group = extractGroup("sfp28");
+    expect(sfp28Group).toContain("<rect ");
+    expect((sfp28Group.match(/<line /g) ?? []).length).toBeGreaterThanOrEqual(3);
+
+    const qsfpPlusGroup = extractGroup("qsfp+");
+    expect(qsfpPlusGroup).toContain("<rect ");
+    expect(qsfpPlusGroup).toContain("<path ");
+
+    const qsfp28Group = extractGroup("qsfp28");
+    expect(qsfp28Group).toContain("<rect ");
+    expect((qsfp28Group.match(/<line /g) ?? []).length).toBeGreaterThanOrEqual(3);
+    expect(qsfp28Group).not.toEqual(qsfpPlusGroup);
+
+    const qsfpDdGroup = extractGroup("qsfp-dd");
+    expect(qsfpDdGroup).toContain('width="17.5"');
+    expect(qsfpDdGroup).toContain("stroke-dasharray");
+
+    const uspRpsGroup = extractGroup("usp-rps");
+    expect(uspRpsGroup).toContain("<polygon ");
+    expect((uspRpsGroup.match(/<circle /g) ?? []).length).toBeGreaterThanOrEqual(2);
+
+    const dcBarrelGroup = extractGroup("dc-barrel");
+    expect((dcBarrelGroup.match(/<circle /g) ?? []).length).toBeGreaterThanOrEqual(3);
+
+    const dcTerminalGroup = extractGroup("dc-terminal");
+    expect(dcTerminalGroup).toContain("<rect ");
+    expect((dcTerminalGroup.match(/<circle /g) ?? []).length).toBeGreaterThanOrEqual(2);
+    expect((dcTerminalGroup.match(/<line /g) ?? []).length).toBeGreaterThanOrEqual(3);
+
+    const smaGroup = extractGroup("sma");
+    expect(smaGroup).toContain("<polygon ");
+    expect((smaGroup.match(/<circle /g) ?? []).length).toBeGreaterThanOrEqual(2);
+
+    const bncGroup = extractGroup("bnc");
+    expect((bncGroup.match(/<circle /g) ?? []).length).toBeGreaterThanOrEqual(3);
+    expect((bncGroup.match(/<line /g) ?? []).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("includes port.direction in formatPortTooltip when defined and omits it when undefined", () => {
+    const basePort = {
+      key: "pdu:in1",
+      deviceId: "pdu",
+      portId: "in1",
+      connector: "c14" as const,
+      face: "rear" as const,
+      xMm: 100,
+      yMm: 20,
+      exitDir: "out" as const,
+    };
+
+    expect(formatPortTooltip({ deviceLabel: "Rear PDU", port: basePort })).toBe(
+      "Rear PDU \u2014 in1 (IEC C14, rear)",
+    );
+    expect(
+      formatPortTooltip({ deviceLabel: "Rear PDU", port: { ...basePort, direction: "input" } }),
+    ).toBe("Rear PDU \u2014 in1 (IEC C14, rear, input)");
+    expect(
+      formatPortTooltip({ deviceLabel: "Rear PDU", port: { ...basePort, direction: "output" } }),
+    ).toBe("Rear PDU \u2014 in1 (IEC C14, rear, output)");
+    expect(
+      formatPortTooltip({
+        deviceLabel: "Core Switch",
+        port: { ...basePort, connector: "qsfp28", face: "front", direction: "bidirectional" },
+      }),
+    ).toBe("Core Switch \u2014 in1 (QSFP28, front, bidirectional)");
+  });
+
+  it("renders module bay role visuals (psu, fan, storage, default interface) and hotSwappable HS badges", () => {
+    const rack: RackSpec = {
+      name: "Modular Chassis Rack",
+      uTotal: 4,
+      widthMm: 600,
+      devices: [
+        {
+          id: "chassis-1",
+          name: "Modular Core",
+          uStart: 2,
+          uHeight: 2,
+          face: "rear",
+          moduleBays: [
+            {
+              id: "psu-1",
+              widthMm: 80,
+              heightMm: 36,
+              bayKind: "psu",
+              hotSwappable: true,
+              dxMm: 10,
+              dyMm: 8,
+            },
+            {
+              id: "fan-1",
+              widthMm: 80,
+              heightMm: 36,
+              bayKind: "fan",
+              hotSwappable: true,
+              dxMm: 100,
+              dyMm: 8,
+            },
+            {
+              id: "stor-1",
+              widthMm: 80,
+              heightMm: 36,
+              bayKind: "storage",
+              dxMm: 190,
+              dyMm: 8,
+            },
+            {
+              id: "iface-1",
+              widthMm: 80,
+              heightMm: 36,
+              dxMm: 280,
+              dyMm: 8,
+            },
+          ],
+          modules: [
+            {
+              bay: "psu-1",
+              name: "750W AC PSU",
+              widthMm: 80,
+              heightMm: 36,
+            },
+          ],
+        },
+      ],
+      hardware: [],
+      cables: [],
+    };
+
+    const ports = resolvePorts(rack);
+    const svg = composeRackSvg(rack, ports, { view: "rear" });
+
+    // Installed PSU module with hotSwappable: true
+    const psuGroup =
+      svg.match(/<g[^>]*data-module="rd-chassis-1_psu-1"[^>]*>([\s\S]*?)<\/g>/)?.[0] ?? "";
+    expect(psuGroup).toContain('data-bay-kind="psu"');
+    expect(psuGroup).toContain('data-hot-swappable="true"');
+    expect(psuGroup).toContain(">HS<");
+    expect(psuGroup).toContain("PSU");
+    expect(psuGroup).toContain("hot-swap");
+    expect(psuGroup).toContain("<path ");
+
+    // Empty fan bay with hotSwappable: true
+    const fanGroup =
+      svg.match(/<g[^>]*data-module-bay="rd-chassis-1_fan-1"[^>]*>([\s\S]*?)<\/g>/)?.[0] ?? "";
+    expect(fanGroup).toContain('data-bay-kind="fan"');
+    expect(fanGroup).toContain('data-hot-swappable="true"');
+    expect(fanGroup).toContain(">HS<");
+    expect(fanGroup).toContain("Fan");
+    expect(fanGroup).toContain("hot-swap");
+    expect(fanGroup).toContain("<circle ");
+
+    // Empty storage bay without hotSwappable
+    const storGroup =
+      svg.match(/<g[^>]*data-module-bay="rd-chassis-1_stor-1"[^>]*>([\s\S]*?)<\/g>/)?.[0] ?? "";
+    expect(storGroup).toContain('data-bay-kind="storage"');
+    expect(storGroup).not.toContain("data-hot-swappable");
+    expect(storGroup).not.toContain(">HS<");
+    expect(storGroup).toContain("Storage");
+    expect((storGroup.match(/<line /g) ?? []).length).toBeGreaterThanOrEqual(2);
+
+    // Omitted bayKind defaults visually to "interface"
+    const ifaceGroup =
+      svg.match(/<g[^>]*data-module-bay="rd-chassis-1_iface-1"[^>]*>([\s\S]*?)<\/g>/)?.[0] ?? "";
+    expect(ifaceGroup).toContain('data-bay-kind="interface"');
+    expect(ifaceGroup).not.toContain("data-hot-swappable");
+  });
+
+  it("attaches DevicePowerSpec data-tooltip to chassis rect only when power metadata is defined (merging device.power over metadata.power)", () => {
+    const rack: RackSpec = {
+      name: "Power Tooltip Rack",
+      uTotal: 4,
+      widthMm: 600,
+      devices: [
+        {
+          id: "sw-powered",
+          name: "Core Switch",
+          slug: "custom-powered-switch",
+          uStart: 4,
+          uHeight: 1,
+          face: "front",
+          power: {
+            maxPowerWatts: 650,
+            poeBudgetWatts: 420,
+            upsBatteryBackup: true,
+          },
+        },
+        {
+          id: "sw-plain",
+          name: "Passive Panel",
+          uStart: 2,
+          uHeight: 1,
+          face: "front",
+        },
+      ],
+      hardware: [],
+      cables: [],
+    };
+
+    const meta: DeviceMetadata = {
+      slug: "custom-powered-switch",
+      model: "Custom Powered Switch",
+      uHeight: 1,
+      isFullDepth: false,
+      interfaces: [],
+      power: {
+        maxPowerWatts: 500,
+        psuCount: 2,
+        psuRedundant: true,
+        psuHotSwap: true,
+        heatDissipationBtuHr: 2218,
+      },
+    };
+
+    const ports = resolvePorts(rack);
+    const svg = composeRackSvg(rack, ports, {
+      view: "front",
+      resolveDeviceMetadata: (slug) => (slug === meta.slug ? meta : undefined),
+    });
+
+    const poweredGroup =
+      svg.match(/<g[^>]*data-device-id="rd-sw-powered"[^>]*>([\s\S]*?)<\/g>/)?.[1] ?? "";
+    const poweredChassis = poweredGroup.match(/<rect[^>]*>/)?.[0] ?? "";
+    expect(poweredChassis).toContain(
+      'data-tooltip="Core Switch \u2014 650W max \u00b7 420W PoE \u00b7 2x PSU (redundant, hot-swap) \u00b7 2218 BTU/hr \u00b7 UPS"',
+    );
+
+    const plainGroup =
+      svg.match(/<g[^>]*data-device-id="rd-sw-plain"[^>]*>([\s\S]*?)<\/g>/)?.[1] ?? "";
+    const plainChassis = plainGroup.match(/<rect[^>]*>/)?.[0] ?? "";
+    expect(plainChassis).not.toContain("data-tooltip=");
   });
 });

@@ -83,9 +83,10 @@ export function formatPortTooltip(params: {
   readonly connection?: PortConnectionInfo;
 }): string {
   const connector: PortConnector = params.port.connector ?? "rj45";
-  const parts: string[] = [
-    `${params.deviceLabel} \u2014 ${params.port.portId} (${formatConnectorLabel(connector)}, ${params.port.face})`,
-  ];
+  const headDetails = params.port.direction
+    ? `${formatConnectorLabel(connector)}, ${params.port.face}, ${params.port.direction}`
+    : `${formatConnectorLabel(connector)}, ${params.port.face}`;
+  const parts: string[] = [`${params.deviceLabel} \u2014 ${params.port.portId} (${headDetails})`];
   const specs = formatPortSpecs(params.port);
   if (specs) {
     parts.push(specs);
@@ -107,8 +108,11 @@ export function formatPortTooltip(params: {
 export function portHitBox(connector: PortConnector): { width: number; height: number } {
   switch (connector) {
     case "vga":
+    case "qsfp-dd":
       return { width: 20, height: 10 };
     case "qsfp":
+    case "qsfp+":
+    case "qsfp28":
       return { width: 17, height: 10 };
     case "c13":
     case "c14":
@@ -116,12 +120,22 @@ export function portHitBox(connector: PortConnector): { width: number; height: n
     case "c20":
     case "nema-5-15":
       return { width: 16, height: 12 };
+    case "usp-rps":
+      return { width: 16, height: 11 };
+    case "dc-terminal":
+      return { width: 15, height: 11 };
     case "sfp":
     case "sfp+":
+    case "sfp28":
     case "hdmi":
     case "sata":
     case "usb-a":
       return { width: 14, height: 10 };
+    case "bnc":
+      return { width: 13, height: 12 };
+    case "dc-barrel":
+    case "sma":
+      return { width: 12, height: 12 };
     default:
       return { width: 12, height: 10 };
   }
@@ -556,6 +570,379 @@ function renderNema515Shape(cx: number, cy: number, stroke: string): string {
   ].join("");
 }
 
+function renderSfp28Shape(cx: number, cy: number, stroke: string): string {
+  // Compact 25G SFP28 cage with top guide bar, bottom latch, and dual-lane notch ticks
+  const w = 12;
+  const h = 7.4;
+  return [
+    svgEl("rect", {
+      x: fmtNum(cx - w / 2),
+      y: fmtNum(cy - h / 2),
+      width: fmtNum(w),
+      height: fmtNum(h),
+      rx: 0.8,
+      fill: "var(--rack-port-fill)",
+      stroke,
+      "stroke-width": 1.1,
+    }),
+    svgEl("line", {
+      x1: fmtNum(cx - w / 2 + 1.5),
+      y1: fmtNum(cy - 1.2),
+      x2: fmtNum(cx + w / 2 - 1.5),
+      y2: fmtNum(cy - 1.2),
+      stroke,
+      "stroke-width": 0.8,
+    }),
+    svgEl("line", {
+      x1: fmtNum(cx - 2.4),
+      y1: fmtNum(cy - h / 2),
+      x2: fmtNum(cx - 2.4),
+      y2: fmtNum(cy - 1.2),
+      stroke,
+      "stroke-width": 0.8,
+    }),
+    svgEl("line", {
+      x1: fmtNum(cx + 2.4),
+      y1: fmtNum(cy - h / 2),
+      x2: fmtNum(cx + 2.4),
+      y2: fmtNum(cy - 1.2),
+      stroke,
+      "stroke-width": 0.8,
+    }),
+    svgEl("rect", {
+      x: fmtNum(cx - 2),
+      y: fmtNum(cy + 0.6),
+      width: 4,
+      height: 1.7,
+      fill: stroke,
+    }),
+  ].join("");
+}
+
+function renderQsfpPlusShape(cx: number, cy: number, stroke: string): string {
+  // 40G QSFP+ cage with center divider and bottom pull-tab ear
+  const w = 15;
+  const h = 7.6;
+  const pullTab = `M ${fmtNum(cx - 2.6)} ${fmtNum(cy + h / 2)} L ${fmtNum(cx - 1.8)} ${fmtNum(cy + h / 2 + 1.4)} L ${fmtNum(cx + 1.8)} ${fmtNum(cy + h / 2 + 1.4)} L ${fmtNum(cx + 2.6)} ${fmtNum(cy + h / 2)}`;
+  return [
+    svgEl("rect", {
+      x: fmtNum(cx - w / 2),
+      y: fmtNum(cy - h / 2),
+      width: fmtNum(w),
+      height: fmtNum(h),
+      rx: 0.8,
+      fill: "var(--rack-port-fill)",
+      stroke,
+      "stroke-width": 1.1,
+    }),
+    svgEl("line", {
+      x1: fmtNum(cx - w / 2 + 1.5),
+      y1: fmtNum(cy - 1.2),
+      x2: fmtNum(cx + w / 2 - 1.5),
+      y2: fmtNum(cy - 1.2),
+      stroke,
+      "stroke-width": 0.8,
+    }),
+    svgEl("line", {
+      x1: fmtNum(cx),
+      y1: fmtNum(cy - h / 2 + 1),
+      x2: fmtNum(cx),
+      y2: fmtNum(cy + h / 2 - 1),
+      stroke,
+      "stroke-width": 0.8,
+    }),
+    svgEl("path", {
+      d: pullTab,
+      fill: "none",
+      stroke,
+      "stroke-width": 0.9,
+      "stroke-linejoin": "round",
+    }),
+  ].join("");
+}
+
+function renderQsfp28Shape(cx: number, cy: number, stroke: string): string {
+  // 100G QSFP28 cage with horizontal guide bar and twin vertical lane markers
+  const w = 15;
+  const h = 8;
+  return [
+    svgEl("rect", {
+      x: fmtNum(cx - w / 2),
+      y: fmtNum(cy - h / 2),
+      width: fmtNum(w),
+      height: fmtNum(h),
+      rx: 0.8,
+      fill: "var(--rack-port-fill)",
+      stroke,
+      "stroke-width": 1.1,
+    }),
+    svgEl("line", {
+      x1: fmtNum(cx - w / 2 + 1.5),
+      y1: fmtNum(cy - 1.2),
+      x2: fmtNum(cx + w / 2 - 1.5),
+      y2: fmtNum(cy - 1.2),
+      stroke,
+      "stroke-width": 0.8,
+    }),
+    svgEl("line", {
+      x1: fmtNum(cx - 2.6),
+      y1: fmtNum(cy - h / 2 + 1),
+      x2: fmtNum(cx - 2.6),
+      y2: fmtNum(cy + h / 2 - 1),
+      stroke,
+      "stroke-width": 0.85,
+    }),
+    svgEl("line", {
+      x1: fmtNum(cx + 2.6),
+      y1: fmtNum(cy - h / 2 + 1),
+      x2: fmtNum(cx + 2.6),
+      y2: fmtNum(cy + h / 2 - 1),
+      stroke,
+      "stroke-width": 0.85,
+    }),
+  ].join("");
+}
+
+function renderQsfpDdShape(cx: number, cy: number, stroke: string): string {
+  // 400G QSFP-DD double-density wider cage with dual-row contacts
+  const w = 17.5;
+  const h = 8.4;
+  return [
+    svgEl("rect", {
+      x: fmtNum(cx - w / 2),
+      y: fmtNum(cy - h / 2),
+      width: fmtNum(w),
+      height: fmtNum(h),
+      rx: 0.9,
+      fill: "var(--rack-port-fill)",
+      stroke,
+      "stroke-width": 1.1,
+    }),
+    svgEl("line", {
+      x1: fmtNum(cx),
+      y1: fmtNum(cy - h / 2 + 0.8),
+      x2: fmtNum(cx),
+      y2: fmtNum(cy + h / 2 - 0.8),
+      stroke,
+      "stroke-width": 0.8,
+    }),
+    svgEl("line", {
+      x1: fmtNum(cx - w / 2 + 1.8),
+      y1: fmtNum(cy - 1.5),
+      x2: fmtNum(cx + w / 2 - 1.8),
+      y2: fmtNum(cy - 1.5),
+      stroke,
+      "stroke-width": 0.9,
+      "stroke-dasharray": "1.2 1.0",
+    }),
+    svgEl("line", {
+      x1: fmtNum(cx - w / 2 + 1.8),
+      y1: fmtNum(cy + 1.5),
+      x2: fmtNum(cx + w / 2 - 1.8),
+      y2: fmtNum(cy + 1.5),
+      stroke,
+      "stroke-width": 0.9,
+      "stroke-dasharray": "1.2 1.0",
+    }),
+  ].join("");
+}
+
+function renderUspRpsShape(cx: number, cy: number, stroke: string): string {
+  // Keyed rectangular multi-pin DC RPS connector with beveled top corners
+  const points = [
+    `${fmtNum(cx - 5.2)},${fmtNum(cy - 4.4)}`,
+    `${fmtNum(cx + 5.2)},${fmtNum(cy - 4.4)}`,
+    `${fmtNum(cx + 6.8)},${fmtNum(cy - 2.6)}`,
+    `${fmtNum(cx + 6.8)},${fmtNum(cy + 4.4)}`,
+    `${fmtNum(cx - 6.8)},${fmtNum(cy + 4.4)}`,
+    `${fmtNum(cx - 6.8)},${fmtNum(cy - 2.6)}`,
+  ].join(" ");
+  return [
+    svgEl("polygon", {
+      points,
+      fill: "var(--rack-port-fill)",
+      stroke,
+      "stroke-width": 1.1,
+      "stroke-linejoin": "round",
+    }),
+    svgEl("line", {
+      x1: fmtNum(cx),
+      y1: fmtNum(cy - 3.2),
+      x2: fmtNum(cx),
+      y2: fmtNum(cy + 3.2),
+      stroke,
+      "stroke-width": 0.8,
+    }),
+    svgEl("circle", { cx: fmtNum(cx - 3.2), cy: fmtNum(cy - 1.4), r: 1.0, fill: stroke }),
+    svgEl("circle", { cx: fmtNum(cx + 3.2), cy: fmtNum(cy - 1.4), r: 1.0, fill: stroke }),
+    svgEl("circle", { cx: fmtNum(cx - 3.2), cy: fmtNum(cy + 1.8), r: 1.0, fill: stroke }),
+    svgEl("circle", { cx: fmtNum(cx + 3.2), cy: fmtNum(cy + 1.8), r: 1.0, fill: stroke }),
+  ].join("");
+}
+
+function renderDcBarrelShape(cx: number, cy: number, stroke: string): string {
+  // Concentric barrel jack with inner sleeve and center pin
+  return [
+    svgEl("circle", {
+      cx: fmtNum(cx),
+      cy: fmtNum(cy),
+      r: 4.6,
+      fill: "var(--rack-port-fill)",
+      stroke,
+      "stroke-width": 1.1,
+    }),
+    svgEl("circle", {
+      cx: fmtNum(cx),
+      cy: fmtNum(cy),
+      r: 2.7,
+      fill: "none",
+      stroke,
+      "stroke-width": 0.85,
+    }),
+    svgEl("circle", {
+      cx: fmtNum(cx),
+      cy: fmtNum(cy),
+      r: 1.1,
+      fill: stroke,
+    }),
+  ].join("");
+}
+
+function renderDcTerminalShape(cx: number, cy: number, stroke: string): string {
+  // 2-screw phoenix / DC terminal block
+  return [
+    svgEl("rect", {
+      x: fmtNum(cx - 6.5),
+      y: fmtNum(cy - 4.3),
+      width: 13,
+      height: 8.6,
+      rx: 1.0,
+      fill: "var(--rack-port-fill)",
+      stroke,
+      "stroke-width": 1.1,
+    }),
+    svgEl("line", {
+      x1: fmtNum(cx),
+      y1: fmtNum(cy - 4.3),
+      x2: fmtNum(cx),
+      y2: fmtNum(cy + 4.3),
+      stroke,
+      "stroke-width": 0.8,
+    }),
+    svgEl("circle", {
+      cx: fmtNum(cx - 3.2),
+      cy: fmtNum(cy),
+      r: 2.1,
+      fill: "none",
+      stroke,
+      "stroke-width": 0.9,
+    }),
+    svgEl("line", {
+      x1: fmtNum(cx - 4.3),
+      y1: fmtNum(cy - 1.1),
+      x2: fmtNum(cx - 2.1),
+      y2: fmtNum(cy + 1.1),
+      stroke,
+      "stroke-width": 0.85,
+    }),
+    svgEl("circle", {
+      cx: fmtNum(cx + 3.2),
+      cy: fmtNum(cy),
+      r: 2.1,
+      fill: "none",
+      stroke,
+      "stroke-width": 0.9,
+    }),
+    svgEl("line", {
+      x1: fmtNum(cx + 2.1),
+      y1: fmtNum(cy - 1.1),
+      x2: fmtNum(cx + 4.3),
+      y2: fmtNum(cy + 1.1),
+      stroke,
+      "stroke-width": 0.85,
+    }),
+  ].join("");
+}
+
+function renderSmaShape(cx: number, cy: number, stroke: string): string {
+  // RF SMA hex nut outline with concentric dielectric ring and center pin
+  const r = 4.8;
+  const hexPoints: string[] = [];
+  for (let i = 0; i < 6; i++) {
+    const angle = (Math.PI / 3) * i;
+    hexPoints.push(`${fmtNum(cx + r * Math.cos(angle))},${fmtNum(cy + r * Math.sin(angle))}`);
+  }
+  return [
+    svgEl("polygon", {
+      points: hexPoints.join(" "),
+      fill: "var(--rack-port-fill)",
+      stroke,
+      "stroke-width": 1.1,
+      "stroke-linejoin": "round",
+    }),
+    svgEl("circle", {
+      cx: fmtNum(cx),
+      cy: fmtNum(cy),
+      r: 2.5,
+      fill: "none",
+      stroke,
+      "stroke-width": 0.85,
+    }),
+    svgEl("circle", {
+      cx: fmtNum(cx),
+      cy: fmtNum(cy),
+      r: 1.0,
+      fill: stroke,
+    }),
+  ].join("");
+}
+
+function renderBncShape(cx: number, cy: number, stroke: string): string {
+  // RF BNC circular bayonet ring with twin locking lugs and center pin
+  return [
+    svgEl("line", {
+      x1: fmtNum(cx - 5.6),
+      y1: fmtNum(cy),
+      x2: fmtNum(cx - 4.1),
+      y2: fmtNum(cy),
+      stroke,
+      "stroke-width": 1.5,
+      "stroke-linecap": "round",
+    }),
+    svgEl("line", {
+      x1: fmtNum(cx + 4.1),
+      y1: fmtNum(cy),
+      x2: fmtNum(cx + 5.6),
+      y2: fmtNum(cy),
+      stroke,
+      "stroke-width": 1.5,
+      "stroke-linecap": "round",
+    }),
+    svgEl("circle", {
+      cx: fmtNum(cx),
+      cy: fmtNum(cy),
+      r: 4.3,
+      fill: "var(--rack-port-fill)",
+      stroke,
+      "stroke-width": 1.1,
+    }),
+    svgEl("circle", {
+      cx: fmtNum(cx),
+      cy: fmtNum(cy),
+      r: 2.4,
+      fill: "none",
+      stroke,
+      "stroke-width": 0.85,
+    }),
+    svgEl("circle", {
+      cx: fmtNum(cx),
+      cy: fmtNum(cy),
+      r: 1.0,
+      fill: stroke,
+    }),
+  ].join("");
+}
+
 function renderConnectorGeometry(
   connector: PortConnector,
   cx: number,
@@ -569,8 +956,16 @@ function renderConnectorGeometry(
     case "sfp":
     case "sfp+":
       return renderSfpShape(cx, cy, stroke, false);
+    case "sfp28":
+      return renderSfp28Shape(cx, cy, stroke);
     case "qsfp":
       return renderSfpShape(cx, cy, stroke, true);
+    case "qsfp+":
+      return renderQsfpPlusShape(cx, cy, stroke);
+    case "qsfp28":
+      return renderQsfp28Shape(cx, cy, stroke);
+    case "qsfp-dd":
+      return renderQsfpDdShape(cx, cy, stroke);
     case "lc":
     case "sc":
       return renderDuplexFiberShape(cx, cy, stroke);
@@ -594,6 +989,16 @@ function renderConnectorGeometry(
       return renderIecC19Shape(cx, cy, stroke);
     case "nema-5-15":
       return renderNema515Shape(cx, cy, stroke);
+    case "usp-rps":
+      return renderUspRpsShape(cx, cy, stroke);
+    case "dc-barrel":
+      return renderDcBarrelShape(cx, cy, stroke);
+    case "dc-terminal":
+      return renderDcTerminalShape(cx, cy, stroke);
+    case "sma":
+      return renderSmaShape(cx, cy, stroke);
+    case "bnc":
+      return renderBncShape(cx, cy, stroke);
     default:
       return svgEl("rect", {
         x: fmtNum(cx - 4.5),
