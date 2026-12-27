@@ -275,11 +275,12 @@ Custom device ports (`devices[].ports[]`) and built-in device templates support 
 
 | Group | `PortConnector` Values | Compatible Cable Types |
 | :--- | :--- | :--- |
-| Copper Ethernet & Management | `rj45`, `console` | `cat6`, `cat6a-utp`, `cat6a-shielded`, `cat6-slim` (`console` also accepts `usb`) |
+| Copper Ethernet & Management | `rj45`, `console` | `cat6`, `cat6a-utp`, `cat6a-shielded`, `cat6-slim`, `serial-rs232` (`console` also accepts `usb`) |
+| RS-232 Serial | `db9` | `serial-rs232`, `usb` |
 | Optical & High-Speed DAC (1G–400G) | `sfp`, `sfp+`, `sfp28`, `qsfp`, `qsfp+`, `qsfp28`, `qsfp-dd`, `lc`, `sc` | `fiber-om3-om4`, `fiber-os2`, `dac-twinax` (`lc`/`sc`: fiber only; up to `400 Gbps`) |
 | RF / Coax Timing | `sma`, `bnc` | `coax` |
 | Storage | `sata`, `mini-sas` | `sata-sas` |
-| Audio / Video & USB | `hdmi`, `vga`, `usb-a`, `usb-c` | `hdmi`, `vga`, `usb` |
+| Audio / Video & USB | `hdmi`, `vga`, `usb-a`, `usb-c` | `hdmi`, `vga`, `usb` (`usb-a` and `usb-c` also accept `serial-rs232`) |
 | AC Power | `c13`, `c14`, `c19`, `c20`, `nema-5-15` | `power-ac` |
 | DC Power | `usp-rps`, `dc-barrel`, `dc-terminal` | `power-dc` |
 | Generic / Custom | `other` | Any cable type |
@@ -325,14 +326,63 @@ cables:
 
 Common shorthand adapters include `usb-c-to-hdmi`, `usb-a-to-hdmi`, `sfp+-to-rj45`, `sfp-to-rj45`, `c14-to-nema-5-15`, and `hdmi-to-vga`. Adapted cable ends render an inline **ADP** coupler badge near the port and show full adapter details in hover tooltips.
 
+## Cable Catalog & Unidirectional Cables (`slug`, `unidirectional`)
+
+Cables can reference a reusable catalog entry via `slug` (from `BUILTIN_CABLES`, `DeviceRegistry.registerCable()`, or `RenderOptions.resolveCable`) and declare signal directionality via `unidirectional`.
+
+- **Precedence**: inline `CableSpec` fields > resolved `CableCatalogSpec` > `CABLE_DEFAULTS[type]`.
+- **Optional `type` with `slug`**: When `slug` is specified on a cable, `type` becomes optional and is inherited from the resolved `CableCatalogSpec`. If `slug` is unknown and `type` is omitted, routing emits an `UNKNOWN_CABLE_SLUG` error and skips the cable; if `type` is explicitly set alongside an unknown `slug`, routing emits an `UNKNOWN_CABLE_SLUG` warning and falls back to `type`.
+- **Directional validation (`unidirectional`)**: When `unidirectional: true` is set inline or inherited from the catalog entry, `from` is validated as the source (cannot be `direction: input`), `to` is validated as the sink (cannot be `direction: output`), and asymmetric catalog connectors (`fromConnector` / `toConnector`) are enforced in strict `from` -> `to` order. Ports with `direction: bidirectional` or omitted `direction` remain valid.
+
+### `CableCatalogSpec` Fields
+
+| Field | Type | Required | Description |
+| :--- | :--- | :---: | :--- |
+| `slug` | `string` | Yes | Unique kebab-case cable catalog identifier |
+| `name` | `string` | Yes | Human-readable cable name shown in tooltips |
+| `manufacturer` | `string` | Yes | Manufacturer or `"Generic"` |
+| `type` | `CableType` | Yes | Underlying cable type (e.g. `serial-rs232`, `hdmi`) |
+| `lengthM` | `number` | Yes | Nominal cable length in meters |
+| `fromConnector` | `PortConnector` | Yes | Source-end physical connector |
+| `toConnector` | `PortConnector` | Yes | Sink-end physical connector |
+| `odMm` | `number` | No | Outer diameter override in millimeters |
+| `minBendRadiusMm` | `number` | No | Minimum static bend radius override in millimeters |
+| `unidirectional` | `boolean` | No | Whether signal flow is strictly `from` -> `to` |
+| `maxSpeedGbps` | `number` | No | Maximum data link speed in Gbps |
+| `maxBandwidthGbps` | `number` | No | Maximum AV signal bandwidth in Gbps |
+
+### Built-In Generic Cable Catalog (`BUILTIN_CABLES`)
+
+| Slug | Type | Length | Connectors (`from` -> `to`) | OD / Min Bend | Unidirectional | Rating |
+| :--- | :--- | :---: | :--- | :---: | :---: | :--- |
+| `generic-usb-c-to-db9-serial-1.8m` | `serial-rs232` | `1.8 m` | `usb-c` -> `db9` | `4.5 mm` / `27 mm` | `false` | RS-232 Serial |
+| `generic-usb-c-to-console-serial-1.8m` | `serial-rs232` | `1.8 m` | `usb-c` -> `console` | `4.5 mm` / `27 mm` | `false` | RS-232 Serial |
+| `generic-hdmi-aoc-5m` | `hdmi` | `5 m` | `hdmi` -> `hdmi` | `4.5 mm` / `45 mm` | `true` | `48 Gbps` |
+
+```yaml
+cables:
+  - id: c-serial-ups
+    slug: generic-usb-c-to-db9-serial-1.8m
+    from: admin-hub:usbc1
+    to: ups-1:serial-db9
+    label: UPS RS-232 Console
+  - id: c-hdmi-aoc
+    slug: generic-hdmi-aoc-5m
+    from: media-src:hdmi-out
+    to: kvm-1:hdmi-in
+    label: 4K60 HDMI AOC
+```
+
 ## Compatibility & Performance Diagnostics
 
 The router validates every cable automatically and surfaces diagnostics in both the SVG `diagnostics` layer and the diagnostics panel:
 
 | Code | Severity | Trigger |
 | :--- | :--- | :--- |
-| `PORT_CABLE_INCOMPATIBLE` | `error` | Cable type or category does not match the port's connector or `supportedCables` without a valid adapter |
+| `PORT_CABLE_INCOMPATIBLE` | `error` | Cable type, category, or catalog endpoint connectors (`fromConnector`/`toConnector`) do not match the port's connector or `supportedCables` without a valid adapter |
 | `ADAPTER_INCOMPATIBLE` | `error` | Adapter `from` does not match the port's connector, or adapter `to` is incompatible with the cable type |
+| `UNIDIRECTIONAL_CABLE_REVERSED` | `error` | Unidirectional cable (`unidirectional: true` or unidirectional catalog entry) starts at a `direction: input` port or ends at a `direction: output` port |
+| `UNKNOWN_CABLE_SLUG` | `error` / `warning` | `cable.slug` is not found in `resolveCable` or `BUILTIN_CABLES` (`error` and skipped when `type` is omitted; `warning` with fallback to explicit `type` when `type` is set) |
 | `CABLE_SPEED_MISMATCH` | `warning` | Cable speed/bandwidth rating is lower than both endpoints, or explicit cable speed exceeds cable/port rating |
 | `CABLE_POWER_MISMATCH` | `warning` | Requested `powerWatts` or `poeWatts` exceeds the port or cable rating |
 | `ADAPTER_PERFORMANCE_LIMIT` | `warning` | Adapter `maxSpeedGbps`, `maxBandwidthGbps`, or `maxPowerWatts` caps the link below port or cable capability |
@@ -541,6 +591,7 @@ cables:
 | `hiddenLayers` | `SvgLayerName[]` | `[]` | Semantic SVG layers to hide (`labels`, `cables-data`, `cables-power`, `cables-av`, `cable-management`, `rails-cma`, `accessories`, `enclosure-panels`, `enclosure-doors`, `diagnostics`) |
 | `allowHttpsImages` | `boolean` | `false` | Opt in to external HTTPS raster device overlays |
 | `resolveRackModel` | `(slug: string) => RackModelSpec \| undefined` | Built-in registry | Optional custom rack model resolver |
+| `resolveCable` | `(slug: string) => CableCatalogSpec \| undefined` | Built-in `BUILTIN_CABLES` | Optional custom cable catalog resolver (overrides `registry.getCable`) |
 
 In the interactive Zensical viewer, device titles render in a dedicated `labels` overlay layer that smoothly fades when hovering or focusing a device or its ports, and can be toggled with the **Labels** toolbar button. **Panels** and **Doors** toggle `enclosure-panels` and `enclosure-doors` directly on the mounted SVG without re-rendering.
 
@@ -557,6 +608,7 @@ In the interactive Zensical viewer, device titles render in a dedicated `labels`
 | `dac-twinax` | `data` | 6.0 | 5x | 30.0 | 400 Gbps | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#036819;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#036819` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#7acf7e;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#7acf7e` | TIA-942 / SFF-8431 |
 | `sata-sas` | `data` | 5.5 | 6x | 33.0 | 12 Gbps | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#834100;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#834100` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#fb9d59;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#fb9d59` | SFF / Vendor specs |
 | `coax` | `data` | 5.0 | 5x | 25.0 | RF / Timing | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#3b6200;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#3b6200` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#93cc63;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#93cc63` | MIL-C-17 / RG-58 / LMR-195 |
+| `serial-rs232` | `data` | 4.5 | 6x | 27.0 | RS-232 Serial | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#006735;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#006735` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#57d690;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#57d690` | TIA/EIA-232-F |
 | `hdmi` | `av` | 6.5 | 8x | 50.0 | 48 Gbps | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#7a337f;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#7a337f` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#e497e8;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#e497e8` | Vendor specs (Belden / Extron / Kramer) |
 | `vga` | `av` | 9.0 | 8x | 75.0 | 1.5 Gbps | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#5d4099;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#5d4099` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#bda7ff;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#bda7ff` | Vendor specs (multi-coax) |
 | `usb` | `av` | 4.5 | 6x | 27.0 | 10 Gbps / 100W | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#8d2a59;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#8d2a59` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#fc90bc;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#fc90bc` | Vendor specs |

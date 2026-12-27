@@ -460,7 +460,7 @@ cables:
     expect(adaptersDemo.svg).toContain('data-adapter-from="sfp+"');
 
     // Verify all docs/examples.md blocks are on schemaVersion 1.1.0 and have zero duplicate SVG IDs across the page
-    expect(blocks.length).toBe(15);
+    expect(blocks.length).toBe(16);
     const seenSvgIds = new Set<string>();
     const duplicateSvgIds: string[] = [];
     for (const block of blocks) {
@@ -478,7 +478,7 @@ cables:
     }
     expect(duplicateSvgIds).toEqual([]);
 
-    const cleanIndices = [1, 3, 4, 6, 8, 9, 11, 12, 14];
+    const cleanIndices = [1, 3, 4, 6, 8, 9, 11, 12, 14, 15];
     for (const idx of cleanIndices) {
       const yaml = blocks[idx];
       expect(yaml).toBeDefined();
@@ -598,5 +598,121 @@ cables:
     expect(hidden.ok).toBe(true);
     expect(hidden.svg).toContain('data-layer="enclosure-panels" display="none"');
     expect(hidden.svg).toContain('data-layer="enclosure-doors" display="none"');
+  });
+
+  it("resolves custom cable catalog entries via RenderOptions.resolveCable end-to-end", () => {
+    const yaml = `
+schemaVersion: "1.1.0"
+name: Custom Cable Catalog Rack
+uTotal: 6
+widthMm: 800
+depthMm: 1000
+devices:
+  - id: hub-1
+    name: Serial Admin Hub
+    uStart: 6
+    uHeight: 1
+    face: front
+    ports:
+      - portId: usbc1
+        face: front
+        connector: usb-c
+        category: av
+        dxMm: 120
+        dyMm: 22
+  - id: plc-1
+    name: Rack Telemetry Controller
+    uStart: 4
+    uHeight: 1
+    face: front
+    ports:
+      - portId: ser1
+        face: front
+        connector: db9
+        category: data
+        dxMm: 120
+        dyMm: 22
+cables:
+  - id: c-custom-serial
+    slug: acme-usb-c-to-db9-3m
+    from: hub-1:usbc1
+    to: plc-1:ser1
+    label: Custom Serial Cable
+`;
+    const result = renderRack(yaml, {
+      view: "front",
+      resolveCable: (slug) =>
+        slug === "acme-usb-c-to-db9-3m"
+          ? {
+              slug: "acme-usb-c-to-db9-3m",
+              name: "Acme USB-C to DB9 Serial Cable (3m)",
+              manufacturer: "Acme",
+              type: "serial-rs232",
+              lengthM: 3,
+              fromConnector: "usb-c",
+              toConnector: "db9",
+              odMm: 4.8,
+              minBendRadiusMm: 29,
+              unidirectional: false,
+            }
+          : undefined,
+    });
+    expect(result.ok).toBe(true);
+    expect(result.diagnostics).toEqual([]);
+    expect(result.routeResult?.segments.some((s) => s.cableId === "c-custom-serial")).toBe(true);
+    expect(result.svg).toContain('data-layer="cables-data"');
+  });
+
+  it("emits UNIDIRECTIONAL_CABLE_REVERSED when a unidirectional cable is wired input -> output", () => {
+    const yaml = `
+schemaVersion: "1.1.0"
+name: Reversed Unidirectional Cable Rack
+uTotal: 6
+widthMm: 800
+depthMm: 1000
+devices:
+  - id: display-1
+    name: Rack Monitor
+    uStart: 6
+    uHeight: 1
+    face: front
+    ports:
+      - portId: hdmi-in
+        face: front
+        connector: hdmi
+        category: av
+        direction: input
+        maxBandwidthGbps: 48
+        dxMm: 320
+        dyMm: 22
+  - id: player-1
+    name: Media Source
+    uStart: 4
+    uHeight: 1
+    face: front
+    ports:
+      - portId: hdmi-out
+        face: front
+        connector: hdmi
+        category: av
+        direction: output
+        maxBandwidthGbps: 48
+        dxMm: 320
+        dyMm: 22
+cables:
+  - id: c-reversed-aoc
+    slug: generic-hdmi-aoc-5m
+    from: display-1:hdmi-in
+    to: player-1:hdmi-out
+    label: Reversed HDMI AOC
+`;
+    const result = renderRack(yaml, { view: "front" });
+    expect(result.ok).toBe(true);
+    const reversedErrors = result.diagnostics.filter(
+      (d) => d.code === "UNIDIRECTIONAL_CABLE_REVERSED" && d.severity === "error",
+    );
+    expect(reversedErrors.length).toBe(2);
+    expect(reversedErrors.some((d) => d.message.includes("display-1:hdmi-in"))).toBe(true);
+    expect(reversedErrors.some((d) => d.message.includes("player-1:hdmi-out"))).toBe(true);
   });
 });

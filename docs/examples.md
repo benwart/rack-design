@@ -1689,3 +1689,99 @@ cables:
     to: av-sync:dc-in
     label: Media Bridge DC
 ```
+
+## Serial RS-232 & Unidirectional Optical Cables (Cable Catalog)
+
+Using built-in cable catalog slugs (`generic-usb-c-to-db9-serial-1.8m` and `generic-hdmi-aoc-5m`) inherits `type`, outer diameter, bend radius, connector pairing, and `unidirectional` directionality automatically — connecting a USB-C management console to a `db9` RS-232 port and routing a unidirectional 48 Gbps HDMI Active Optical Cable from a `direction: output` source to a `direction: input` sink with **0 errors and 0 warnings**.
+
+```rack
+schemaVersion: "1.1.0"
+name: Serial RS-232 & Unidirectional HDMI AOC Showcase (800mm)
+model: generic-open-cabinet
+uTotal: 8
+widthMm: 800
+depthMm: 1000
+devices:
+  - id: serial-hub-1
+    name: USB-C Serial Console Server
+    uStart: 8
+    uHeight: 1
+    face: front
+    depthMm: 260
+    ports:
+      - portId: usbc-1
+        face: front
+        connector: usb-c
+        category: av
+        direction: bidirectional
+        dxMm: 120
+        dyMm: 22
+  - id: ups-serial-1
+    name: Smart UPS (DB9 RS-232)
+    uStart: 6
+    uHeight: 1
+    face: front
+    depthMm: 450
+    ports:
+      - portId: rs232-db9
+        face: front
+        connector: db9
+        category: data
+        direction: bidirectional
+        dxMm: 120
+        dyMm: 22
+  - id: media-src-1
+    name: 4K60 Media Player
+    uStart: 4
+    uHeight: 1
+    face: front
+    depthMm: 300
+    ports:
+      - portId: hdmi-out
+        face: front
+        connector: hdmi
+        category: av
+        direction: output
+        maxBandwidthGbps: 48
+        dxMm: 340
+        dyMm: 22
+  - id: kvm-sink-1
+    name: 4K60 Matrix Receiver
+    uStart: 2
+    uHeight: 1
+    face: front
+    depthMm: 300
+    ports:
+      - portId: hdmi-in
+        face: front
+        connector: hdmi
+        category: av
+        direction: input
+        maxBandwidthGbps: 48
+        dxMm: 340
+        dyMm: 22
+hardware:
+  - id: vduct-serial-l
+    kind: vertical-duct
+    face: front
+    side: left
+    areaMm2: 3600
+    label: Serial Data Duct
+  - id: vduct-serial-r
+    kind: vertical-duct
+    face: front
+    side: right
+    areaMm2: 3600
+    label: Optical AV Duct
+cables:
+  - id: c-serial-db9
+    slug: generic-usb-c-to-db9-serial-1.8m
+    from: serial-hub-1:usbc-1
+    to: ups-serial-1:rs232-db9
+    label: UPS RS-232 Serial
+  - id: c-hdmi-aoc
+    slug: generic-hdmi-aoc-5m
+    from: media-src-1:hdmi-out
+    to: kvm-sink-1:hdmi-in
+    label: 4K60 HDMI AOC (5m)
+```
