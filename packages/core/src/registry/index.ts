@@ -6,9 +6,11 @@ export {
   BUILTIN_MODULES,
   BUILTIN_SHELF_ITEMS,
   BUILTIN_STORAGE_DRIVES,
+  BUILTIN_ZERO_U_PDUS,
 } from "./builtins.js";
 export type { ResolvedCableSpec } from "./cables.js";
 export { BUILTIN_CABLE_MAP, resolveCableSpec } from "./cables.js";
+export { normalizeDriveBayArrays } from "./drive-bays.js";
 export type { ModuleBayGeometry, ResolvedInstalledModule } from "./module-layout.js";
 export {
   computeModuleBayGeometries,
@@ -25,6 +27,8 @@ export {
   resolveDevicePcieSlots,
   resolveInstalledCards,
 } from "./pcie-layout.js";
+export type { ComputeRackPowerOptions, RackPowerSummary } from "./power.js";
+export { computeRackPowerSummary } from "./power.js";
 export type {
   ResolvedRackConfiguration,
   ResolvedRackEnclosure,
@@ -50,3 +54,5 @@ export {
 } from "./shelf-layout.js";
 export type { ResolvedDeviceHorizontalSpan } from "./subwidth-layout.js";
 export { RAIL_WIDTH_MM, resolveDeviceHorizontalSpan } from "./subwidth-layout.js";
+export type { ZeroUPduGeometry } from "./zero-u-pdu-layout.js";
+export { computeZeroUPduGeometry, resolveZeroUPduPorts } from "./zero-u-pdu-layout.js";

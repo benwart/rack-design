@@ -67,11 +67,14 @@ export type PortConnector =
   | "usb-c"
   | "sata"
   | "mini-sas"
+  | "c8"
   | "c13"
   | "c14"
   | "c19"
   | "c20"
   | "nema-5-15"
+  | "nema-5-20"
+  | "nema-l5-30"
   | "usp-rps"
   | "dc-barrel"
   | "dc-terminal"
@@ -93,6 +96,12 @@ export interface DevicePowerSpec {
   readonly psuHotSwap?: boolean;
   readonly heatDissipationBtuHr?: number;
   readonly upsBatteryBackup?: boolean;
+  readonly upsCapacityVa?: number;
+  readonly upsBatteryWh?: number;
+  readonly upsRuntimeFullLoadMin?: number;
+  readonly upsRuntimeHalfLoadMin?: number;
+  readonly nominalVoltageV?: number;
+  readonly maxInputAmps?: number;
 }
 
 export interface DevicePortSpec {
@@ -106,9 +115,13 @@ export interface DevicePortSpec {
   readonly maxPowerWatts?: number;
   readonly poeWatts?: number;
   readonly maxBandwidthGbps?: number;
+  readonly outletBank?: string;
+  readonly switched?: boolean;
+  readonly batteryBacked?: boolean;
+  readonly surgeProtected?: boolean;
 }
 
-export type DriveBayFormFactor = "2.5" | "3.5";
+export type DriveBayFormFactor = "2.5" | "3.5" | "m.2";
 
 export type DriveBayOrientation = "horizontal" | "vertical";
 
@@ -153,11 +166,17 @@ export interface DriveBaySlotSpec {
 
 export interface DriveBayArraySpec {
   readonly formFactor: DriveBayFormFactor;
+  readonly acceptedFormFactors?: readonly DriveBayFormFactor[];
   readonly count: number;
   readonly rows?: number;
   readonly cols?: number;
   readonly orientation?: DriveBayOrientation;
   readonly face?: ViewFace;
+  readonly hotSwap?: boolean;
+  readonly dxMm?: number;
+  readonly dyMm?: number;
+  readonly widthMm?: number;
+  readonly heightMm?: number;
   readonly media?: DriveMediaType;
   readonly supportedInterfaces?: readonly DriveInterface[];
   readonly maxSpeedGbps?: number;
@@ -288,6 +307,7 @@ export interface RackShelfSpec {
 
 export interface ShelfItemCatalogSpec {
   readonly slug: string;
+  readonly manufacturer?: string;
   readonly name: string;
   readonly widthMm: number;
   readonly heightMm: number;
@@ -295,12 +315,15 @@ export interface ShelfItemCatalogSpec {
   readonly weightKg?: number;
   readonly imageHref?: string;
   readonly rearImageHref?: string;
+  readonly driveBays?: DriveBayArraySpec | readonly DriveBayArraySpec[];
+  readonly power?: DevicePowerSpec;
   readonly ports: readonly PortCoord[];
 }
 
 export interface ShelfItemSpec {
   readonly id: string;
   readonly slug?: string;
+  readonly manufacturer?: string;
   readonly name?: string;
   readonly widthMm?: number;
   readonly heightMm?: number;
@@ -311,9 +334,24 @@ export interface ShelfItemSpec {
   readonly face?: ViewFace;
   readonly imageHref?: string;
   readonly rearImageHref?: string;
+  readonly driveBays?: DriveBayArraySpec | readonly DriveBayArraySpec[];
+  readonly power?: DevicePowerSpec;
   readonly ports?: readonly PortCoord[];
   readonly line?: number;
   readonly column?: number;
+}
+
+export interface ZeroUPduCatalogSpec {
+  readonly slug: string;
+  readonly manufacturer?: string;
+  readonly name: string;
+  readonly heightMm: number;
+  readonly widthMm: number;
+  readonly depthMm?: number;
+  readonly weightKg?: number;
+  readonly imageHref?: string;
+  readonly power?: DevicePowerSpec;
+  readonly ports: readonly PortCoord[];
 }
 
 export interface DeviceMetadata {
@@ -331,7 +369,7 @@ export interface DeviceMetadata {
   readonly consolePorts?: readonly DevicePortSpec[];
   readonly frontPorts?: readonly DevicePortSpec[];
   readonly rearPorts?: readonly DevicePortSpec[];
-  readonly driveBays?: DriveBayArraySpec;
+  readonly driveBays?: DriveBayArraySpec | readonly DriveBayArraySpec[];
   readonly pcieSlots?: readonly PcieSlotSpec[];
   readonly moduleBays?: readonly ModuleBaySpec[];
   readonly power?: DevicePowerSpec;
@@ -348,6 +386,10 @@ export interface PortCoord {
   readonly maxPowerWatts?: number;
   readonly poeWatts?: number;
   readonly maxBandwidthGbps?: number;
+  readonly outletBank?: string;
+  readonly switched?: boolean;
+  readonly batteryBacked?: boolean;
+  readonly surgeProtected?: boolean;
   readonly dxMm?: number;
   readonly dyMm?: number;
   readonly nx?: number;
@@ -377,6 +419,10 @@ export interface ResolvedPort {
   readonly maxPowerWatts?: number;
   readonly poeWatts?: number;
   readonly maxBandwidthGbps?: number;
+  readonly outletBank?: string;
+  readonly switched?: boolean;
+  readonly batteryBacked?: boolean;
+  readonly surgeProtected?: boolean;
 }
 
 export interface DevicePlacement {
@@ -396,7 +442,7 @@ export interface DevicePlacement {
   readonly rearImageHref?: string;
   readonly color?: string;
   readonly ports?: readonly PortCoord[];
-  readonly driveBays?: DriveBayArraySpec;
+  readonly driveBays?: DriveBayArraySpec | readonly DriveBayArraySpec[];
   readonly pcieSlots?: readonly PcieSlotSpec[];
   readonly cards?: readonly InstalledCardSpec[];
   readonly moduleBays?: readonly ModuleBaySpec[];
@@ -422,13 +468,20 @@ export type CableManagementKind =
 export interface CableManagementItem {
   readonly id: string;
   readonly kind: CableManagementKind;
+  readonly slug?: string;
   readonly face?: ViewFace | "both";
   readonly uStart?: number;
   readonly uHeight?: number;
   readonly side?: RackSide;
+  readonly heightMm?: number;
+  readonly widthMm?: number;
+  readonly depthMm?: number;
   readonly areaMm2?: number;
   readonly label?: string;
   readonly color?: string;
+  readonly imageHref?: string;
+  readonly power?: DevicePowerSpec;
+  readonly ports?: readonly PortCoord[];
   readonly line?: number;
   readonly column?: number;
 }
@@ -619,6 +672,7 @@ export interface RouteInput {
   readonly resolveDeviceMetadata?: (slug: string) => DeviceMetadata | undefined;
   readonly resolveRackModel?: (slug: string) => RackModelSpec | undefined;
   readonly resolveCable?: (slug: string) => CableCatalogSpec | undefined;
+  readonly resolveZeroUPdu?: (slug: string) => ZeroUPduCatalogSpec | undefined;
 }
 
 export interface RouteResult {
@@ -680,5 +734,6 @@ export interface RenderOptions {
   readonly resolveShelfItem?: (slug: string) => ShelfItemCatalogSpec | undefined;
   readonly resolveRackModel?: (slug: string) => RackModelSpec | undefined;
   readonly resolveCable?: (slug: string) => CableCatalogSpec | undefined;
+  readonly resolveZeroUPdu?: (slug: string) => ZeroUPduCatalogSpec | undefined;
   readonly title?: string;
 }

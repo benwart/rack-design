@@ -2,6 +2,8 @@ import { CLEAR_OPENING_MM, U_HEIGHT_MM, uToTopYMm } from "../standards.js";
 import type {
   DeviceMetadata,
   DevicePlacement,
+  DevicePowerSpec,
+  DriveBayArraySpec,
   PortCoord,
   RackShelfMountStyle,
   RackShelfSpec,
@@ -12,6 +14,7 @@ import type {
   ShelfItemSpec,
   ViewFace,
 } from "../types.js";
+import { normalizeDriveBayArrays } from "./drive-bays.js";
 import { RAIL_WIDTH_MM } from "./subwidth-layout.js";
 
 export const DEFAULT_SHELF_DECK_THICKNESS_MM = 3.0;
@@ -38,6 +41,7 @@ export interface ShelfGeometry {
 
 export interface ResolvedShelfItem {
   readonly item: ShelfItemSpec;
+  readonly manufacturer?: string;
   readonly name: string;
   readonly face: ViewFace;
   readonly widthMm: number;
@@ -46,6 +50,8 @@ export interface ResolvedShelfItem {
   readonly weightKg?: number;
   readonly imageHref?: string;
   readonly rearImageHref?: string;
+  readonly driveBays: readonly DriveBayArraySpec[];
+  readonly power?: DevicePowerSpec;
   /** Offset of item left edge inside [0, usableWidthMm]. */
   readonly xStartMm: number;
   /** Offset of item right edge inside [0, usableWidthMm]. */
@@ -134,6 +140,7 @@ export function resolveShelfItems(params: {
   interface PreparedItem {
     readonly index: number;
     readonly item: ShelfItemSpec;
+    readonly manufacturer?: string;
     readonly name: string;
     readonly face: ViewFace;
     readonly widthMm: number;
@@ -142,12 +149,15 @@ export function resolveShelfItems(params: {
     readonly weightKg?: number;
     readonly imageHref?: string;
     readonly rearImageHref?: string;
+    readonly driveBays: readonly DriveBayArraySpec[];
+    readonly power?: DevicePowerSpec;
     readonly ports: readonly PortCoord[];
     readonly isAutoX: boolean;
   }
 
   const prepared: PreparedItem[] = rawItems.map((item, index) => {
     const catalog = item.slug ? params.resolveShelfItem(item.slug) : undefined;
+    const manufacturer = item.manufacturer ?? catalog?.manufacturer;
     const name = item.name ?? catalog?.name ?? item.slug ?? item.id;
     const face: ViewFace = item.face ?? "front";
     const widthMm = item.widthMm ?? catalog?.widthMm ?? 120;
@@ -156,11 +166,14 @@ export function resolveShelfItems(params: {
     const weightKg = item.weightKg ?? catalog?.weightKg;
     const imageHref = item.imageHref ?? catalog?.imageHref;
     const rearImageHref = item.rearImageHref ?? catalog?.rearImageHref;
+    const driveBays = normalizeDriveBayArrays(item.driveBays ?? catalog?.driveBays);
+    const power = catalog?.power || item.power ? { ...catalog?.power, ...item.power } : undefined;
     const ports = item.ports ?? catalog?.ports ?? [];
     const isAutoX = item.xOffsetMm === undefined && item.align === undefined;
     return {
       index,
       item,
+      ...(manufacturer !== undefined ? { manufacturer } : {}),
       name,
       face,
       widthMm,
@@ -169,6 +182,8 @@ export function resolveShelfItems(params: {
       ...(weightKg !== undefined ? { weightKg } : {}),
       ...(imageHref !== undefined ? { imageHref } : {}),
       ...(rearImageHref !== undefined ? { rearImageHref } : {}),
+      driveBays,
+      ...(power !== undefined ? { power } : {}),
       ports,
       isAutoX,
     };
@@ -233,6 +248,7 @@ export function resolveShelfItems(params: {
 
     return {
       item: entry.item,
+      ...(entry.manufacturer !== undefined ? { manufacturer: entry.manufacturer } : {}),
       name: entry.name,
       face: entry.face,
       widthMm: Number(entry.widthMm.toFixed(3)),
@@ -241,6 +257,8 @@ export function resolveShelfItems(params: {
       ...(entry.weightKg !== undefined ? { weightKg: entry.weightKg } : {}),
       ...(entry.imageHref !== undefined ? { imageHref: entry.imageHref } : {}),
       ...(entry.rearImageHref !== undefined ? { rearImageHref: entry.rearImageHref } : {}),
+      driveBays: entry.driveBays,
+      ...(entry.power !== undefined ? { power: entry.power } : {}),
       xStartMm: Number(xStartMm.toFixed(3)),
       xEndMm: Number(xEndMm.toFixed(3)),
       xMm: Number(xMm.toFixed(3)),
@@ -323,6 +341,10 @@ export function resolveShelfItemPorts(
         ...(coord.maxBandwidthGbps !== undefined
           ? { maxBandwidthGbps: coord.maxBandwidthGbps }
           : {}),
+        ...(coord.outletBank !== undefined ? { outletBank: coord.outletBank } : {}),
+        ...(coord.switched !== undefined ? { switched: coord.switched } : {}),
+        ...(coord.batteryBacked !== undefined ? { batteryBacked: coord.batteryBacked } : {}),
+        ...(coord.surgeProtected !== undefined ? { surgeProtected: coord.surgeProtected } : {}),
       });
     }
   }

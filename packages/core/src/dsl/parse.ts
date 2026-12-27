@@ -87,12 +87,14 @@ import {
   MAX_CARD_PORTS,
   MAX_DEVICE_DEPTH_MM,
   MAX_DEVICES,
+  MAX_DRIVE_BAY_ARRAYS,
   MAX_DRIVE_BAYS,
   MAX_ENCLOSURE_FANS,
   MAX_ENCLOSURE_LABEL_LEN,
   MAX_FAN_DIAMETER_MM,
   MAX_HARDWARE,
   MAX_HEAT_DISSIPATION_BTU_HR,
+  MAX_INPUT_AMPS,
   MAX_INSTALLED_CARDS,
   MAX_INSTALLED_MODULES,
   MAX_MODULE_BAY_SPAN,
@@ -100,6 +102,8 @@ import {
   MAX_MODULE_DIMENSION_MM,
   MAX_MODULE_FORM_FACTORS,
   MAX_MODULE_PORTS,
+  MAX_NOMINAL_VOLTAGE_V,
+  MAX_OUTLET_BANK_LEN,
   MAX_PCIE_GEN,
   MAX_PCIE_LANES,
   MAX_PCIE_SLOTS,
@@ -114,8 +118,13 @@ import {
   MAX_SHELF_LOAD_KG,
   MAX_SIDE_CLEARANCE_MM,
   MAX_SPEED_GBPS,
+  MAX_UPS_BATTERY_WH,
+  MAX_UPS_CAPACITY_VA,
+  MAX_UPS_RUNTIME_MIN,
   MAX_YAML_ALIAS_COUNT,
   MAX_YAML_BYTES,
+  MAX_ZERO_U_PDU_DIMENSION_MM,
+  MAX_ZERO_U_PDU_PORTS,
   MIN_FAN_DIAMETER_MM,
   utf8ByteLength,
   validateImageHref,
@@ -185,7 +194,7 @@ const VALID_HINGE_SIDES: ReadonlySet<string> = new Set(["left", "right", "split"
 const VALID_HW_FACES: ReadonlySet<string> = new Set(["front", "rear", "both"]);
 const VALID_SIDES: ReadonlySet<string> = new Set(["left", "right", "both", "top", "bottom"]);
 const VALID_EXIT_DIRS: ReadonlySet<string> = new Set(["up", "down", "left", "right", "out"]);
-const VALID_DRIVE_FORM_FACTORS: ReadonlySet<string> = new Set(["2.5", "3.5"]);
+const VALID_DRIVE_FORM_FACTORS: ReadonlySet<string> = new Set(["2.5", "3.5", "m.2"]);
 const VALID_DRIVE_ORIENTATIONS: ReadonlySet<string> = new Set(["horizontal", "vertical"]);
 const VALID_DRIVE_INTERFACES: ReadonlySet<string> = new Set(["sata", "sas", "nvme"]);
 const VALID_PCIE_ORIENTATIONS: ReadonlySet<string> = new Set(["horizontal", "vertical"]);
@@ -235,11 +244,14 @@ const VALID_CONNECTORS: ReadonlySet<string> = new Set([
   "usb-c",
   "sata",
   "mini-sas",
+  "c8",
   "c13",
   "c14",
   "c19",
   "c20",
   "nema-5-15",
+  "nema-5-20",
+  "nema-l5-30",
   "usp-rps",
   "dc-barrel",
   "dc-terminal",
@@ -775,6 +787,24 @@ function parsePortCoords(ctx: ParseContext, seqNode: Node | undefined): PortCoor
       "INVALID_PERF_SPEC",
     );
 
+    const outletBankField = readString(ctx, item, ["outletBank", "outlet_bank"]);
+    let outletBank: string | undefined;
+    if (outletBankField.value !== undefined) {
+      if (isValidSafeLabel(outletBankField.value, MAX_OUTLET_BANK_LEN)) {
+        outletBank = outletBankField.value.trim();
+      } else {
+        addError(
+          ctx,
+          "INVALID_OUTLET_BANK",
+          `Field 'outletBank' must be 1..${MAX_OUTLET_BANK_LEN} XML-safe characters without '<', '>', or control characters`,
+          outletBankField.node,
+        );
+      }
+    }
+    const switched = readBoolean(ctx, item, ["switched"]).value;
+    const batteryBacked = readBoolean(ctx, item, ["batteryBacked", "battery_backed"]).value;
+    const surgeProtected = readBoolean(ctx, item, ["surgeProtected", "surge_protected"]).value;
+
     if (portIdField.value !== undefined) {
       ports.push({
         portId: portIdField.value,
@@ -787,6 +817,10 @@ function parsePortCoords(ctx: ParseContext, seqNode: Node | undefined): PortCoor
         ...(maxPowerWatts !== undefined ? { maxPowerWatts } : {}),
         ...(poeWatts !== undefined ? { poeWatts } : {}),
         ...(maxBandwidthGbps !== undefined ? { maxBandwidthGbps } : {}),
+        ...(outletBank !== undefined ? { outletBank } : {}),
+        ...(switched !== undefined ? { switched } : {}),
+        ...(batteryBacked !== undefined ? { batteryBacked } : {}),
+        ...(surgeProtected !== undefined ? { surgeProtected } : {}),
         ...(dxMm !== undefined ? { dxMm } : {}),
         ...(dyMm !== undefined ? { dyMm } : {}),
         ...(nx !== undefined ? { nx } : {}),
@@ -1227,12 +1261,12 @@ function parseSlotDrive(
           addError(
             ctx,
             "INVALID_DRIVE_FORM_FACTOR",
-            `Invalid drive formFactor '${normalized}'; expected '2.5' or '3.5'`,
+            `Invalid drive formFactor '${normalized}'; expected '2.5', '3.5', or 'm.2'`,
             ffNode,
           );
         }
       } else {
-        addError(ctx, "INVALID_TYPE", "Field 'formFactor' must be '2.5' or '3.5'", ffNode);
+        addError(ctx, "INVALID_TYPE", "Field 'formFactor' must be '2.5', '3.5', or 'm.2'", ffNode);
       }
     }
 
@@ -1421,16 +1455,58 @@ function parseDriveBaySlots(
   return slots;
 }
 
-function parseDriveBays(ctx: ParseContext, node: Node | undefined): DriveBayArraySpec | undefined {
-  if (!node) {
+function parseAcceptedDriveFormFactors(
+  ctx: ParseContext,
+  seqNode: Node | undefined,
+): DriveBayFormFactor[] | undefined {
+  if (!seqNode) {
     return undefined;
   }
-  if (!isMap(node)) {
-    addError(ctx, "INVALID_TYPE", "Field 'driveBays' must be a mapping", node);
+  if (!isSeq(seqNode)) {
+    addError(ctx, "INVALID_TYPE", "Field 'acceptedFormFactors' must be a sequence", seqNode);
     return undefined;
   }
+  if (seqNode.items.length === 0 || seqNode.items.length > VALID_DRIVE_FORM_FACTORS.size) {
+    addError(
+      ctx,
+      "INVALID_DRIVE_FORM_FACTOR",
+      `Field 'acceptedFormFactors' must contain 1..${VALID_DRIVE_FORM_FACTORS.size} entries`,
+      seqNode,
+    );
+    return undefined;
+  }
+  const list: DriveBayFormFactor[] = [];
+  const seen = new Set<string>();
+  for (const item of seqNode.items) {
+    if (!isScalar(item) || (typeof item.value !== "string" && typeof item.value !== "number")) {
+      addError(
+        ctx,
+        "INVALID_DRIVE_FORM_FACTOR",
+        "Each 'acceptedFormFactors' entry must be '2.5', '3.5', or 'm.2'",
+        item,
+      );
+      continue;
+    }
+    const normalized = String(item.value);
+    if (!VALID_DRIVE_FORM_FACTORS.has(normalized)) {
+      addError(
+        ctx,
+        "INVALID_DRIVE_FORM_FACTOR",
+        `Invalid drive formFactor '${normalized}'; expected '2.5', '3.5', or 'm.2'`,
+        item,
+      );
+      continue;
+    }
+    if (!seen.has(normalized)) {
+      seen.add(normalized);
+      list.push(normalized as DriveBayFormFactor);
+    }
+  }
+  return list.length > 0 ? list : undefined;
+}
 
-  // Accept string ("2.5" / "3.5") or numeric YAML scalar (2.5 / 3.5)
+function parseSingleDriveBayArray(ctx: ParseContext, node: YAMLMap): DriveBayArraySpec | undefined {
+  // Accept string ("2.5" / "3.5" / "m.2") or numeric YAML scalar (2.5 / 3.5)
   const ffNode = getFieldNode(node, ["formFactor", "form_factor"]);
   let formFactor: DriveBayFormFactor | undefined;
   if (!ffNode) {
@@ -1446,13 +1522,18 @@ function parseDriveBays(ctx: ParseContext, node: Node | undefined): DriveBayArra
       addError(
         ctx,
         "INVALID_DRIVE_FORM_FACTOR",
-        `Invalid drive bay formFactor '${normalized}'; expected '2.5' or '3.5'`,
+        `Invalid drive bay formFactor '${normalized}'; expected '2.5', '3.5', or 'm.2'`,
         ffNode,
       );
     }
   } else {
-    addError(ctx, "INVALID_TYPE", "Field 'formFactor' must be '2.5' or '3.5'", ffNode);
+    addError(ctx, "INVALID_TYPE", "Field 'formFactor' must be '2.5', '3.5', or 'm.2'", ffNode);
   }
+
+  const acceptedFormFactors = parseAcceptedDriveFormFactors(
+    ctx,
+    getFieldNode(node, ["acceptedFormFactors", "accepted_form_factors"]),
+  );
 
   const countField = readNumber(ctx, node, ["count"], true);
   let count: number | undefined;
@@ -1543,6 +1624,36 @@ function parseDriveBays(ctx: ParseContext, node: Node | undefined): DriveBayArra
     }
   }
 
+  const hotSwap = readBoolean(ctx, node, ["hotSwap", "hot_swap"]).value;
+  const dxMm = readBoundedNonNegativeNumber(
+    ctx,
+    node,
+    ["dxMm", "dx_mm"],
+    CLEAR_OPENING_MM,
+    "INVALID_DRIVE_BAY_BOUNDS",
+  );
+  const dyMm = readBoundedNonNegativeNumber(
+    ctx,
+    node,
+    ["dyMm", "dy_mm"],
+    MAX_MODULE_DIMENSION_MM,
+    "INVALID_DRIVE_BAY_BOUNDS",
+  );
+  const widthMm = readBoundedPositiveNumber(
+    ctx,
+    node,
+    ["widthMm", "width_mm"],
+    CLEAR_OPENING_MM,
+    "INVALID_DRIVE_BAY_BOUNDS",
+  );
+  const heightMm = readBoundedPositiveNumber(
+    ctx,
+    node,
+    ["heightMm", "height_mm"],
+    MAX_MODULE_DIMENSION_MM,
+    "INVALID_DRIVE_BAY_BOUNDS",
+  );
+
   const mediaField = readString(ctx, node, ["media"]);
   let media: DriveMediaType | undefined;
   if (mediaField.value !== undefined) {
@@ -1580,11 +1691,17 @@ function parseDriveBays(ctx: ParseContext, node: Node | undefined): DriveBayArra
 
   return {
     formFactor,
+    ...(acceptedFormFactors !== undefined ? { acceptedFormFactors } : {}),
     count,
     ...(rows !== undefined ? { rows } : {}),
     ...(cols !== undefined ? { cols } : {}),
     ...(orientation !== undefined ? { orientation } : {}),
     ...(face !== undefined ? { face } : {}),
+    ...(hotSwap !== undefined ? { hotSwap } : {}),
+    ...(dxMm !== undefined ? { dxMm } : {}),
+    ...(dyMm !== undefined ? { dyMm } : {}),
+    ...(widthMm !== undefined ? { widthMm } : {}),
+    ...(heightMm !== undefined ? { heightMm } : {}),
     ...(media !== undefined ? { media } : {}),
     ...(supportedInterfaces !== undefined ? { supportedInterfaces } : {}),
     ...(maxSpeedGbps !== undefined ? { maxSpeedGbps } : {}),
@@ -1592,6 +1709,47 @@ function parseDriveBays(ctx: ParseContext, node: Node | undefined): DriveBayArra
     ...(pcieLanes !== undefined ? { pcieLanes } : {}),
     ...(slots !== undefined ? { slots } : {}),
   };
+}
+
+function parseDriveBays(
+  ctx: ParseContext,
+  node: Node | undefined,
+): DriveBayArraySpec | readonly DriveBayArraySpec[] | undefined {
+  if (!node) {
+    return undefined;
+  }
+  if (isMap(node)) {
+    return parseSingleDriveBayArray(ctx, node);
+  }
+  if (isSeq(node)) {
+    if (node.items.length === 0) {
+      addError(ctx, "INVALID_DRIVE_BAYS", "Field 'driveBays' sequence must not be empty", node);
+      return undefined;
+    }
+    if (node.items.length > MAX_DRIVE_BAY_ARRAYS) {
+      addError(
+        ctx,
+        "MAX_DRIVE_BAY_ARRAYS_EXCEEDED",
+        `Drive bay array count (${node.items.length}) exceeds maximum of ${MAX_DRIVE_BAY_ARRAYS}`,
+        node,
+      );
+      return undefined;
+    }
+    const arrays: DriveBayArraySpec[] = [];
+    for (const item of node.items) {
+      if (!isMap(item)) {
+        addError(ctx, "INVALID_TYPE", "Each 'driveBays' entry must be a mapping", item);
+        continue;
+      }
+      const parsed = parseSingleDriveBayArray(ctx, item);
+      if (parsed) {
+        arrays.push(parsed);
+      }
+    }
+    return arrays.length > 0 ? arrays : undefined;
+  }
+  addError(ctx, "INVALID_TYPE", "Field 'driveBays' must be a mapping or sequence", node);
+  return undefined;
 }
 
 function parseMountKit(ctx: ParseContext, node: Node | undefined): DeviceMountKitSpec | undefined {
@@ -2342,6 +2500,21 @@ function parseShelfItems(
       }
     }
 
+    const manufacturerField = readString(ctx, item, ["manufacturer"]);
+    let manufacturer: string | undefined;
+    if (manufacturerField.value !== undefined) {
+      if (isValidSafeLabel(manufacturerField.value)) {
+        manufacturer = manufacturerField.value.trim();
+      } else {
+        addError(
+          ctx,
+          "INVALID_SHELF_ITEM_NAME",
+          "Shelf item manufacturer must be 1..64 XML-safe characters without '<', '>', or control characters",
+          manufacturerField.node,
+        );
+      }
+    }
+
     const nameField = readString(ctx, item, ["name"]);
     let name: string | undefined;
     if (nameField.value !== undefined) {
@@ -2438,6 +2611,9 @@ function parseShelfItems(
       "rearImage",
     ]);
 
+    const driveBays = parseDriveBays(ctx, getFieldNode(item, ["driveBays", "drive_bays"]));
+    const power = parseDevicePower(ctx, getFieldNode(item, ["power"]));
+
     const portsNode = getFieldNode(item, ["ports"]);
     let ports: PortCoord[] | undefined;
     if (portsNode) {
@@ -2457,6 +2633,7 @@ function parseShelfItems(
       items.push({
         id: idField.value,
         ...(slug !== undefined ? { slug } : {}),
+        ...(manufacturer !== undefined ? { manufacturer } : {}),
         ...(name !== undefined ? { name } : {}),
         ...(widthMm !== undefined ? { widthMm } : {}),
         ...(heightMm !== undefined ? { heightMm } : {}),
@@ -2467,6 +2644,8 @@ function parseShelfItems(
         ...(face !== undefined ? { face } : {}),
         ...(imageHref !== undefined ? { imageHref } : {}),
         ...(rearImageHref !== undefined ? { rearImageHref } : {}),
+        ...(driveBays !== undefined ? { driveBays } : {}),
+        ...(power !== undefined ? { power } : {}),
         ...(ports !== undefined ? { ports } : {}),
         line: pos.line,
         column: pos.column,
@@ -2530,6 +2709,48 @@ function parseDevicePower(ctx: ParseContext, node: Node | undefined): DevicePowe
     "INVALID_POWER_SPEC",
   );
   const upsBatteryBackup = readBoolean(ctx, node, ["upsBatteryBackup", "ups_battery_backup"]).value;
+  const upsCapacityVa = readBoundedPositiveNumber(
+    ctx,
+    node,
+    ["upsCapacityVa", "ups_capacity_va"],
+    MAX_UPS_CAPACITY_VA,
+    "INVALID_POWER_SPEC",
+  );
+  const upsBatteryWh = readBoundedPositiveNumber(
+    ctx,
+    node,
+    ["upsBatteryWh", "ups_battery_wh"],
+    MAX_UPS_BATTERY_WH,
+    "INVALID_POWER_SPEC",
+  );
+  const upsRuntimeFullLoadMin = readBoundedPositiveNumber(
+    ctx,
+    node,
+    ["upsRuntimeFullLoadMin", "ups_runtime_full_load_min"],
+    MAX_UPS_RUNTIME_MIN,
+    "INVALID_POWER_SPEC",
+  );
+  const upsRuntimeHalfLoadMin = readBoundedPositiveNumber(
+    ctx,
+    node,
+    ["upsRuntimeHalfLoadMin", "ups_runtime_half_load_min"],
+    MAX_UPS_RUNTIME_MIN,
+    "INVALID_POWER_SPEC",
+  );
+  const nominalVoltageV = readBoundedPositiveNumber(
+    ctx,
+    node,
+    ["nominalVoltageV", "nominal_voltage_v"],
+    MAX_NOMINAL_VOLTAGE_V,
+    "INVALID_POWER_SPEC",
+  );
+  const maxInputAmps = readBoundedPositiveNumber(
+    ctx,
+    node,
+    ["maxInputAmps", "max_input_amps"],
+    MAX_INPUT_AMPS,
+    "INVALID_POWER_SPEC",
+  );
 
   return {
     ...(maxPowerWatts !== undefined ? { maxPowerWatts } : {}),
@@ -2539,6 +2760,12 @@ function parseDevicePower(ctx: ParseContext, node: Node | undefined): DevicePowe
     ...(psuHotSwap !== undefined ? { psuHotSwap } : {}),
     ...(heatDissipationBtuHr !== undefined ? { heatDissipationBtuHr } : {}),
     ...(upsBatteryBackup !== undefined ? { upsBatteryBackup } : {}),
+    ...(upsCapacityVa !== undefined ? { upsCapacityVa } : {}),
+    ...(upsBatteryWh !== undefined ? { upsBatteryWh } : {}),
+    ...(upsRuntimeFullLoadMin !== undefined ? { upsRuntimeFullLoadMin } : {}),
+    ...(upsRuntimeHalfLoadMin !== undefined ? { upsRuntimeHalfLoadMin } : {}),
+    ...(nominalVoltageV !== undefined ? { nominalVoltageV } : {}),
+    ...(maxInputAmps !== undefined ? { maxInputAmps } : {}),
   };
 }
 
@@ -2813,6 +3040,55 @@ function parseHardware(
       }
     }
 
+    const slugField = readString(ctx, item, ["slug"]);
+    let slug: string | undefined;
+    if (slugField.value !== undefined) {
+      if (isValidSlug(slugField.value)) {
+        slug = slugField.value;
+      } else {
+        addError(ctx, "INVALID_SLUG", `Invalid hardware slug '${slugField.value}'`, slugField.node);
+      }
+    }
+
+    const heightMm = readBoundedPositiveNumber(
+      ctx,
+      item,
+      ["heightMm", "height_mm"],
+      MAX_ZERO_U_PDU_DIMENSION_MM,
+      "INVALID_HARDWARE_SIZE",
+    );
+    const widthMm = readBoundedPositiveNumber(
+      ctx,
+      item,
+      ["widthMm", "width_mm"],
+      MAX_ZERO_U_PDU_DIMENSION_MM,
+      "INVALID_HARDWARE_SIZE",
+    );
+    const depthMm = readBoundedPositiveNumber(
+      ctx,
+      item,
+      ["depthMm", "depth_mm"],
+      MAX_ZERO_U_PDU_DIMENSION_MM,
+      "INVALID_HARDWARE_SIZE",
+    );
+    const imageHref = validateOptionalImageHref(ctx, item, ["imageHref", "image_href", "image"]);
+    const power = parseDevicePower(ctx, getFieldNode(item, ["power"]));
+
+    const portsNode = getFieldNode(item, ["ports"]);
+    let ports: PortCoord[] | undefined;
+    if (portsNode) {
+      if (isSeq(portsNode) && portsNode.items.length > MAX_ZERO_U_PDU_PORTS) {
+        addError(
+          ctx,
+          "MAX_HARDWARE_PORTS_EXCEEDED",
+          `Hardware port count (${portsNode.items.length}) exceeds maximum of ${MAX_ZERO_U_PDU_PORTS}`,
+          portsNode,
+        );
+      } else {
+        ports = parsePortCoords(ctx, portsNode);
+      }
+    }
+
     const areaMm2 = readNumber(ctx, item, ["areaMm2", "area_mm2"]).value;
     const label = readString(ctx, item, ["label"]).value;
     const color = validateOptionalColor(ctx, item, ["color"]);
@@ -2821,13 +3097,20 @@ function parseHardware(
       items.push({
         id: idField.value,
         kind,
+        ...(slug !== undefined ? { slug } : {}),
         ...(face !== undefined ? { face } : {}),
         ...(uStartField.value !== undefined ? { uStart: uStartField.value } : {}),
         ...(uHeightField.value !== undefined ? { uHeight: uHeightField.value } : {}),
         ...(side !== undefined ? { side } : {}),
+        ...(heightMm !== undefined ? { heightMm } : {}),
+        ...(widthMm !== undefined ? { widthMm } : {}),
+        ...(depthMm !== undefined ? { depthMm } : {}),
         ...(areaMm2 !== undefined ? { areaMm2 } : {}),
         ...(label !== undefined ? { label } : {}),
         ...(color !== undefined ? { color } : {}),
+        ...(imageHref !== undefined ? { imageHref } : {}),
+        ...(power !== undefined ? { power } : {}),
+        ...(ports !== undefined ? { ports } : {}),
         line: pos.line,
         column: pos.column,
       });
@@ -3462,6 +3745,18 @@ function parseRackV1(
     getFieldNode(rootMap, ["hardware", "cable_management", "cableManagement"]),
     uTotal,
   );
+  const deviceIds = new Set(devices.map((d) => d.id));
+  for (const hw of hardware) {
+    if (hw.kind === "pdu-0u" && deviceIds.has(hw.id)) {
+      ctx.diagnostics.push({
+        severity: "error",
+        code: "DUPLICATE_ID",
+        message: `0U PDU hardware id '${hw.id}' collides with device id '${hw.id}'`,
+        line: hw.line ?? 1,
+        column: hw.column ?? 1,
+      });
+    }
+  }
   const cables = parseCables(ctx, getFieldNode(rootMap, ["cables"]));
 
   const hasErrors = ctx.diagnostics.some((d) => d.severity === "error");

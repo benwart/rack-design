@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createDefaultRegistry, resolvePorts } from "../../src/registry/index.js";
 import { routeCables } from "../../src/router/index.js";
 import {
   CABLE_DEFAULTS,
@@ -792,5 +793,74 @@ describe("routeCables (2.5D rack cable channel router)", () => {
     expect((frontXs[2] ?? 0) - (frontXs[1] ?? 0)).toBeGreaterThanOrEqual(13.99);
     // Tightly packed: total spread for 3 cables <= 36mm (not huge 80mm+ callout pills)
     expect((frontXs[2] ?? 0) - (frontXs[0] ?? 0)).toBeLessThanOrEqual(36);
+  });
+
+  it("routes AC power cables from a 0U port-bearing PDU to rear device PSUs with zero errors", () => {
+    const registry = createDefaultRegistry();
+    const rack: RackSpec = {
+      uTotal: 24,
+      widthMm: 800,
+      devices: [
+        {
+          id: "srv-1",
+          slug: "generic-server-1u",
+          uStart: 12,
+          uHeight: 1,
+          face: "front",
+          isFullDepth: true,
+        },
+        {
+          id: "srv-2",
+          slug: "generic-server-1u",
+          uStart: 8,
+          uHeight: 1,
+          face: "front",
+          isFullDepth: true,
+        },
+      ],
+      hardware: [
+        {
+          id: "pdu-right",
+          kind: "pdu-0u",
+          slug: "generic-pdu-0u-24p",
+          face: "rear",
+          side: "right",
+        },
+      ],
+      cables: [
+        {
+          id: "c-pwr-1",
+          type: "power-ac",
+          from: { deviceId: "pdu-right", portId: "out1" },
+          to: { deviceId: "srv-1", portId: "psu1" },
+        },
+        {
+          id: "c-pwr-2",
+          type: "power-ac",
+          from: { deviceId: "pdu-right", portId: "out2" },
+          to: { deviceId: "srv-2", portId: "psu1" },
+        },
+      ],
+    };
+
+    const ports = resolvePorts(rack, registry);
+    expect(ports.get("pdu-right:out1")).toBeDefined();
+    expect(ports.get("pdu-right:out2")).toBeDefined();
+
+    const result = routeCables({
+      rack,
+      ports,
+      hardware: rack.hardware,
+      cables: rack.cables,
+      resolveDeviceMetadata: (slug) => registry.getMetadata(slug),
+      resolveZeroUPdu: (slug) => registry.getZeroUPdu(slug),
+    });
+
+    expect(result.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    expect(result.segments).toHaveLength(2);
+    for (const seg of result.segments) {
+      expect(seg.face).toBe("rear");
+      expect(seg.svgPathD).not.toMatch(/NaN|Infinity/);
+    }
   });
 });

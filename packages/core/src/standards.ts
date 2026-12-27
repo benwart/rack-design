@@ -306,7 +306,7 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     minBendRadiusMm: 48,
     bootClearanceMm: 35,
     defaultColor: "#932b2a",
-    supportedConnectors: ["c13", "c14", "c19", "c20", "nema-5-15"],
+    supportedConnectors: ["c8", "c13", "c14", "c19", "c20", "nema-5-15", "nema-5-20", "nema-l5-30"],
     maxPowerWatts: 2400,
   },
   "power-dc": {

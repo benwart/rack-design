@@ -3,6 +3,7 @@ import {
   BUILTIN_MODULES,
   CLEAR_OPENING_MM,
   createDefaultRegistry,
+  normalizeDriveBayArrays,
   PANEL_WIDTH_MM,
   parseRackYaml,
   RAIL_WIDTH_MM,
@@ -29,7 +30,9 @@ describe("Sub-width devices & carrier tray built-in catalogs", () => {
     expect(tray?.moduleBays?.[0]?.acceptedFormFactors).toContain("mini-module");
 
     expect(registry.getMetadata("generic-router-1u")).toBeDefined();
-    expect(registry.getMetadata("generic-jbod-4u")?.driveBays?.count).toBe(24);
+    expect(
+      normalizeDriveBayArrays(registry.getMetadata("generic-jbod-4u")?.driveBays)[0]?.count,
+    ).toBe(24);
     expect(registry.getMetadata("generic-ups-4u")?.uHeight).toBe(4);
 
     expect(BUILTIN_MODULES.length).toBeGreaterThanOrEqual(2);

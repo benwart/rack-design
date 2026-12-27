@@ -1,5 +1,6 @@
 import { isValidColor, validateImageHref } from "../dsl/validators.js";
 import { type ResolvedCableSpec, resolveCableSpec } from "../registry/cables.js";
+import { normalizeDriveBayArrays } from "../registry/drive-bays.js";
 import { moduleBayMatchesFace, resolveDeviceModuleBays } from "../registry/module-layout.js";
 import { resolveDevicePcieSlots } from "../registry/pcie-layout.js";
 import { resolveRackConfiguration } from "../registry/rack-models.js";
@@ -610,7 +611,7 @@ function renderDeviceOnFace(
   devicePorts: readonly ResolvedPort[],
   portTooltips: ReadonlyMap<string, string>,
   allowHttpsImages: boolean,
-  resolvedDriveBays: DriveBayArraySpec | undefined,
+  resolvedDriveBays: readonly DriveBayArraySpec[],
   resolvedPcieSlots: readonly PcieSlotSpec[],
   resolvedModuleBays: readonly ModuleBaySpec[],
   resolvedShelfGeom: ShelfGeometry | undefined,
@@ -721,7 +722,7 @@ function renderDeviceOnFace(
   }
 
   // Render server drive bays (non-overlapping with device title and rendered ports)
-  if (resolvedDriveBays) {
+  for (const bayArray of resolvedDriveBays) {
     const baysSvg = renderDriveBayArray({
       deviceId: device.id,
       deviceLabel: label,
@@ -733,7 +734,7 @@ function renderDeviceOnFace(
         : panelLeft + PANEL_WIDTH_MM - RAIL_WIDTH_MM,
       deviceTopY: yTop,
       deviceHeightMm: heightMm,
-      driveBays: resolvedDriveBays,
+      driveBays: bayArray,
       facePorts: devicePorts,
       resolveStorageDrive,
     });
@@ -1609,7 +1610,7 @@ export function composeRackSvg(
       .map((d) => {
         const meta = d.slug ? resolveMetadata(d.slug) : undefined;
         const span = resolveDeviceHorizontalSpan(d, panelLeft, meta);
-        const driveBays = d.driveBays ?? meta?.driveBays;
+        const driveBays = normalizeDriveBayArrays(d.driveBays ?? meta?.driveBays);
         const pcieSlots = resolveDevicePcieSlots(d, meta);
         const moduleBays = resolveDeviceModuleBays(d, meta);
         const shelfSpec = resolveDeviceShelf(d, meta);

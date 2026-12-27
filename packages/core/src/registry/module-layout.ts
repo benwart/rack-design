@@ -270,6 +270,10 @@ export function resolveModulePorts(
         ...(coord.maxBandwidthGbps !== undefined
           ? { maxBandwidthGbps: coord.maxBandwidthGbps }
           : {}),
+        ...(coord.outletBank !== undefined ? { outletBank: coord.outletBank } : {}),
+        ...(coord.switched !== undefined ? { switched: coord.switched } : {}),
+        ...(coord.batteryBacked !== undefined ? { batteryBacked: coord.batteryBacked } : {}),
+        ...(coord.surgeProtected !== undefined ? { surgeProtected: coord.surgeProtected } : {}),
       });
     }
   }

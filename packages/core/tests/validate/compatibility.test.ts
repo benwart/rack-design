@@ -916,4 +916,46 @@ cables:
     expect(rendered.routeResult?.segments.some((s) => s.cableId === "c-unknown-warn")).toBe(true);
     expect(rendered.routeResult?.segments.some((s) => s.cableId === "c-unknown-err")).toBe(false);
   });
+
+  it("validates c8, nema-5-20, and nema-l5-30 with power-ac and rejects non-AC cables", () => {
+    for (const conn of ["c8", "nema-5-20", "nema-l5-30"] as const) {
+      const src = makePort({
+        deviceId: "pdu-r",
+        portId: "out1",
+        connector: conn,
+        category: "power",
+      });
+      const dst = makePort({
+        deviceId: "dev-1",
+        portId: "in1",
+        connector: conn,
+        category: "power",
+      });
+
+      expect(
+        validateCableCompatibility(
+          {
+            id: `c-ac-${conn}`,
+            type: "power-ac",
+            from: { deviceId: "pdu-r", portId: "out1" },
+            to: { deviceId: "dev-1", portId: "in1" },
+          },
+          src,
+          dst,
+        ),
+      ).toEqual([]);
+
+      const dcBad = validateCableCompatibility(
+        {
+          id: `c-dc-${conn}`,
+          type: "power-dc",
+          from: { deviceId: "pdu-r", portId: "out1" },
+          to: { deviceId: "dev-1", portId: "in1" },
+        },
+        src,
+        dst,
+      );
+      expect(dcBad.some((d) => d.code === "PORT_CABLE_INCOMPATIBLE")).toBe(true);
+    }
+  });
 });

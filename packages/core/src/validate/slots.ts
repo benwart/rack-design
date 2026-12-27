@@ -4,6 +4,7 @@ import {
   createDefaultRegistry,
   type DeviceRegistry,
   type ModuleBayGeometry,
+  normalizeDriveBayArrays,
   type PcieSlotGeometry,
   RAIL_WIDTH_MM,
   resolveDeviceHorizontalSpan,
@@ -196,19 +197,26 @@ function validateDevicePcieCards(
   }
 }
 
-function validateDeviceDriveBays(
+function formatFormFactor(ff: DriveBayFormFactor): string {
+  return ff === "m.2" ? "M.2" : `${ff}"`;
+}
+
+function validateDriveBayArray(
   rack: RackSpec,
   device: DevicePlacement,
+  ownerId: string,
+  driveBays: DriveBayArraySpec,
   registry: DeviceRegistry,
   diagnostics: Diagnostic[],
 ): void {
-  const metadata = device.slug ? registry.getMetadata(device.slug) : undefined;
-  const driveBays: DriveBayArraySpec | undefined = device.driveBays ?? metadata?.driveBays;
-  if (!driveBays?.slots || driveBays.slots.length === 0) {
+  if (!driveBays.slots || driveBays.slots.length === 0) {
     return;
   }
 
   const face: ViewFace = driveBays.face ?? "front";
+  const accepted: readonly DriveBayFormFactor[] = driveBays.acceptedFormFactors?.length
+    ? driveBays.acceptedFormFactors
+    : [driveBays.formFactor];
 
   for (const slot of driveBays.slots) {
     if (slot.drive === undefined || slot.populated === false || slot.media === "empty") {
@@ -231,20 +239,19 @@ function validateDeviceDriveBays(
     const xOffset = (((slot.bay - 1) % 6) - 2.5) * 28;
     const loc = deviceCenterLocation(rack, device, face, xOffset);
 
-    if (driveFormFactor !== undefined && driveFormFactor !== driveBays.formFactor) {
+    if (driveFormFactor !== undefined && !accepted.includes(driveFormFactor)) {
       const validCaddy =
-        driveFormFactor === "2.5" &&
-        driveBays.formFactor === "3.5" &&
-        adapter === "2.5-to-3.5-caddy";
+        driveFormFactor === "2.5" && accepted.includes("3.5") && adapter === "2.5-to-3.5-caddy";
       if (!validCaddy) {
         const hint =
-          driveFormFactor === "2.5" && driveBays.formFactor === "3.5"
+          driveFormFactor === "2.5" && accepted.includes("3.5")
             ? ' Use adapter: "2.5-to-3.5-caddy" to mount a 2.5" drive in a 3.5" bay.'
             : "";
+        const expectedLabel = accepted.map(formatFormFactor).join("/");
         diagnostics.push({
           severity: "error",
           code: "DRIVE_FORM_FACTOR_INCOMPATIBLE",
-          message: `Drive "${driveLabel}" (${driveFormFactor}") in "${device.id}" bay ${slot.bay} is incompatible with ${driveBays.formFactor}" bay.${hint}`,
+          message: `Drive "${driveLabel}" (${formatFormFactor(driveFormFactor)}) in "${ownerId}" bay ${slot.bay} is incompatible with ${expectedLabel} bay.${hint}`,
           location: loc,
           ...(slot.line !== undefined ? { line: slot.line } : {}),
           ...(slot.column !== undefined ? { column: slot.column } : {}),
@@ -261,7 +268,7 @@ function validateDeviceDriveBays(
       diagnostics.push({
         severity: "error",
         code: "DRIVE_INTERFACE_INCOMPATIBLE",
-        message: `Drive "${driveLabel}" (${driveInterface.toUpperCase()}) in "${device.id}" bay ${slot.bay} is incompatible with backplane interfaces [${driveBays.supportedInterfaces.join(", ")}].`,
+        message: `Drive "${driveLabel}" (${driveInterface.toUpperCase()}) in "${ownerId}" bay ${slot.bay} is incompatible with backplane interfaces [${driveBays.supportedInterfaces.join(", ")}].`,
         location: loc,
         ...(slot.line !== undefined ? { line: slot.line } : {}),
         ...(slot.column !== undefined ? { column: slot.column } : {}),
@@ -276,7 +283,7 @@ function validateDeviceDriveBays(
       diagnostics.push({
         severity: "warning",
         code: "DRIVE_SPEED_MISMATCH",
-        message: `Drive "${driveLabel}" (${driveSpeedGbps} Gbps) in "${device.id}" bay ${slot.bay} exceeds bay maxSpeedGbps of ${driveBays.maxSpeedGbps} Gbps.`,
+        message: `Drive "${driveLabel}" (${driveSpeedGbps} Gbps) in "${ownerId}" bay ${slot.bay} exceeds bay maxSpeedGbps of ${driveBays.maxSpeedGbps} Gbps.`,
         location: loc,
         ...(slot.line !== undefined ? { line: slot.line } : {}),
         ...(slot.column !== undefined ? { column: slot.column } : {}),
@@ -291,7 +298,7 @@ function validateDeviceDriveBays(
       diagnostics.push({
         severity: "warning",
         code: "DRIVE_SPEED_MISMATCH",
-        message: `Drive "${driveLabel}" (PCIe Gen${drivePcieGen}) in "${device.id}" bay ${slot.bay} exceeds bay PCIe Gen${driveBays.pcieGen}.`,
+        message: `Drive "${driveLabel}" (PCIe Gen${drivePcieGen}) in "${ownerId}" bay ${slot.bay} exceeds bay PCIe Gen${driveBays.pcieGen}.`,
         location: loc,
         ...(slot.line !== undefined ? { line: slot.line } : {}),
         ...(slot.column !== undefined ? { column: slot.column } : {}),
@@ -306,11 +313,39 @@ function validateDeviceDriveBays(
       diagnostics.push({
         severity: "warning",
         code: "DRIVE_SPEED_MISMATCH",
-        message: `Drive "${driveLabel}" (x${drivePcieLanes} lanes) in "${device.id}" bay ${slot.bay} exceeds bay x${driveBays.pcieLanes} lanes.`,
+        message: `Drive "${driveLabel}" (x${drivePcieLanes} lanes) in "${ownerId}" bay ${slot.bay} exceeds bay x${driveBays.pcieLanes} lanes.`,
         location: loc,
         ...(slot.line !== undefined ? { line: slot.line } : {}),
         ...(slot.column !== undefined ? { column: slot.column } : {}),
       });
+    }
+  }
+}
+
+function validateDeviceDriveBays(
+  rack: RackSpec,
+  device: DevicePlacement,
+  registry: DeviceRegistry,
+  diagnostics: Diagnostic[],
+): void {
+  const metadata = device.slug ? registry.getMetadata(device.slug) : undefined;
+  for (const driveBays of normalizeDriveBayArrays(device.driveBays ?? metadata?.driveBays)) {
+    validateDriveBayArray(rack, device, device.id, driveBays, registry, diagnostics);
+  }
+
+  if (device.shelfItems && device.shelfItems.length > 0) {
+    for (const item of device.shelfItems) {
+      const catalog = item.slug ? registry.getShelfItem(item.slug) : undefined;
+      for (const driveBays of normalizeDriveBayArrays(item.driveBays ?? catalog?.driveBays)) {
+        validateDriveBayArray(
+          rack,
+          device,
+          `${device.id}/${item.id}`,
+          driveBays,
+          registry,
+          diagnostics,
+        );
+      }
     }
   }
 }

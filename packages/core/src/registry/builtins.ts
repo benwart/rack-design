@@ -12,6 +12,7 @@ import type {
   ShelfItemCatalogSpec,
   StorageDriveSpec,
   ViewFace,
+  ZeroUPduCatalogSpec,
 } from "../types.js";
 
 export interface BuiltinDeviceEntry {
@@ -1780,6 +1781,16 @@ export const BUILTIN_STORAGE_DRIVES: readonly StorageDriveSpec[] = [
     pcieGen: 4,
     pcieLanes: 4,
   },
+  {
+    slug: "generic-ssd-m2-nvme",
+    name: "M.2 NVMe SSD (PCIe Gen4 x4)",
+    formFactor: "m.2",
+    media: "nvme",
+    interface: "nvme",
+    speedGbps: 64,
+    pcieGen: 4,
+    pcieLanes: 4,
+  },
 ];
 
 export const BUILTIN_MODULES: readonly ModuleSpec[] = [
@@ -2035,5 +2046,52 @@ export const BUILTIN_CABLES: readonly CableCatalogSpec[] = [
     minBendRadiusMm: 45,
     unidirectional: true,
     maxBandwidthGbps: 48,
+  },
+];
+
+function buildZeroUPdu24Ports(): PortCoord[] {
+  const inlet: PortCoord = {
+    portId: "inlet",
+    face: "rear",
+    connector: "nema-l5-30",
+    category: "power",
+    direction: "input",
+    maxPowerWatts: 2880,
+    dxMm: 27.5,
+    dyMm: 36,
+    exitDir: "down",
+  };
+  const outlets: PortCoord[] = [];
+  for (let i = 0; i < 24; i++) {
+    outlets.push({
+      portId: `out${i + 1}`,
+      face: "rear",
+      connector: "nema-5-15",
+      category: "power",
+      direction: "output",
+      maxPowerWatts: 1800,
+      outletBank: i < 12 ? "Bank A" : "Bank B",
+      switched: true,
+      dxMm: 27.5,
+      dyMm: Number((95 + i * 56).toFixed(2)),
+    });
+  }
+  return [inlet, ...outlets];
+}
+
+export const BUILTIN_ZERO_U_PDUS: readonly ZeroUPduCatalogSpec[] = [
+  {
+    slug: "generic-pdu-0u-24p",
+    manufacturer: "Generic",
+    name: "0U Vertical 24-Outlet Switched Rack PDU",
+    heightMm: 1485,
+    widthMm: 55,
+    depthMm: 56,
+    power: {
+      maxPowerWatts: 2880,
+      nominalVoltageV: 120,
+      maxInputAmps: 24,
+    },
+    ports: buildZeroUPdu24Ports(),
   },
 ];

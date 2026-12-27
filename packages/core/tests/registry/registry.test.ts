@@ -3,11 +3,18 @@ import {
   BUILTIN_CABLES,
   BUILTIN_DEVICES,
   BUILTIN_RACK_MODELS,
+  BUILTIN_ZERO_U_PDUS,
+  computeRackPowerSummary,
+  computeShelfGeometry,
+  computeZeroUPduGeometry,
   createDefaultRegistry,
   DeviceRegistry,
+  normalizeDriveBayArrays,
   resolveCableSpec,
   resolvePorts,
   resolveRackConfiguration,
+  resolveShelfItems,
+  resolveZeroUPduPorts,
 } from "../../src/registry/index.js";
 import {
   CABLE_DEFAULTS,
@@ -585,5 +592,178 @@ describe("Built-in cable catalog, DeviceRegistry cables, and resolveCableSpec()"
     expect(unknownWithType?.type).toBe("hdmi");
     expect(unknownWithType?.odMm).toBe(CABLE_DEFAULTS.hdmi.odMm);
     expect(unknownWithType?.unidirectional).toBe(false);
+  });
+});
+
+describe("0U PDUs, M.2 drives, driveBay normalization, shelf-item metadata & power rollup", () => {
+  it("preloads generic-pdu-0u-24p and generic-ssd-m2-nvme in createDefaultRegistry()", () => {
+    const registry = createDefaultRegistry();
+    expect(BUILTIN_ZERO_U_PDUS).toHaveLength(1);
+    expect(registry.listZeroUPduSlugs()).toEqual(["generic-pdu-0u-24p"]);
+    const pdu = registry.getZeroUPdu("generic-pdu-0u-24p");
+    expect(pdu).toBeDefined();
+    expect(pdu?.ports).toHaveLength(25);
+    expect(pdu?.power).toEqual({ maxPowerWatts: 2880, nominalVoltageV: 120, maxInputAmps: 24 });
+
+    const m2 = registry.getStorageDrive("generic-ssd-m2-nvme");
+    expect(m2).toMatchObject({
+      formFactor: "m.2",
+      media: "nvme",
+      interface: "nvme",
+      pcieGen: 4,
+      pcieLanes: 4,
+    });
+  });
+
+  it("computes clamped 0U PDU geometry and proportionally scales ports inside shorter racks", () => {
+    const registry = createDefaultRegistry();
+    const catalog = registry.getZeroUPdu("generic-pdu-0u-24p");
+    const rack: RackSpec = {
+      uTotal: 12,
+      widthMm: 600,
+      devices: [],
+      hardware: [{ id: "pdu-r", kind: "pdu-0u", slug: "generic-pdu-0u-24p", side: "right" }],
+      cables: [],
+    };
+    const hw = rack.hardware[0];
+    if (!hw || !catalog) {
+      throw new Error("Expected 0U PDU hardware and catalog");
+    }
+
+    const geom = computeZeroUPduGeometry(rack, hw, catalog);
+    const channelW = sideChannelWidthMm(600);
+    expect(geom.side).toBe("right");
+    expect(geom.widthMm).toBeCloseTo(channelW - 4, 2);
+    expect(geom.heightMm).toBeCloseTo(12 * U_HEIGHT_MM - 8, 2);
+    expect(geom.sourceHeightMm).toBe(1485);
+
+    const pduPorts = resolveZeroUPduPorts(rack, hw, catalog);
+    expect(pduPorts).toHaveLength(25);
+    for (const p of pduPorts) {
+      expect(p.xMm).toBeGreaterThanOrEqual(geom.xMm);
+      expect(p.xMm).toBeLessThanOrEqual(geom.xMm + geom.widthMm);
+      expect(p.yMm).toBeGreaterThanOrEqual(geom.yMm);
+      expect(p.yMm).toBeLessThanOrEqual(geom.yMm + geom.heightMm);
+    }
+
+    const allPorts = resolvePorts(rack, registry);
+    const out1 = allPorts.get("pdu-r:out1");
+    expect(out1).toMatchObject({
+      deviceId: "pdu-r",
+      portId: "out1",
+      face: "rear",
+      connector: "nema-5-15",
+      outletBank: "Bank A",
+      switched: true,
+      exitDir: "left",
+    });
+  });
+
+  it("normalizes driveBay arrays and merges shelf-item manufacturer, driveBays, and power", () => {
+    expect(normalizeDriveBayArrays(undefined)).toEqual([]);
+    const single = { formFactor: "2.5" as const, count: 2 };
+    expect(normalizeDriveBayArrays(single)).toEqual([single]);
+    expect(normalizeDriveBayArrays([single])).toEqual([single]);
+
+    const registry = new DeviceRegistry({ includeBuiltins: true });
+    registry.registerShelfItem({
+      slug: "custom-mini-nas",
+      manufacturer: "Acme",
+      name: "Mini NAS",
+      widthMm: 160,
+      heightMm: 40,
+      power: { maxPowerWatts: 45, nominalVoltageV: 120 },
+      driveBays: { formFactor: "m.2", count: 2 },
+      ports: [],
+    });
+
+    const rack: RackSpec = {
+      uTotal: 6,
+      widthMm: 600,
+      devices: [
+        {
+          id: "shelf-1",
+          slug: "generic-shelf-1u",
+          uStart: 2,
+          uHeight: 1,
+          face: "front",
+          shelfItems: [
+            {
+              id: "nas-a",
+              slug: "custom-mini-nas",
+              power: { maxPowerWatts: 55 },
+            },
+          ],
+        },
+      ],
+      hardware: [],
+      cables: [],
+    };
+    const dev = rack.devices[0];
+    if (!dev) {
+      throw new Error("Expected shelf device");
+    }
+    const shelfGeom = computeShelfGeometry({
+      rack,
+      device: dev,
+      shelf: {},
+      panelLeftMm: sideChannelWidthMm(600),
+    });
+    const resolved = resolveShelfItems({
+      device: dev,
+      shelfGeom,
+      resolveShelfItem: (slug) => registry.getShelfItem(slug),
+    });
+    expect(resolved[0]?.manufacturer).toBe("Acme");
+    expect(resolved[0]?.power).toEqual({ maxPowerWatts: 55, nominalVoltageV: 120 });
+    expect(resolved[0]?.driveBays).toEqual([{ formFactor: "m.2", count: 2 }]);
+  });
+
+  it("aggregates devices, shelf items, and 0U PDUs in computeRackPowerSummary()", () => {
+    const rack: RackSpec = {
+      uTotal: 12,
+      widthMm: 800,
+      devices: [
+        {
+          id: "sw-1",
+          uStart: 10,
+          uHeight: 1,
+          face: "front",
+          power: { maxPowerWatts: 400, poeBudgetWatts: 240, heatDissipationBtuHr: 1200 },
+        },
+        {
+          id: "ups-1",
+          uStart: 1,
+          uHeight: 2,
+          face: "front",
+          power: { upsCapacityVa: 1500, upsBatteryWh: 500, maxPowerWatts: 50 },
+        },
+        {
+          id: "shelf-1",
+          uStart: 4,
+          uHeight: 1,
+          face: "front",
+          shelfItems: [
+            { id: "mini-1", power: { maxPowerWatts: 65, heatDissipationBtuHr: 220 } },
+            { id: "mini-2", power: { maxPowerWatts: 35 } },
+          ],
+        },
+      ],
+      hardware: [{ id: "pdu-r", kind: "pdu-0u", slug: "generic-pdu-0u-24p", side: "right" }],
+      cables: [],
+    };
+
+    const summary = computeRackPowerSummary(rack);
+    expect(summary).toEqual({
+      totalMaxPowerWatts: 400 + 50 + 65 + 35 + 2880,
+      totalPoeBudgetWatts: 240,
+      totalHeatDissipationBtuHr: 1420,
+      totalUpsCapacityVa: 1500,
+      totalUpsBatteryWh: 500,
+      hasUpsBackup: true,
+      deviceCount: 3,
+      shelfItemCount: 2,
+      zeroUPduCount: 1,
+    });
   });
 });

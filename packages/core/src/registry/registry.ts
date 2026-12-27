@@ -7,6 +7,7 @@ import type {
   RackModelSpec,
   ShelfItemCatalogSpec,
   StorageDriveSpec,
+  ZeroUPduCatalogSpec,
 } from "../types.js";
 import {
   BUILTIN_ADD_IN_CARDS,
@@ -15,6 +16,7 @@ import {
   BUILTIN_MODULES,
   BUILTIN_SHELF_ITEMS,
   BUILTIN_STORAGE_DRIVES,
+  BUILTIN_ZERO_U_PDUS,
 } from "./builtins.js";
 import { BUILTIN_RACK_MODELS } from "./rack-models.js";
 
@@ -31,6 +33,7 @@ export class DeviceRegistry {
   private readonly shelfItemsBySlug = new Map<string, ShelfItemCatalogSpec>();
   private readonly rackModelsBySlug = new Map<string, RackModelSpec>();
   private readonly cablesBySlug = new Map<string, CableCatalogSpec>();
+  private readonly zeroUPdusBySlug = new Map<string, ZeroUPduCatalogSpec>();
 
   constructor(options: DeviceRegistryOptions = {}) {
     if (options.includeBuiltins ?? true) {
@@ -55,6 +58,9 @@ export class DeviceRegistry {
       }
       for (const cable of BUILTIN_CABLES) {
         this.registerCable(cable);
+      }
+      for (const pdu of BUILTIN_ZERO_U_PDUS) {
+        this.registerZeroUPdu(pdu);
       }
     }
   }
@@ -91,6 +97,10 @@ export class DeviceRegistry {
     this.cablesBySlug.set(cable.slug, cable);
   }
 
+  registerZeroUPdu(pdu: ZeroUPduCatalogSpec): void {
+    this.zeroUPdusBySlug.set(pdu.slug, pdu);
+  }
+
   getMetadata(slug: string): DeviceMetadata | undefined {
     return this.metadataBySlug.get(slug);
   }
@@ -123,6 +133,10 @@ export class DeviceRegistry {
     return this.cablesBySlug.get(slug);
   }
 
+  getZeroUPdu(slug: string): ZeroUPduCatalogSpec | undefined {
+    return this.zeroUPdusBySlug.get(slug);
+  }
+
   listSlugs(): readonly string[] {
     const slugs = new Set<string>([...this.metadataBySlug.keys(), ...this.overlaysBySlug.keys()]);
     return [...slugs].sort();
@@ -150,6 +164,10 @@ export class DeviceRegistry {
 
   listCableSlugs(): readonly string[] {
     return [...this.cablesBySlug.keys()].sort();
+  }
+
+  listZeroUPduSlugs(): readonly string[] {
+    return [...this.zeroUPdusBySlug.keys()].sort();
   }
 }
 

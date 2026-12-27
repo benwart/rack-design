@@ -10,10 +10,10 @@ import {
 } from "../../src/index.js";
 
 describe("PCIe add-in card & storage drive built-in catalogs", () => {
-  it("registers all 6 generic add-in cards and 5 generic storage drives in the default registry", () => {
+  it("registers all 6 generic add-in cards and 6 generic storage drives in the default registry", () => {
     const registry = createDefaultRegistry();
     expect(BUILTIN_ADD_IN_CARDS.length).toBe(6);
-    expect(BUILTIN_STORAGE_DRIVES.length).toBe(5);
+    expect(BUILTIN_STORAGE_DRIVES.length).toBe(6);
 
     const cardSlugs = [
       "generic-nic-2x10g-sfp+",
@@ -35,6 +35,7 @@ describe("PCIe add-in card & storage drive built-in catalogs", () => {
       "generic-ssd-2.5-sata",
       "generic-ssd-2.5-sas",
       "generic-ssd-2.5-nvme",
+      "generic-ssd-m2-nvme",
     ];
     for (const slug of driveSlugs) {
       const drive = registry.getStorageDrive(slug);
@@ -124,10 +125,11 @@ cables:
     const srv = parsed.spec?.devices[0];
     expect(srv?.pcieSlots?.[2]?.height).toBe("low-profile");
     expect(srv?.cards?.length).toBe(2);
-    expect(srv?.driveBays?.supportedInterfaces).toEqual(["sata", "sas"]);
-    expect(srv?.driveBays?.maxSpeedGbps).toBe(12);
-    expect(srv?.driveBays?.slots?.[0]?.drive).toBe("generic-hdd-3.5-sas");
-    expect(srv?.driveBays?.slots?.[1]?.drive).toEqual({
+    const srvBays = Array.isArray(srv?.driveBays) ? srv.driveBays[0] : srv?.driveBays;
+    expect(srvBays?.supportedInterfaces).toEqual(["sata", "sas"]);
+    expect(srvBays?.maxSpeedGbps).toBe(12);
+    expect(srvBays?.slots?.[0]?.drive).toBe("generic-hdd-3.5-sas");
+    expect(srvBays?.slots?.[1]?.drive).toEqual({
       slug: "generic-ssd-2.5-sata",
       adapter: "2.5-to-3.5-caddy",
     });
@@ -632,5 +634,75 @@ devices:
     const bayMatch = svg.match(/<g data-drive-bay-array="[^"]*"[^>]*>[\s\S]*?<\/g><\/g>/);
     expect(bayMatch?.[0]).toBeDefined();
     expect(bayMatch?.[0]).not.toContain("<title>");
+  });
+});
+
+describe("M.2, combo acceptedFormFactors, multi-array & shelf-item drive bay validation", () => {
+  it("validates M.2 bays, combo 3.5/2.5 bays, multi-array devices, and shelf-item driveBays", () => {
+    const parsed = parseRackYaml(`
+uTotal: 8
+widthMm: 800
+devices:
+  - id: nas-combo
+    uStart: 4
+    uHeight: 2
+    face: front
+    isFullDepth: true
+    driveBays:
+      - formFactor: "3.5"
+        acceptedFormFactors: ["3.5", "2.5"]
+        count: 3
+        supportedInterfaces: [sata, sas]
+        slots:
+          - bay: 1
+            drive: generic-hdd-3.5-sas
+          - bay: 2
+            drive: generic-ssd-2.5-sata
+          - bay: 3
+            drive: generic-ssd-m2-nvme
+      - formFactor: m.2
+        count: 2
+        face: rear
+        supportedInterfaces: [nvme]
+        slots:
+          - bay: 1
+            drive: generic-ssd-m2-nvme
+          - bay: 2
+            drive: generic-ssd-2.5-sata
+  - id: shelf-1
+    slug: generic-shelf-1u
+    uStart: 2
+    uHeight: 1
+    face: front
+    shelfItems:
+      - id: mini-nas
+        widthMm: 160
+        heightMm: 40
+        driveBays:
+          formFactor: m.2
+          count: 2
+          supportedInterfaces: [nvme]
+          slots:
+            - bay: 1
+              drive: generic-ssd-m2-nvme
+            - bay: 2
+              drive: generic-hdd-3.5-sas
+`);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.spec) {
+      return;
+    }
+
+    const diags = validateDeviceSlots(parsed.spec);
+    const ffErrors = diags.filter((d) => d.code === "DRIVE_FORM_FACTOR_INCOMPATIBLE");
+    // 1) M.2 in combo 3.5"/2.5" bay, 2) 2.5" in M.2 bay, 3) 3.5" in shelf-item M.2 bay
+    expect(ffErrors).toHaveLength(3);
+    expect(ffErrors.some((d) => d.message.includes('(M.2) in "nas-combo" bay 3'))).toBe(true);
+    expect(ffErrors.some((d) => d.message.includes("with M.2 bay"))).toBe(true);
+    expect(ffErrors.some((d) => d.message.includes('"shelf-1/mini-nas" bay 2'))).toBe(true);
+    // Ensure M.2 is never formatted as 'm.2"'
+    for (const err of ffErrors) {
+      expect(err.message).not.toContain('m.2"');
+    }
   });
 });

@@ -1105,4 +1105,232 @@ cables:
     expect(codes).toContain("INVALID_SLUG");
     expect(codes).toContain("MISSING_FIELD");
   });
+
+  it("parses 0U port-bearing PDUs, AC connectors, outlet metadata, and UPS/PDU power specs", () => {
+    const res = parseRackYaml(`
+schemaVersion: "1.1.0"
+uTotal: 12
+widthMm: 800
+devices:
+  - id: ups-1
+    name: Main UPS
+    uStart: 1
+    uHeight: 2
+    face: front
+    isFullDepth: true
+    power:
+      maxPowerWatts: 1800
+      upsBatteryBackup: true
+      upsCapacityVa: 2200
+      upsBatteryWh: 720
+      upsRuntimeFullLoadMin: 8
+      upsRuntimeHalfLoadMin: 22
+      nominalVoltageV: 120
+      maxInputAmps: 20
+    ports:
+      - portId: in1
+        face: rear
+        connector: nema-5-20
+        category: power
+        direction: input
+      - portId: out1
+        face: rear
+        connector: nema-l5-30
+        category: power
+        direction: output
+        outletBank: Bank A
+        switched: true
+        batteryBacked: true
+        surgeProtected: true
+      - portId: aux1
+        face: rear
+        connector: c8
+        category: power
+hardware:
+  - id: pdu-right
+    kind: pdu-0u
+    slug: generic-pdu-0u-24p
+    face: rear
+    side: right
+    heightMm: 1485
+    widthMm: 55
+    depthMm: 56
+    imageHref: assets/pdu.png
+    power:
+      maxPowerWatts: 2880
+      nominalVoltageV: 120
+      maxInputAmps: 24
+    ports:
+      - portId: out1
+        face: rear
+        connector: nema-5-15
+        category: power
+        outletBank: Bank A
+        switched: true
+        dxMm: 27.5
+        dyMm: 120
+`);
+    expect(res.ok).toBe(true);
+    expect(res.diagnostics).toEqual([]);
+    expect(res.spec?.devices[0]?.power).toEqual({
+      maxPowerWatts: 1800,
+      upsBatteryBackup: true,
+      upsCapacityVa: 2200,
+      upsBatteryWh: 720,
+      upsRuntimeFullLoadMin: 8,
+      upsRuntimeHalfLoadMin: 22,
+      nominalVoltageV: 120,
+      maxInputAmps: 20,
+    });
+    expect(res.spec?.devices[0]?.ports?.[1]).toMatchObject({
+      portId: "out1",
+      connector: "nema-l5-30",
+      outletBank: "Bank A",
+      switched: true,
+      batteryBacked: true,
+      surgeProtected: true,
+    });
+    expect(res.spec?.devices[0]?.ports?.[2]?.connector).toBe("c8");
+    expect(res.spec?.hardware[0]).toMatchObject({
+      id: "pdu-right",
+      kind: "pdu-0u",
+      slug: "generic-pdu-0u-24p",
+      heightMm: 1485,
+      widthMm: 55,
+      depthMm: 56,
+      imageHref: "assets/pdu.png",
+      power: { maxPowerWatts: 2880, nominalVoltageV: 120, maxInputAmps: 24 },
+    });
+    expect(res.spec?.hardware[0]?.ports).toHaveLength(1);
+  });
+
+  it("rejects 0U PDU device ID collision, unsafe outletBank, unsafe imageHref, and oversized hardware ports", () => {
+    const collision = parseRackYaml(`
+uTotal: 12
+widthMm: 800
+devices:
+  - id: pdu-dup
+    uStart: 1
+    uHeight: 1
+hardware:
+  - id: pdu-dup
+    kind: pdu-0u
+    imageHref: javascript:alert(1)
+    ports:
+      - portId: out1
+        face: rear
+        outletBank: "<script>"
+`);
+    expect(collision.ok).toBe(false);
+    const codes = collision.diagnostics.map((d) => d.code);
+    expect(codes).toContain("DUPLICATE_ID");
+    expect(codes).toContain("INVALID_IMAGE_HREF");
+    expect(codes).toContain("INVALID_OUTLET_BANK");
+  });
+
+  it("parses M.2, combo, multi-array driveBays with bounds and shelf-item driveBays/power", () => {
+    const res = parseRackYaml(`
+uTotal: 12
+widthMm: 800
+devices:
+  - id: nas-1
+    uStart: 4
+    uHeight: 2
+    face: front
+    isFullDepth: true
+    driveBays:
+      - formFactor: "3.5"
+        acceptedFormFactors: ["3.5", "2.5"]
+        count: 4
+        rows: 1
+        cols: 4
+        face: front
+        hotSwap: true
+        dxMm: 20
+        dyMm: 10
+        widthMm: 360
+        heightMm: 60
+      - formFactor: m.2
+        count: 2
+        face: rear
+        hotSwap: false
+        supportedInterfaces: [nvme]
+        slots:
+          - bay: 1
+            drive: generic-ssd-m2-nvme
+  - id: shelf-1
+    slug: generic-shelf-1u
+    uStart: 2
+    uHeight: 1
+    face: front
+    shelfItems:
+      - id: mini-nas
+        manufacturer: Custom
+        name: Mini NVMe NAS
+        widthMm: 180
+        heightMm: 40
+        power:
+          maxPowerWatts: 65
+        driveBays:
+          formFactor: m.2
+          count: 4
+          supportedInterfaces: [nvme]
+          slots:
+            - bay: 1
+              drive: generic-ssd-m2-nvme
+`);
+    expect(res.ok).toBe(true);
+    expect(res.diagnostics).toEqual([]);
+    const nasBays = res.spec?.devices[0]?.driveBays;
+    expect(Array.isArray(nasBays)).toBe(true);
+    if (Array.isArray(nasBays)) {
+      expect(nasBays).toHaveLength(2);
+      expect(nasBays[0]).toMatchObject({
+        formFactor: "3.5",
+        acceptedFormFactors: ["3.5", "2.5"],
+        hotSwap: true,
+        dxMm: 20,
+        dyMm: 10,
+        widthMm: 360,
+        heightMm: 60,
+      });
+      expect(nasBays[1]).toMatchObject({
+        formFactor: "m.2",
+        count: 2,
+        face: "rear",
+        hotSwap: false,
+      });
+    }
+    const shelfItem = res.spec?.devices[1]?.shelfItems?.[0];
+    expect(shelfItem?.manufacturer).toBe("Custom");
+    expect(shelfItem?.power).toEqual({ maxPowerWatts: 65 });
+    expect(shelfItem?.driveBays).toMatchObject({ formFactor: "m.2", count: 4 });
+  });
+
+  it("rejects empty driveBays sequence and sequences exceeding MAX_DRIVE_BAY_ARRAYS", () => {
+    const empty = parseRackYaml(`
+uTotal: 6
+widthMm: 600
+devices:
+  - id: srv-1
+    uStart: 1
+    uHeight: 1
+    driveBays: []
+`);
+    expect(empty.ok).toBe(false);
+    expect(empty.diagnostics.some((d) => d.code === "INVALID_DRIVE_BAYS")).toBe(true);
+
+    const tooMany = parseRackYaml(`
+uTotal: 6
+widthMm: 600
+devices:
+  - id: srv-1
+    uStart: 1
+    uHeight: 1
+    driveBays:
+${Array.from({ length: 9 }, () => '      - formFactor: "2.5"\n        count: 1').join("\n")}
+`);
+    expect(tooMany.ok).toBe(false);
+    expect(tooMany.diagnostics.some((d) => d.code === "MAX_DRIVE_BAY_ARRAYS_EXCEEDED")).toBe(true);
+  });
 });

@@ -32,6 +32,7 @@ import {
   type ResolvedDeviceHorizontalSpan,
   resolveDeviceHorizontalSpan,
 } from "./subwidth-layout.js";
+import { resolveZeroUPduPorts } from "./zero-u-pdu-layout.js";
 
 const EDGE_MARGIN_MM = 28;
 
@@ -89,6 +90,10 @@ function synthesizeCoordsFromMetadata(
         ...(spec.maxPowerWatts !== undefined ? { maxPowerWatts: spec.maxPowerWatts } : {}),
         ...(spec.poeWatts !== undefined ? { poeWatts: spec.poeWatts } : {}),
         ...(spec.maxBandwidthGbps !== undefined ? { maxBandwidthGbps: spec.maxBandwidthGbps } : {}),
+        ...(spec.outletBank !== undefined ? { outletBank: spec.outletBank } : {}),
+        ...(spec.switched !== undefined ? { switched: spec.switched } : {}),
+        ...(spec.batteryBacked !== undefined ? { batteryBacked: spec.batteryBacked } : {}),
+        ...(spec.surgeProtected !== undefined ? { surgeProtected: spec.surgeProtected } : {}),
         dxMm: Number(dxMm.toFixed(2)),
         ny: 0.5,
         exitDir: "out",
@@ -173,6 +178,10 @@ function resolveCoord(
     ...(coord.maxPowerWatts !== undefined ? { maxPowerWatts: coord.maxPowerWatts } : {}),
     ...(coord.poeWatts !== undefined ? { poeWatts: coord.poeWatts } : {}),
     ...(coord.maxBandwidthGbps !== undefined ? { maxBandwidthGbps: coord.maxBandwidthGbps } : {}),
+    ...(coord.outletBank !== undefined ? { outletBank: coord.outletBank } : {}),
+    ...(coord.switched !== undefined ? { switched: coord.switched } : {}),
+    ...(coord.batteryBacked !== undefined ? { batteryBacked: coord.batteryBacked } : {}),
+    ...(coord.surgeProtected !== undefined ? { surgeProtected: coord.surgeProtected } : {}),
   };
 }
 
@@ -270,6 +279,16 @@ export function resolvePorts(
           }
         }
       }
+    }
+  }
+
+  for (const hw of rack.hardware) {
+    if (hw.kind !== "pdu-0u") {
+      continue;
+    }
+    const catalog = hw.slug ? registry.getZeroUPdu(hw.slug) : undefined;
+    for (const port of resolveZeroUPduPorts(rack, hw, catalog)) {
+      resolved.set(port.key, port);
     }
   }
 

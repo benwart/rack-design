@@ -50,6 +50,9 @@ export function renderRack(yamlSource: string, options: RenderRackOptions = {}):
   const resolveCable =
     options.resolveCable ??
     (options.registry ? (slug: string) => options.registry?.getCable(slug) : undefined);
+  const resolveZeroUPdu =
+    options.resolveZeroUPdu ??
+    (options.registry ? (slug: string) => options.registry?.getZeroUPdu(slug) : undefined);
 
   const routeResult =
     options.routeResult ??
@@ -61,6 +64,7 @@ export function renderRack(yamlSource: string, options: RenderRackOptions = {}):
       ...(resolveDeviceMetadata ? { resolveDeviceMetadata } : {}),
       ...(resolveRackModel ? { resolveRackModel } : {}),
       ...(resolveCable ? { resolveCable } : {}),
+      ...(resolveZeroUPdu ? { resolveZeroUPdu } : {}),
     });
 
   const svg = composeRackSvg(spec, ports, {
@@ -68,6 +72,7 @@ export function renderRack(yamlSource: string, options: RenderRackOptions = {}):
     ...(resolveDeviceMetadata ? { resolveDeviceMetadata } : {}),
     ...(resolveRackModel ? { resolveRackModel } : {}),
     ...(resolveCable ? { resolveCable } : {}),
+    ...(resolveZeroUPdu ? { resolveZeroUPdu } : {}),
     ...(options.registry && !options.resolveAddInCard
       ? { resolveAddInCard: (slug) => options.registry?.getAddInCard(slug) }
       : {}),
