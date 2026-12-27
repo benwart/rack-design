@@ -345,3 +345,200 @@ cables:
     to: srv-tight:psu1
     label: Tight Rear Power
 ```
+
+## Pro-AV, Cable Length & Slack Diagnostics Reference
+
+| Code | Severity | Cause | Fix |
+| :--- | :---: | :--- | :--- |
+| `SIGNAL_LEVEL_MISMATCH` | `error` | Speaker-level cable (`audio-speaker`) or `speakon` port wired directly to a `mic` or `line` port | Connect speaker outputs only to passive loudspeaker loads or speaker-level inputs |
+| `IMPEDANCE_MISMATCH` | `warning` | Cable characteristic impedance mismatches port impedance (e.g. 50Ω RF `coax` on 75Ω SDI `bnc`, or non-110Ω cable on AES/EBU) | Match impedance: 75Ω `sdi-3g`/`sdi-12g`/`sync-coax` for video, 50Ω `coax` for RF, 110Ω `audio-aes-ebu` for AES3 |
+| `SDI_STANDARD_MISMATCH` | `warning` | Port `sdiStandard` (`6g-sdi`/`12g-sdi`) exceeds the cable's rated SDI standard (e.g. `sdi-3g`) | Upgrade to `sdi-12g` 75Ω coax rated for 12G-SDI bandwidth |
+| `DMX_MIC_CABLE_MISMATCH` | `warning` | Standard microphone cable (`audio-xlr`) used on a 120Ω DMX512 / `xlr-5` lighting port | Replace with 120Ω `dmx` cable (ANSI E1.11) to avoid signal reflections |
+| `PHANTOM_POWER_HAZARD` | `warning` | Port with `phantomPower48v: true` wired directly to an unbalanced (`ts`/`rca`/`balanced: false`) or AES/EBU digital endpoint | Disable +48V phantom power or insert an isolation transformer / DI box |
+| `AES50_UNSHIELDED_WARNING` | `warning` | `avProtocol: "aes50"` port wired with unshielded twisted-pair (`cat6`, `cat6a-utp`, `cat6-slim`) | Use shielded `cat6a-shielded` with `ethercon` shells bonded to chassis ground |
+| `BALANCED_UNBALANCED_MISMATCH` | `warning` | Balanced port/cable connected directly to an unbalanced (`ts`/`rca`/`balanced: false`) endpoint without an adapter | Use a balanced-to-unbalanced transformer, DI box, or explicit adapter |
+| `CABLE_DISTANCE_EXCEEDED` | `warning` | Explicit cable length exceeds the maximum rated distance for that cable type or protocol (e.g. passive HDMI `> 15 m`, `sdi-12g` `> 80 m`, AES50 `> 80 m`, Cat6/6A `> 100 m`, DMX `> 300 m`) | Shorten the run, switch to active optical (`unidirectional: true`) or fiber (`fiber-os2`, `smpte-fiber`), or add a repeater |
+| `CABLE_LENGTH_TOO_SHORT` | `error` | Explicit cable length is shorter than the computed 3D routed path length | Increase explicit `length` / `lengthMm` or omit it to auto-snap to the next commercial length |
+| `SERVICE_LOOP_INSUFFICIENT` | `warning` | Explicit cable reaches the destination, but total slack is below the required factory or field service loop | Choose the next commercial ladder step or increase `length` to cover `routedLengthMm + serviceLoopMm` |
+| `EXCESS_SLACK_UNMANAGED` | `warning` | Explicit cable has `> 600 mm` excess slack and no eligible slack manager (`slack-spool`, `lacing-bar`, duct, or D-ring) exists on that face | Use a shorter patch cord or add a `slack-spool` / `lacing-bar` / vertical duct on that face |
+| `SLACK_BEND_RADIUS_VIOLATION` | `warning` | Allocated slack manager width is narrower than `2 × minBendRadiusMm` for the cable | Move slack to a wider `slack-spool` or vertical duct meeting the cable's minimum bend radius |
+| `ZIP_TIE_ON_SENSITIVE_CABLE` | `warning` | Sensitive cable (`cat6*`, fiber, DAC, coax, SDI, SMPTE fiber) passes through a `zip-tie` pinched corridor | Replace `zip-tie` with `velcro` hook-and-loop straps to prevent jacket crushing and return-loss degradation |
+| `MISSING_VELCRO_SUPPORT` | `warning` | Explicit excess slack (`> 600 mm`) or `rack.serviceLoopPolicy` is set, but no `velcro`, `lacing-bar`, or `slack-spool` exists on that face | Add `velcro`, `lacing-bar`, or `slack-spool` hardware on the affected rack face |
+
+## Pro-AV Signal & Cabling Hazards
+
+Wiring Pro-AV production equipment with mismatched impedances, under-rated SDI coax, microphone cable on DMX512, unshielded UTP on AES50, +48V phantom power into unbalanced/AES3 endpoints, or speaker-level outputs into line inputs triggers domain-specific AV diagnostics (`SIGNAL_LEVEL_MISMATCH`, `IMPEDANCE_MISMATCH`, `SDI_STANDARD_MISMATCH`, `DMX_MIC_CABLE_MISMATCH`, `PHANTOM_POWER_HAZARD`, `AES50_UNSHIELDED_WARNING`, and `BALANCED_UNBALANCED_MISMATCH`).
+
+```rack
+schemaVersion: "1.1.0"
+name: Pro-AV Signal & Cabling Hazards Demo
+model: generic-open-cabinet
+uTotal: 10
+widthMm: 800
+depthMm: 1000
+devices:
+  - id: diag-av-rtr
+    name: 1U 12G-SDI Router
+    slug: generic-av-video-router-1u
+    uStart: 10
+    uHeight: 1
+    face: front
+  - id: diag-av-sw
+    name: 2U 12G-SDI Switcher
+    slug: generic-av-video-switcher-2u
+    uStart: 8
+    uHeight: 2
+    face: front
+  - id: diag-av-mix
+    name: 3U Audio Mixer
+    slug: generic-av-audio-mixer-3u
+    uStart: 5
+    uHeight: 3
+    face: front
+  - id: diag-av-dmx
+    name: 1U DMX Node
+    slug: generic-av-dmx-node-1u
+    uStart: 4
+    uHeight: 1
+    face: front
+  - id: diag-av-stage
+    name: Custom AV Test Endpoints
+    uStart: 2
+    uHeight: 1
+    face: front
+    ports:
+      - portId: unbal-out
+        face: rear
+        connector: xlr-3
+        category: audio
+        direction: output
+        signalLevel: line
+        balanced: false
+        dxMm: 80
+        dyMm: 22
+      - portId: dmx-xlr3-in
+        face: rear
+        connector: xlr-3
+        category: lighting
+        direction: input
+        impedanceOhms: 120
+        signalLevel: dmx
+        avProtocol: dmx
+        dxMm: 140
+        dyMm: 22
+      - portId: spk-out
+        face: rear
+        connector: xlr-3
+        category: audio
+        direction: output
+        signalLevel: speaker
+        dxMm: 200
+        dyMm: 22
+      - portId: aes50-peer
+        face: rear
+        connector: ethercon
+        category: data
+        avProtocol: aes50
+        maxSpeedGbps: 1
+        dxMm: 280
+        dyMm: 22
+cables:
+  - id: c-diag-sdi-3g
+    type: sdi-3g
+    from: diag-av-rtr:sdi-out-1
+    to: diag-av-sw:sdi-in-1
+    label: 3G Cable on 12G-SDI Port
+  - id: c-diag-rf-on-sdi
+    type: coax
+    from: diag-av-rtr:sdi-out-2
+    to: diag-av-sw:sdi-in-2
+    label: 50 Ohm RF on 75 Ohm SDI
+  - id: c-diag-dmx-mic
+    type: audio-xlr
+    from: diag-av-mix:out-2
+    to: diag-av-stage:dmx-xlr3-in
+    label: Mic Cable on DMX Port
+  - id: c-diag-spk-line
+    type: audio-xlr
+    from: diag-av-stage:spk-out
+    to: diag-av-sw:audio-in-1
+    label: Speaker Level into Line In
+  - id: c-diag-phantom-unbal
+    type: audio-xlr
+    from: diag-av-mix:in-1
+    to: diag-av-stage:unbal-out
+    label: 48V Phantom + Unbalanced
+  - id: c-diag-aes50-utp
+    type: cat6a-utp
+    from: diag-av-mix:aes50-a
+    to: diag-av-stage:aes50-peer
+    label: Unshielded UTP on AES50
+```
+
+## Cable Length, Service Loop, Slack & Distance Violations
+
+Explicit cable lengths that fall short of the routed path (`CABLE_LENGTH_TOO_SHORT`), leave insufficient connector-replacement service loop (`SERVICE_LOOP_INSUFFICIENT`), create unmanaged excess slack without velcro or spool hardware (`EXCESS_SLACK_UNMANAGED`, `MISSING_VELCRO_SUPPORT`), exceed rated run distance (`CABLE_DISTANCE_EXCEEDED`), or route sensitive copper/fiber through a `zip-tie` corridor (`ZIP_TIE_ON_SENSITIVE_CABLE`) are caught automatically.
+
+```rack
+schemaVersion: "1.1.0"
+name: Cable Length, Service Loop, Slack & Distance Violations Demo
+model: generic-open-cabinet
+uTotal: 8
+widthMm: 800
+depthMm: 1000
+serviceLoopPolicy:
+  factoryMm: 150
+  fieldMm: 350
+devices:
+  - id: diag-len-patch
+    name: 24P Patch Panel
+    slug: generic-patch-panel-24p
+    uStart: 8
+    uHeight: 1
+    face: front
+  - id: diag-len-sw
+    name: Core 24P Switch
+    slug: generic-switch-24p-poe
+    uStart: 2
+    uHeight: 1
+    face: front
+    isFullDepth: true
+hardware:
+  - id: diag-len-ziptie
+    kind: zip-tie
+    face: front
+    side: left
+    label: Zip-Tie Pinch Point
+cables:
+  - id: c-diag-too-short
+    type: cat6
+    from: diag-len-patch:p1
+    to: diag-len-sw:eth1
+    length: 150mm
+    label: Too Short (150mm)
+  - id: c-diag-loop-short
+    type: cat6
+    from: diag-len-patch:p2
+    to: diag-len-sw:eth2
+    length: 750mm
+    serviceLoopMm: 450
+    label: Insufficient Service Loop
+  - id: c-diag-excess-slack
+    type: cat6
+    from: diag-len-patch:p3
+    to: diag-len-sw:eth3
+    length: 3m
+    label: Unmanaged Excess Slack
+  - id: c-diag-over-dist
+    type: cat6a-utp
+    from: diag-len-sw:eth24
+    to:
+      external: true
+      label: Far Building MDF
+      exit: bottom
+      connector: rj45
+    length: 125m
+    lengthMode: custom
+    termination: field
+    label: 125m Cat6A (>100m Max)
+```

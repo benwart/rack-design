@@ -1653,3 +1653,303 @@ cables:
     to: shelf-edge-2u:mini-nas-1/psu-c8
     label: Edge NAS Figure-8 AC
 ```
+
+## Church Broadcast & Live AV Production Rack
+
+A 12U 800mm church broadcast and live production rack combining all six built-in generic AV devices — a **2U 4K 12G-SDI video switcher** (`generic-av-video-switcher-2u`), **1U 12x12 SDI router** (`generic-av-video-router-1u`), **3U digital audio mixer** (`generic-av-audio-mixer-3u`), **1U quad wireless mic receiver** (`generic-av-wireless-rx-1u`), **1U 4-universe DMX/sACN node** (`generic-av-dmx-node-1u`), and **1U sequenced AV power conditioner** (`generic-av-power-conditioner-1u`) — paired with a **24-bay keystone I/O panel** populated with 12G-SDI BNC, XLR-3, HDMI, and etherCON keystones, rear lacing bar and velcro support, and custom external runs to off-rack production gear (**Stage Box A**, **PTZ Cam 1**, **FOH Console**, and **Sanctuary Lighting Truss**) with **0 errors and 0 warnings**.
+
+```rack
+schemaVersion: "1.1.0"
+name: Church Broadcast & Live AV Production Rack (800mm)
+model: generic-open-cabinet
+uTotal: 12
+widthMm: 800
+depthMm: 1000
+devices:
+  - id: av-io-panel
+    name: 1U Broadcast Keystone I/O Panel
+    slug: generic-keystone-patch-panel-24
+    uStart: 12
+    uHeight: 1
+    face: front
+    modules:
+      - bays: "ks-1..ks-4"
+        slug: keystone-bnc-sdi
+      - bays: "ks-5..ks-8"
+        slug: keystone-xlr-3
+      - bays: "ks-9..ks-10"
+        slug: keystone-hdmi
+      - bays: "ks-11..ks-14"
+        slug: keystone-ethercon
+  - id: av-router-1u
+    name: 1U 12x12 12G-SDI Video Router
+    slug: generic-av-video-router-1u
+    uStart: 10
+    uHeight: 1
+    face: front
+  - id: av-switcher-2u
+    name: 2U 4K 12G-SDI Production Switcher
+    slug: generic-av-video-switcher-2u
+    uStart: 8
+    uHeight: 2
+    face: front
+  - id: av-mixer-3u
+    name: 3U Digital Rack Audio Mixer
+    slug: generic-av-audio-mixer-3u
+    uStart: 5
+    uHeight: 3
+    face: front
+  - id: av-wireless-1u
+    name: 1U Quad Wireless Mic Receiver
+    slug: generic-av-wireless-rx-1u
+    uStart: 4
+    uHeight: 1
+    face: front
+  - id: av-dmx-1u
+    name: 1U 4-Universe DMX / sACN Node
+    slug: generic-av-dmx-node-1u
+    uStart: 3
+    uHeight: 1
+    face: front
+  - id: av-pwr-1u
+    name: 1U Sequenced AV Power Conditioner
+    slug: generic-av-power-conditioner-1u
+    uStart: 2
+    uHeight: 1
+    face: front
+hardware:
+  - id: av-lacing-rear
+    kind: lacing-bar
+    face: rear
+    uStart: 1
+    uHeight: 1
+    label: Rear AV Lacing Bar
+  - id: av-velcro-rear-l
+    kind: velcro
+    face: rear
+    side: left
+    label: Rear Audio/Video Velcro
+  - id: av-velcro-rear-r
+    kind: velcro
+    face: rear
+    side: right
+    label: Rear Power/DMX Velcro
+cables:
+  - id: c-av-sdi-rtr-sw
+    slug: sdi-12g-1m
+    from: av-router-1u:sdi-out-1
+    to: av-switcher-2u:sdi-in-1
+    label: Router -> Switcher 12G-SDI
+  - id: c-av-sdi-io-rtr
+    slug: sdi-12g-1m
+    from: av-io-panel:ks-1/rear
+    to: av-router-1u:sdi-in-1
+    label: I/O Panel -> Router SDI
+  - id: c-av-ptz-ext
+    type: sdi-12g
+    from: av-router-1u:sdi-in-2
+    to:
+      external: true
+      label: PTZ Cam 1
+      exit: top
+      connector: bnc
+    length: 35m
+    lengthMode: custom
+    termination: field
+    label: PTZ Cam 1 12G-SDI
+  - id: c-av-xlr-wless
+    slug: xlr-3-1m
+    from: av-wireless-1u:ch-1
+    to: av-mixer-3u:in-1
+    label: Wireless Handheld 1
+  - id: c-av-xlr-pgmaud
+    slug: xlr-3-1m
+    from: av-mixer-3u:out-1
+    to: av-switcher-2u:audio-in-1
+    label: Broadcast Audio Feed
+  - id: c-av-aes50-stage
+    type: cat6a-shielded
+    from: av-mixer-3u:aes50-a
+    to:
+      external: true
+      label: Stage Box A
+      exit: bottom
+      connector: ethercon
+    length: 45m
+    lengthMode: custom
+    termination: field
+    label: AES50 Stage Snake
+  - id: c-av-foh-ext
+    type: cat6a-shielded
+    from: av-io-panel:ks-11/rear
+    to:
+      external: true
+      label: FOH Console
+      exit: bottom
+      connector: ethercon
+    length: 30m
+    lengthMode: custom
+    termination: field
+    label: FOH Control Network
+  - id: c-av-dmx-truss
+    type: dmx
+    from: av-dmx-1u:dmx-1
+    to:
+      external: true
+      label: Sanctuary Truss U1
+      exit: top
+      connector: xlr-5
+    length: 40m
+    lengthMode: custom
+    termination: field
+    label: DMX Universe 1
+  - id: c-av-sacn-io
+    slug: ethercon-cat6a-1m
+    from: av-io-panel:ks-12/rear
+    to: av-dmx-1u:sacn
+    label: sACN Lighting Network
+  - id: c-av-hdmi-multiview
+    slug: hdmi-2.1-1m
+    from: av-switcher-2u:hdmi-out-1
+    to: av-io-panel:ks-9/rear
+    label: Multiview HDMI Out
+  - id: c-av-pwr-dmx
+    type: power-ac
+    from: av-pwr-1u:inlet
+    to:
+      external: true
+      label: Dedicated 20A Circuit
+      exit: bottom
+      connector: powercon-20a
+    length: 3m
+    lengthMode: custom
+    termination: factory
+    label: 20A powerCON Main Feed
+  - id: c-av-pwr-mixer
+    type: power-ac
+    from: av-pwr-1u:out-1
+    to: av-mixer-3u:psu1
+    label: Sequenced Mixer AC
+```
+
+## Standard Cable Lengths, Service Loops & Velcro Slack Management
+
+An 8U 800mm cabinet demonstrating **commercial imperial cable length ladders** (`cableLengthUnit: imperial`, `autoSnapStandardLength: true`), rack-wide **service loop policies** (`serviceLoopPolicy: { factoryMm: 100, fieldMm: 300 }`), dedicated **slack storage spools** (`slack-spool`), horizontal **lacing bars** (`lacing-bar`), and **hook-and-loop velcro straps** (`velcro`). In-cabinet patch cords auto-snap to standard commercial lengths or store intentional excess slack cleanly on a bend-radius-safe slack spool, while custom field-terminated external runs exit cleanly to off-rack destinations with **0 errors and 0 warnings**.
+
+```rack
+schemaVersion: "1.1.0"
+name: Standard Cable Lengths, Service Loops & Velcro Slack Management (800mm)
+model: generic-open-cabinet
+uTotal: 8
+widthMm: 800
+depthMm: 1000
+cableLengthUnit: imperial
+autoSnapStandardLength: true
+serviceLoopPolicy:
+  factoryMm: 100
+  fieldMm: 300
+devices:
+  - id: len-patch-1u
+    name: 24P Patch Panel
+    slug: generic-patch-panel-24p
+    uStart: 8
+    uHeight: 1
+    face: front
+  - id: len-sw-1u
+    name: Core 24P PoE Switch
+    slug: generic-switch-24p-poe
+    uStart: 7
+    uHeight: 1
+    face: front
+    isFullDepth: true
+  - id: len-srv-1u
+    name: App Server 01 (1U)
+    slug: generic-server-1u
+    uStart: 3
+    uHeight: 1
+    face: front
+    isFullDepth: true
+  - id: len-pdu-1u
+    name: Rear 1U PDU
+    slug: generic-pdu-1u
+    uStart: 2
+    uHeight: 1
+    face: rear
+hardware:
+  - id: len-brush-6
+    kind: brush-passthrough
+    face: both
+    uStart: 6
+    uHeight: 1
+    areaMm2: 2400
+    label: Front-to-Rear Brush
+  - id: len-spool-front
+    kind: slack-spool
+    face: front
+    side: left
+    uStart: 5
+    uHeight: 1
+    label: Front Slack Spool
+  - id: len-lacing-rear
+    kind: lacing-bar
+    face: rear
+    uStart: 1
+    uHeight: 1
+    label: Rear Strain-Relief Lacing Bar
+  - id: len-velcro-front
+    kind: velcro
+    face: front
+    side: left
+    label: Front Hook-and-Loop Velcro
+  - id: len-velcro-rear
+    kind: velcro
+    face: rear
+    side: right
+    label: Rear Hook-and-Loop Velcro
+cables:
+  - id: c-len-auto-patch
+    type: cat6
+    from: len-patch-1u:p1
+    to: len-sw-1u:eth1
+    lengthMode: standard
+    label: Auto-Snapped Standard Patch
+  - id: c-len-spool-patch
+    type: cat6
+    from: len-patch-1u:p2
+    to: len-sw-1u:eth2
+    length: 5ft
+    lengthMode: standard
+    termination: factory
+    slackHardwareId: len-spool-front
+    label: 5ft Patch (Coiled on Spool)
+  - id: c-len-fiber-srv
+    type: fiber-om3-om4
+    from: len-sw-1u:sfp1
+    to: len-srv-1u:sfp1
+    viaPassthroughId: len-brush-6
+    length: 3m
+    lengthMode: standard
+    termination: factory
+    label: 3m OM4 Server Uplink
+  - id: c-len-ext-trunk
+    type: cat6a-shielded
+    from: len-sw-1u:eth24
+    to:
+      external: true
+      label: IDF-2 Uplink Trunk
+      exit: top
+      connector: rj45
+    length: 75ft
+    lengthMode: custom
+    termination: field
+    serviceLoopMm: 350
+    label: Custom Field-Terminated Trunk
+  - id: c-len-pwr-srv
+    type: power-ac
+    from: len-pdu-1u:out1
+    to: len-srv-1u:psu1
+    length: 3ft
+    lengthMode: standard
+    termination: factory
+    label: 3ft AC Power Cord
+```

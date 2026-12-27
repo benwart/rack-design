@@ -45,9 +45,12 @@ depthMm: 1000
 | `finish` | `RackFinish` | No | Cabinet surface finish (`matte-black`, `powder-coated`, `anodized-silver`, `brushed-aluminum`, `raw-steel`, `white`) |
 | `enclosure` | `RackEnclosureSpec` | No | Per-face door and panel overrides (`frontDoor`, `rearDoor`, `leftPanel`, `rightPanel`, `topPanel`) |
 | `view` | `ViewMode` | No | Default initial view mode (`front`, `rear`, `left`, `right`, `side-by-side`, `4-wide`, `2x2`) |
+| `cableLengthUnit` | `"metric" \| "imperial"` | No | Commercial cable length ladder unit (`cable_length_unit`, default `"metric"`) |
+| `autoSnapStandardLength` | `boolean` | No | Snap standard-mode cables up to the next commercial ladder length (`auto_snap_standard_length`, default `true`) |
+| `serviceLoopPolicy` | `{ factoryMm?, fieldMm? }` | No | Rack-wide default service loop allowance in millimeters (`service_loop_policy`) |
 | `devices` | `DevicePlacement[]` | Yes | Front/rear mounted devices (each supports optional `depthMm` `<= 2500`, `power` metadata, `driveBays`, `pcieSlots`, `moduleBays`, `shelf`) |
-| `hardware` | `CableManagementItem[]` | No | Brush passthroughs, ducts, PDUs, velcro, CMA, lighting |
-| `cables` | `CableSpec[]` | No | Typed cable runs between `deviceId:portId` endpoints |
+| `hardware` | `CableManagementItem[]` | No | Brush passthroughs, ducts, PDUs, lacing bars, slack spools, velcro, CMA, lighting |
+| `cables` | `CableSpec[]` | No | Typed cable runs between `deviceId:portId` or external off-rack endpoints |
 
 ## Rack Models & Enclosure (`model`, `enclosure`)
 
@@ -125,6 +128,12 @@ Every built-in device carries a realistic default `depthMm` (for example, `gener
 | `generic-pdu-1u` | 1U | `out1`–`out8`, `inlet` |
 | `generic-kvm-1u` | 1U | `hdmi1`–`hdmi8`, `usb1`–`usb8`, `usb-front`, `vga-console`, `mgmt`, `psu1` |
 | `generic-ups-2u` | 2U | `out1`–`out6`, `mgmt`, `usb`, `inlet` |
+| `generic-av-video-switcher-2u` | 2U | Rear: `sdi-in-1`–`sdi-in-8`, `sdi-out-1`–`sdi-out-4` (75Ω `12g-sdi`), `hdmi-out-1`–`hdmi-out-2`, `ref-in`, `audio-in-1`–`audio-in-2` (`xlr-3`), `ctrl`, `psu1`–`psu2` |
+| `generic-av-video-router-1u` | 1U | Rear: `sdi-in-1`–`sdi-in-12`, `sdi-out-1`–`sdi-out-12` (75Ω `12g-sdi`), `ref-in`, `ctrl`, `serial` (`db9`), `psu1` |
+| `generic-av-audio-mixer-3u` | 3U | Rear: `in-1`–`in-16` (`xlr-3` mic, 48V phantom), `out-1`–`out-8` (`xlr-3` line), `aes50-a`–`aes50-b` (`ethercon`), `aux-1`–`aux-2` (`trs`), `aes-ebu-out` (110Ω), `psu1` |
+| `generic-av-wireless-rx-1u` | 1U | Rear: `ch-1`–`ch-4` (`xlr-3` balanced), `rf-a`–`rf-b` (50Ω `bnc`), `dante` (`rj45`), `psu1` |
+| `generic-av-dmx-node-1u` | 1U | Rear: `dmx-1`–`dmx-4` (`xlr-5` 120Ω DMX universes 1–4), `sacn` (`ethercon` PoE), `pwr-in` (`powercon-20a`) |
+| `generic-av-power-conditioner-1u` | 1U | Rear: `out-1`–`out-8` (`nema-5-15` switched/surge), `inlet` (`powercon-20a`), `c14-in` (`c14`) |
 
 ## Server Drive Bays (`driveBays`)
 
@@ -306,22 +315,91 @@ Custom device ports (`devices[].ports[]`), 0U PDU ports (`hardware[].ports[]`), 
 | `switched` | — | `boolean` | Whether the AC outlet is remotely switched |
 | `batteryBacked` | `battery_backed` | `boolean` | Whether the AC outlet is backed by UPS battery |
 | `surgeProtected` | `surge_protected` | `boolean` | Whether the AC outlet includes surge protection |
+| `impedanceOhms` | `impedance_ohms` | `number` | Characteristic port impedance in Ohms (`50`, `75`, `110`, `120`) |
+| `sdiStandard` | `sdi_standard` | `"hd-sdi" \| "3g-sdi" \| "6g-sdi" \| "12g-sdi"` | Rated SDI video standard on 75Ω BNC video ports |
+| `signalLevel` | `signal_level` | `"mic" \| "line" \| "speaker" \| "aes-ebu" \| "dmx"` | Audio or lighting control signal level |
+| `balanced` | — | `boolean` | Whether an audio port is balanced (`true`) or unbalanced (`false`) |
+| `phantomPower48v` | `phantom_power_48v` | `boolean` | Whether the mic input supplies +48V phantom power |
+| `avProtocol` | `av_protocol` | `"dante" \| "aes67" \| "aes50" \| "ndi" \| "sacn" \| "artnet" \| "sdi" \| "dmx"` | Networked or broadcast AV protocol carried on the port |
+| `dmxUniverse` | `dmx_universe` | `integer` | DMX512 universe number (`1`–`65535`) |
 
 ### Supported Port Connectors (`connector`)
 
+Rack Design supports **46** physical port connectors across IT, storage, power, and Pro-AV production:
+
 | Group | `PortConnector` Values | Compatible Cable Types |
 | :--- | :--- | :--- |
-| Copper Ethernet & Management | `rj45`, `console` | `cat6`, `cat6a-utp`, `cat6a-shielded`, `cat6-slim`, `serial-rs232` (`console` also accepts `usb`) |
+| Copper Ethernet, AV Network & Management | `rj45`, `ethercon`, `console` | `cat6`, `cat6a-utp`, `cat6a-shielded`, `cat6-slim`, `serial-rs232` (`ethercon`: Cat6/Cat6A; `console` also accepts `usb`) |
 | RS-232 Serial | `db9` | `serial-rs232`, `usb` |
 | Optical & High-Speed DAC (1G–400G) | `sfp`, `sfp+`, `sfp28`, `qsfp`, `qsfp+`, `qsfp28`, `qsfp-dd`, `lc`, `sc` | `fiber-om3-om4`, `fiber-os2`, `dac-twinax` (`lc`/`sc`: fiber only; up to `400 Gbps`) |
-| RF / Coax Timing | `sma`, `bnc` | `coax` |
+| RF / Coax / SDI Video | `sma`, `bnc` | `coax` (`bnc` also accepts `sdi-3g`, `sdi-12g`, `sync-coax`) |
+| Broadcast Video & Camera Fiber | `displayport`, `smpte-311m`, `opticalcon` | `displayport`, `smpte-fiber` (`opticalcon` also accepts `fiber-om3-om4`, `fiber-os2`) |
 | Storage | `sata`, `mini-sas` | `sata-sas` |
-| Audio / Video & USB | `hdmi`, `vga`, `usb-a`, `usb-c` | `hdmi`, `vga`, `usb` (`usb-a` and `usb-c` also accept `serial-rs232`) |
-| AC Power | `c8`, `c13`, `c14`, `c19`, `c20`, `nema-5-15`, `nema-5-20`, `nema-l5-30` | `power-ac` |
+| Audio, DMX Lighting & USB / HDMI | `hdmi`, `vga`, `usb-a`, `usb-c`, `xlr-3`, `xlr-5`, `trs`, `ts`, `rca`, `speakon`, `db25`, `phoenix` | `hdmi`, `vga`, `usb` (`usb-a`/`usb-c` also accept `serial-rs232`), `audio-xlr`, `audio-aes-ebu`, `audio-trs`, `audio-unbalanced`, `audio-speaker`, `audio-snake-db25`, `audio-install`, `dmx` |
+| AC Power & Locking AV Power | `c8`, `c13`, `c14`, `c19`, `c20`, `nema-5-15`, `nema-5-20`, `nema-l5-30`, `powercon-20a`, `powercon-true1` | `power-ac` |
 | DC Power | `usp-rps`, `dc-barrel`, `dc-terminal` | `power-dc` |
 | Generic / Custom | `other` | Any cable type |
 
-Cables (`cables[]`) also accept optional per-run performance overrides (`speedGbps`, `powerWatts`, `bandwidthGbps`, `poeWatts` and their `snake_case` equivalents).
+Cables (`cables[]`) also accept optional per-run performance and AV overrides (`speedGbps`, `powerWatts`, `bandwidthGbps`, `poeWatts`, `impedanceOhms`, `sdiStandard`, `maxDistanceM` and their `snake_case` equivalents).
+
+## Cable Lengths, Service Loops, Slack & External Runs
+
+Cables support explicit or auto-snapped commercial lengths, connector-replacement service loops, slack management hardware, and off-rack external endpoints.
+
+### Cable Length & Slack Fields (`cables[]`)
+
+| Field | YAML Alias | Type | Description |
+| :--- | :--- | :--- | :--- |
+| `length` | — | `string` | Human-readable length (`"6in"`, `"0.5ft"`, `"3ft"`, `"1.5m"`, `"1500mm"`) normalized to `lengthMm` |
+| `lengthMm` | `length_mm` | `number` | Explicit cable length in millimeters (`(0, 2000000]`) |
+| `lengthM` | `length_m` | `number` | Explicit cable length in meters (converted to `lengthMm`) |
+| `lengthFt` | `length_ft` | `number` | Explicit cable length in feet (`* 304.8` mm) |
+| `lengthMode` | `length_mode`, `lengthSpec` | `"standard" \| "custom"` | Commercial ladder snapping (`"standard"`, default for in-cabinet runs) vs exact custom run (`"custom"`, default when either endpoint is external) |
+| `termination` | — | `"factory" \| "field"` | Connector termination style (default `"field"` for external runs, `"factory"` for in-cabinet patch cords) |
+| `serviceLoopMm` | `service_loop_mm`, `serviceLoop` | `number \| string` | Connector-replacement service loop allowance (`<= 5000 mm`; accepts `"300mm"` / `"1ft"`) |
+| `slackHardwareId` | `slack_hardware_id` | `string` | Explicit `slack-spool`, `lacing-bar`, or duct hardware ID for storing excess slack coils |
+| `maxDistanceM` | `max_distance_m` | `number` | Optional per-cable maximum rated distance override in meters |
+
+Specifying more than one length field (`length`, `lengthMm`, `lengthM`, `lengthFt`) on the same cable emits `CONFLICTING_CABLE_LENGTH`.
+
+### External Off-Rack Endpoints (`from` / `to`)
+
+Either `from` or `to` (never both — otherwise `BOTH_ENDPOINTS_EXTERNAL`) can be an external off-rack endpoint object:
+
+```yaml
+cables:
+  - id: c-stage-box
+    type: cat6a-shielded
+    from: mixer-1:aes50-a
+    to:
+      external: true
+      label: Stage Box A
+      exit: bottom
+      connector: ethercon
+    length: 45m
+    lengthMode: custom
+    termination: field
+```
+
+| Field | Type | Required | Description |
+| :--- | :--- | :---: | :--- |
+| `external` | `true` | Yes | Marks the endpoint as an off-rack run |
+| `label` | `string` | Yes | Destination label rendered on the external exit badge (e.g. `"Stage Box A"`, `"PTZ Cam 1"`) |
+| `exit` | `"top" \| "bottom" \| "left" \| "right" \| "rear"` | No | Cabinet exit edge (default `"bottom"`) |
+| `connector` | `PortConnector` | No | Optional remote connector for compatibility checks |
+| `direction` | `"input" \| "output" \| "bidirectional"` | No | Optional remote signal direction for unidirectional checks |
+
+### Standard Commercial Length Ladders
+
+When `lengthMode: standard` and `autoSnapStandardLength: true` (default), cables without an explicit length snap up to the next standard commercial length for `rack.cableLengthUnit` (`"metric"` or `"imperial"`). Standard in-cabinet patch lengths (`STANDARD_IN_CABINET_LENGTHS_M`) are `0.15, 0.3, 0.5, 0.6, 1.0, 1.5, 1.8, 3.0 m`.
+
+| Cable Family | Metric Ladder (mm) | Imperial Ladder (mm) | Default Factory / Field Service Loop |
+| :--- | :--- | :--- | :---: |
+| Copper Ethernet (`cat6`, `cat6a-*`, `cat6-slim`, `serial-rs232`) | `150, 300, 500, 600, 1000, 1500, 2000, 3000, 5000` | `152, 305, 457, 610, 914, 1524, 2134, 3048, 4572` | `75–100 mm` / `250–300 mm` |
+| Fiber (`fiber-om3-om4`, `fiber-os2`, `smpte-fiber`) | `500, 1000, 2000, 3000, 5000, 7000, 10000` | `500, 1000, 2000, 3000, 5000, 7000, 10000` | `150 mm` / `500 mm` |
+| DAC & Storage (`dac-twinax`, `sata-sas`) | `500, 1000, 1500, 2000, 3000, 5000` | `500, 1000, 1500, 2000, 3000, 5000` | `75–100 mm` / `200–300 mm` |
+| Power (`power-ac`, `power-dc`) | `300, 600, 1000, 1200, 1800, 3000` | `305, 610, 914, 1219, 1829, 3048` | `100 mm` / `300 mm` |
+| AV, SDI, Audio, DMX & Coax | `150, 300, 500, 600, 1000, 1800, 3000` | `152, 305, 457, 610, 914, 1829, 3048` | `75–150 mm` / `200–350 mm` |
 
 ## Cable Adapters (`fromAdapter` / `toAdapter`)
 
@@ -394,6 +472,11 @@ Cables can reference a reusable catalog entry via `slug` (from `BUILTIN_CABLES`,
 | `generic-usb-c-to-db9-serial-1.8m` | `serial-rs232` | `1.8 m` | `usb-c` -> `db9` | `4.5 mm` / `27 mm` | `false` | RS-232 Serial |
 | `generic-usb-c-to-console-serial-1.8m` | `serial-rs232` | `1.8 m` | `usb-c` -> `console` | `4.5 mm` / `27 mm` | `false` | RS-232 Serial |
 | `generic-hdmi-aoc-5m` | `hdmi` | `5 m` | `hdmi` -> `hdmi` | `4.5 mm` / `45 mm` | `true` | `48 Gbps` |
+| `sdi-12g-0.5m` / `sdi-12g-1m` / `sdi-12g-2m` | `sdi-12g` | `0.5 / 1 / 2 m` | `bnc` -> `bnc` | `7.0 mm` / `70 mm` | `false` | 75Ω `12g-sdi` (12 Gbps, max 80 m) |
+| `xlr-3-0.5m` / `xlr-3-1m` / `xlr-3-2m` | `audio-xlr` | `0.5 / 1 / 2 m` | `xlr-3` -> `xlr-3` | `6.0 mm` / `36 mm` | `false` | Balanced Mic/Line |
+| `hdmi-2.1-1m` / `hdmi-2.1-2m` | `hdmi` | `1 / 2 m` | `hdmi` -> `hdmi` | `6.5 mm` / `50 mm` | `false` | `48 Gbps` (max 15 m passive) |
+| `ethercon-cat6a-1m` / `ethercon-cat6a-2m` | `cat6a-shielded` | `1 / 2 m` | `ethercon` -> `ethercon` | `8.0 mm` / `64 mm` | `false` | `10 Gbps` Shielded (max 100 m) |
+| `powercon-1m` | `power-ac` | `1 m` | `powercon-20a` -> `powercon-20a` | `8.0 mm` / `48 mm` | `false` | 20A Locking AC Power |
 
 ```yaml
 cables:
@@ -446,6 +529,22 @@ The router validates every cable automatically and surfaces diagnostics in both 
 | `INVALID_MODULE_BAY_KIND` | `error` | Module bay `bayKind` is not one of `interface`, `psu`, `fan`, or `storage` |
 | `INVALID_MODULE_BAY_RANGE` | `error` | Malformed bay range syntax, reversed bounds, both `bay` and `bays` specified, or range combined with `baySpan > 1` |
 | `MAX_INSTALLED_MODULES_EXCEEDED` | `error` | Total installed modules (after range expansion) exceeds the per-device cap (`48`) |
+| `CONFLICTING_CABLE_LENGTH` | `error` | Multiple length fields (`length`, `lengthMm`, `lengthM`, `lengthFt`) specified on the same cable |
+| `BOTH_ENDPOINTS_EXTERNAL` | `error` | Both `from` and `to` endpoints on a cable are marked `external: true` |
+| `SDI_STANDARD_MISMATCH` | `warning` | Port `sdiStandard` (`6g-sdi`/`12g-sdi`) exceeds the cable's SDI rating (e.g. `sdi-3g`) |
+| `IMPEDANCE_MISMATCH` | `warning` | Cable impedance mismatches port impedance (e.g. 50Ω RF `coax` on 75Ω SDI `bnc`, or non-110Ω cable on AES/EBU) |
+| `DMX_MIC_CABLE_MISMATCH` | `warning` | Standard microphone cable (`audio-xlr`) used on a 120Ω DMX512 / `xlr-5` lighting port |
+| `SIGNAL_LEVEL_MISMATCH` | `error` | Speaker-level (`speakon` / `audio-speaker`) wired directly to a `mic` or `line` port |
+| `BALANCED_UNBALANCED_MISMATCH` | `warning` | Balanced port/cable connected directly to an unbalanced (`ts`/`rca`/`balanced: false`) endpoint without an adapter or DI |
+| `PHANTOM_POWER_HAZARD` | `warning` | Port supplying `+48V` phantom power (`phantomPower48v: true`) wired to an unbalanced or AES/EBU digital endpoint |
+| `AES50_UNSHIELDED_WARNING` | `warning` | `avProtocol: "aes50"` port wired with unshielded twisted-pair (`cat6`, `cat6a-utp`, `cat6-slim`) instead of shielded Cat6A |
+| `CABLE_DISTANCE_EXCEEDED` | `warning` | Explicit cable length exceeds maximum rated distance (e.g. passive HDMI `> 15 m`, `sdi-12g` `> 80 m`, AES50 `> 80 m`, Cat6/6A `> 100 m`, DMX `> 300 m`) |
+| `CABLE_LENGTH_TOO_SHORT` | `error` | Explicit cable length is shorter than the computed 3D routed path length |
+| `SERVICE_LOOP_INSUFFICIENT` | `warning` | Explicit cable reaches the destination, but total slack is below the required factory/field service loop |
+| `EXCESS_SLACK_UNMANAGED` | `warning` | Explicit cable has `> 600 mm` excess slack with no eligible slack manager (`slack-spool`, `lacing-bar`, duct, or D-ring) on that face |
+| `SLACK_BEND_RADIUS_VIOLATION` | `warning` | Allocated slack manager width is narrower than `2 × minBendRadiusMm` for the cable |
+| `ZIP_TIE_ON_SENSITIVE_CABLE` | `warning` | Sensitive cable (`cat6*`, fiber, DAC, coax, SDI, SMPTE fiber) passes through a `zip-tie` pinched corridor |
+| `MISSING_VELCRO_SUPPORT` | `warning` | Explicit excess slack (`> 600 mm`) or `rack.serviceLoopPolicy` is set, but no `velcro`, `lacing-bar`, or `slack-spool` exists on that face |
 
 ## Sub-Width Devices, Mount Kits & Shared-U Placement
 
@@ -544,6 +643,10 @@ cables:
 | `keystone-cat6-rj45` | Module (`15 × 22 mm`) | `formFactor: keystone`; dual-face RJ45 `front` & `rear` (1 Gbps, 90W PoE++) |
 | `keystone-cat6a-rj45` | Module (`15 × 22 mm`) | `formFactor: keystone`; dual-face RJ45 `front` & `rear` (10 Gbps, 90W PoE++) |
 | `keystone-blank` | Module (`15 × 22 mm`) | `formFactor: keystone`; blank dust cover insert (0 ports) |
+| `keystone-bnc-sdi` | Module (`15 × 22 mm`) | `formFactor: keystone`; dual-face 75Ω `12g-sdi` BNC coupler (`front` & `rear`) |
+| `keystone-xlr-3` | Module (`15 × 22 mm`) | `formFactor: keystone`; dual-face balanced 3-pin XLR pass-through (`front` & `rear`) |
+| `keystone-hdmi` | Module (`15 × 22 mm`) | `formFactor: keystone`; dual-face HDMI 2.1 (48 Gbps) pass-through (`front` & `rear`) |
+| `keystone-ethercon` | Module (`15 × 22 mm`) | `formFactor: keystone`; dual-face shielded Cat6A etherCON (10G, 90W PoE++) pass-through (`front` & `rear`) |
 | `generic-mini-kvm` | Module (`100 mm`) | `formFactor: compact-kvm`; ports `hdmi0`, `usb0` (USB-C), `eth0` (RJ45) |
 | `generic-mini-compute` | Module (`100 mm`) | `formFactor: mini-module`; ports `eth0` (2.5G RJ45), `hdmi0`, `usb0` (USB-A) |
 | `generic-router-1u` | Device (1U) | 2x WAN SFP+, 8x LAN RJ45, 2x SFP+, console, dual C14 PSUs |
@@ -615,8 +718,10 @@ cables:
 - `finger-duct` — Horizontal 1U finger duct for cross-rack bundles.
 - `vertical-duct` — Side vertical cable channel (`side: left | right | both`).
 - `d-ring` — Vertical or horizontal D-ring guides.
+- `lacing-bar` — Horizontal rear or front cable lacing bar (`uStart`, `face`) for strain relief and velcro tie-off points.
+- `slack-spool` — Dedicated bend-radius-safe slack storage spool (`side: left | right`, `uStart`, `face`) for coiling excess service loop or patch slack.
 - `pdu-0u` — Zero-U vertical PDU mounted in a side cable channel (`side: left | right`), supporting catalog slugs, dimensions, raster faceplates, `power` specs, and up to `64` cableable `ports`.
-- `velcro` / `zip-tie` — Pinch-point bundle ties that tighten corridor track spacing.
+- `velcro` / `zip-tie` — Bundle tie straps (`velcro` hook-and-loop straps are safe for all cables; `zip-tie` emits `ZIP_TIE_ON_SENSITIVE_CABLE` on copper, fiber, DAC, coax, and SDI runs).
 - `rails-cma` — Rear sliding rails with Cable Management Arm (applies dynamic bend-radius multiplier).
 - `lighting` — Rack interior LED lighting strip (`accessories` layer).
 
@@ -663,7 +768,7 @@ cables:
 | :--- | :--- | :--- | :--- |
 | `view` | `"front" \| "rear" \| "left" \| "right" \| "side-by-side" \| "4-wide" \| "2x2"` | `"front"` | Rendered rack view(s); Zensical viewer defaults to `data-rack-view` -> `spec.view` -> `"side-by-side"` |
 | `layers` | `LayerVisibility` | `{}` (all visible) | Per-layer visibility map (e.g. `{ labels: false, panels: false, doors: false }`; `panels`/`doors` alias `enclosure-panels`/`enclosure-doors`) |
-| `hiddenLayers` | `SvgLayerName[]` | `[]` | Semantic SVG layers to hide (`labels`, `cables-data`, `cables-power`, `cables-av`, `cable-management`, `rails-cma`, `accessories`, `enclosure-panels`, `enclosure-doors`, `diagnostics`) |
+| `hiddenLayers` | `SvgLayerName[]` | `[]` | Semantic SVG layers to hide (`labels`, `cables-data`, `cables-power`, `cables-av`, `cables-video`, `cables-audio`, `cables-lighting`, `cable-management`, `rails-cma`, `accessories`, `enclosure-panels`, `enclosure-doors`, `diagnostics`) |
 | `allowHttpsImages` | `boolean` | `false` | Opt in to external HTTPS raster device overlays |
 | `resolveRackModel` | `(slug: string) => RackModelSpec \| undefined` | Built-in registry | Optional custom rack model resolver |
 | `resolveCable` | `(slug: string) => CableCatalogSpec \| undefined` | Built-in `BUILTIN_CABLES` | Optional custom cable catalog resolver (overrides `registry.getCable`) |
@@ -673,20 +778,35 @@ In the interactive Zensical viewer, device titles render in a dedicated `labels`
 
 ## Cable Types & Bend-Radius Defaults
 
-| Cable Type | Category | Nominal OD (mm) | Static Bend Multiplier | Min Bend Radius (mm) | Max Rating | Light Color | Dark Color | Standard |
+All **28** cable types map to six semantic cable categories and SVG layers (`data` -> `cables-data`, `power` -> `cables-power`, `av` -> `cables-av`, `video` -> `cables-video`, `audio` -> `cables-audio`, `lighting` -> `cables-lighting`):
+
+| Cable Type | Category | Nominal OD (mm) | Static Bend Multiplier | Min Bend Radius (mm) | Max Rating / Distance | Light Color | Dark Color | Standard |
 | :--- | :--- | :---: | :---: | :---: | :--- | :--- | :--- | :--- |
-| `cat6` | `data` | 6.0 | 4x | 24.0 | 1 Gbps / 90W PoE | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#2e4fa2;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#2e4fa2` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#95b6ff;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#95b6ff` | ANSI/TIA-568.2-D |
-| `cat6a-utp` | `data` | 8.0 | 4x | 32.0 | 10 Gbps / 90W PoE | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#005d82;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#005d82` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#54c4ff;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#54c4ff` | ANSI/TIA-568.2-D |
-| `cat6a-shielded` | `data` | 8.0 | 8x | 64.0 | 10 Gbps / 90W PoE | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#006453;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#006453` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#28d4b2;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#28d4b2` | ANSI/TIA-568.2-D |
-| `cat6-slim` | `data` | 4.2 | 4x | 17.0 | 1 Gbps / 30W PoE | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#545b00;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#545b00` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#b5c24e;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#b5c24e` | ANSI/TIA-568.2-D |
-| `fiber-om3-om4` | `data` | 2.5 | 10x | 30.0 | 400 Gbps | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#006169;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#006169` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#00cfe0;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#00cfe0` | ANSI/TIA-568.3-D / ISO/IEC 11801 |
-| `fiber-os2` | `data` | 2.5 | 10x | 30.0 | 400 Gbps | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#6d5000;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#6d5000` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#e0af3b;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#e0af3b` | ANSI/TIA-568.3-D / ITU-T G.652.D |
-| `dac-twinax` | `data` | 6.0 | 5x | 30.0 | 400 Gbps | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#036819;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#036819` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#7acf7e;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#7acf7e` | TIA-942 / SFF-8431 |
-| `sata-sas` | `data` | 5.5 | 6x | 33.0 | 12 Gbps | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#834100;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#834100` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#fb9d59;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#fb9d59` | SFF / Vendor specs |
-| `coax` | `data` | 5.0 | 5x | 25.0 | RF / Timing | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#3b6200;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#3b6200` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#93cc63;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#93cc63` | MIL-C-17 / RG-58 / LMR-195 |
-| `serial-rs232` | `data` | 4.5 | 6x | 27.0 | RS-232 Serial | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#006735;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#006735` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#57d690;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#57d690` | TIA/EIA-232-F |
-| `hdmi` | `av` | 6.5 | 8x | 50.0 | 48 Gbps | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#7a337f;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#7a337f` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#e497e8;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#e497e8` | Vendor specs (Belden / Extron / Kramer) |
-| `vga` | `av` | 9.0 | 8x | 75.0 | 1.5 Gbps | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#5d4099;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#5d4099` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#bda7ff;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#bda7ff` | Vendor specs (multi-coax) |
-| `usb` | `av` | 4.5 | 6x | 27.0 | 10 Gbps / 100W | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#8d2a59;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#8d2a59` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#fc90bc;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#fc90bc` | Vendor specs |
-| `power-ac` | `power` | 8.0 | 6x | 48.0 | 2400W | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#932b2a;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#932b2a` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#ff958d;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#ff958d` | UL 62 / NEC Art. 400 |
-| `power-dc` | `power` | 7.5 | 6x | 45.0 | 1500W | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#952540;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#952540` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#ff92a8;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#ff92a8` | UL 62 / Vendor DC specs |
+| `cat6` | `data` | 6.0 | 4x | 24.0 | 1 Gbps / 90W PoE / 100 m | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#1c57ab;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#1c57ab` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#749cf1;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#749cf1` | ANSI/TIA-568.2-D |
+| `cat6a-utp` | `data` | 8.0 | 4x | 32.0 | 10 Gbps / 90W PoE / 100 m | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#165e88;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#165e88` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#4ca3ed;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#4ca3ed` | ANSI/TIA-568.2-D |
+| `cat6a-shielded` | `data` | 8.0 | 8x | 64.0 | 10 Gbps / 90W PoE / 100 m | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#10654e;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#10654e` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#45edce;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#45edce` | ANSI/TIA-568.2-D |
+| `cat6-slim` | `data` | 4.2 | 4x | 17.0 | 1 Gbps / 30W PoE / 100 m | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#1c6711;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#1c6711` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#4ced45;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#4ced45` | ANSI/TIA-568.2-D |
+| `fiber-om3-om4` | `data` | 2.5 | 10x | 30.0 | 400 Gbps / 400 m | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#126170;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#126170` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#45c3ed;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#45c3ed` | ANSI/TIA-568.3-D / ISO/IEC 11801 |
+| `fiber-os2` | `data` | 2.5 | 10x | 30.0 | 400 Gbps / 10 km | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#2d6510;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#2d6510` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#70ed45;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#70ed45` | ANSI/TIA-568.3-D / ITU-T G.652.D |
+| `dac-twinax` | `data` | 6.0 | 5x | 30.0 | 400 Gbps / 7 m | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#11672b;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#11672b` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#45ed87;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#45ed87` | TIA-942 / SFF-8431 |
+| `sata-sas` | `data` | 5.5 | 6x | 33.0 | 12 Gbps / 10 m | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#695811;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#695811` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#edda45;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#edda45` | SFF / Vendor specs |
+| `coax` | `data` | 5.0 | 5x | 25.0 | 50Ω RF / Timing / 100 m | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#116718;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#116718` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#45ed63;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#45ed63` | MIL-C-17 / RG-58 / LMR-195 |
+| `serial-rs232` | `data` | 4.5 | 6x | 27.0 | RS-232 Serial / 15 m | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#006735;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#006735` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#45edab;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#45edab` | TIA/EIA-232-F |
+| `hdmi` | `av` | 6.5 | 8x | 50.0 | 48 Gbps / 15 m passive | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#9c1990;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#9c1990` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#f06ad9;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#f06ad9` | Vendor specs (Belden / Extron / Kramer) |
+| `vga` | `av` | 9.0 | 8x | 75.0 | 1.5 Gbps / 30 m | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#6920c5;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#6920c5` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#bf84f3;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#bf84f3` | Vendor specs (multi-coax) |
+| `usb` | `av` | 4.5 | 6x | 27.0 | 10 Gbps / 100W / 5 m | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#a71b5f;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#a71b5f` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#f174a5;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#f174a5` | Vendor specs |
+| `sdi-3g` | `video` | 6.0 | 10x | 60.0 | 75Ω `3g-sdi` / 3 Gbps / 100 m | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#2041c5;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#2041c5` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#8b96f4;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#8b96f4` | SMPTE ST 424 |
+| `sdi-12g` | `video` | 7.0 | 10x | 70.0 | 75Ω `12g-sdi` / 12 Gbps / 80 m | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#2320c5;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#2320c5` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#9c92f4;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#9c92f4` | SMPTE ST 2082-1 |
+| `displayport` | `video` | 7.0 | 8x | 56.0 | 80 Gbps / 5 m passive | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#881fbf;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#881fbf` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#d47bf2;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#d47bf2` | VESA DisplayPort 2.1 |
+| `smpte-fiber` | `video` | 9.2 | 10x | 92.0 | Hybrid SMF+Cu / 48 Gbps / 1000 m | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#10635e;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#10635e` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#45e7ed;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#45e7ed` | SMPTE ST 311M / opticalCON |
+| `sync-coax` | `video` | 5.0 | 8x | 40.0 | 75Ω Genlock / Word Clock / 150 m | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#4620c5;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#4620c5` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#ac8bf4;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#ac8bf4` | SMPTE ST 170 / AES11 |
+| `audio-xlr` | `audio` | 6.0 | 6x | 36.0 | Balanced Mic / Line / 100 m | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#5b5c0f;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#5b5c0f` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#dbed45;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#dbed45` | IEC 61076-2-103 / AES14 |
+| `audio-aes-ebu` | `audio` | 6.0 | 8x | 48.0 | 110Ω Balanced Digital / 100 m | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#4e6010;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#4e6010` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#b7ed45;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#b7ed45` | AES3 / IEC 60958-4 |
+| `audio-trs` | `audio` | 6.0 | 6x | 36.0 | Balanced 1/4" Line / 50 m | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#7b5014;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#7b5014` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#edb645;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#edb645` | EIA RS-453 |
+| `audio-unbalanced` | `audio` | 5.0 | 6x | 30.0 | Unbalanced TS / RCA / 10 m | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#a21a79;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#a21a79` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#f16fbe;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#f16fbe` | IEC 60268-11 |
+| `audio-speaker` | `audio` | 9.5 | 8x | 76.0 | Speaker-Level High Current / 50 m | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#a2301a;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#a2301a` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#ef7f5a;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#ef7f5a` | IEC 61984 / Neutrik NL2/NL4 |
+| `audio-snake-db25` | `audio` | 12.0 | 10x | 120.0 | 8-Ch Tascam / AES Snake / 30 m | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#8f4417;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#8f4417` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#ed9345;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#ed9345` | AES59-2012 |
+| `audio-install` | `audio` | 4.5 | 6x | 27.0 | Balanced Phoenix Install / 100 m | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#3e6310;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#3e6310` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#93ed45;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#93ed45` | IEC 61984 / Belden 9451 |
+| `dmx` | `lighting` | 6.2 | 8x | 50.0 | 120Ω RS-485 DMX512-A / 300 m | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#951ba7;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#951ba7` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#eb68f0;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#eb68f0` | ANSI E1.11 (DMX512-A) |
+| `power-ac` | `power` | 8.0 | 6x | 48.0 | 2400W | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#ad1c24;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#ad1c24` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#f17a76;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#f17a76` | UL 62 / NEC Art. 400 |
+| `power-dc` | `power` | 7.5 | 6x | 45.0 | 1500W | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#ab1c43;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#ab1c43` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#f2788e;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#f2788e` | UL 62 / Vendor DC specs |

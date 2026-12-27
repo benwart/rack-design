@@ -437,7 +437,7 @@ cables:
     const blocks = [...examplesMd.matchAll(/```rack\n([\s\S]*?)```/g)]
       .map((m) => m[1])
       .filter((b): b is string => b !== undefined);
-    expect(blocks.length).toBe(11);
+    expect(blocks.length).toBe(13);
 
     // Every single block in docs/examples.md must be v1.1.0, valid, 0 errors/0 warnings, and unique SVG IDs
     const seenSvgIds = new Set<string>();
@@ -494,6 +494,39 @@ cables:
     expect(panelsIdx).toBeGreaterThan(portHitIdx);
     expect(doorsIdx).toBeGreaterThan(panelsIdx);
     expect(diagIdx).toBeGreaterThan(doorsIdx);
+
+    const churchAvYaml = blocks[11];
+    const lengthsVelcroYaml = blocks[12];
+    expect(churchAvYaml).toBeDefined();
+    expect(lengthsVelcroYaml).toBeDefined();
+    if (!churchAvYaml || !lengthsVelcroYaml) {
+      return;
+    }
+
+    const churchAv = renderRack(churchAvYaml, { view: "side-by-side" });
+    expect(churchAv.ok).toBe(true);
+    expect(churchAv.diagnostics).toEqual([]);
+    expect(churchAv.svg).toContain('data-layer="cables-video"');
+    expect(churchAv.svg).toContain('data-layer="cables-audio"');
+    expect(churchAv.svg).toContain('data-layer="cables-lighting"');
+    expect(
+      churchAv.routeResult?.segments.some((s) => s.externalExit?.label === "Stage Box A"),
+    ).toBe(true);
+    expect(churchAv.routeResult?.segments.some((s) => s.externalExit?.label === "PTZ Cam 1")).toBe(
+      true,
+    );
+
+    const lengthsVelcro = renderRack(lengthsVelcroYaml, { view: "side-by-side" });
+    expect(lengthsVelcro.ok).toBe(true);
+    expect(lengthsVelcro.diagnostics).toEqual([]);
+    expect(lengthsVelcro.spec?.cableLengthUnit).toBe("imperial");
+    expect(lengthsVelcro.spec?.serviceLoopPolicy).toEqual({ factoryMm: 100, fieldMm: 300 });
+    expect(lengthsVelcro.routeResult?.cableSummaries?.length).toBe(5);
+    expect(
+      lengthsVelcro.routeResult?.segments.some(
+        (s) => s.cableId === "c-len-spool-patch" && s.slackLoop?.hardwareId === "len-spool-front",
+      ),
+    ).toBe(true);
   });
 
   it("verifies every block in docs/diagnostics.md triggers its expected validation errors or warnings with unique SVG IDs", async () => {
@@ -501,7 +534,7 @@ cables:
     const blocks = [...diagnosticsMd.matchAll(/```rack\n([\s\S]*?)```/g)]
       .map((m) => m[1])
       .filter((b): b is string => b !== undefined);
-    expect(blocks.length).toBe(6);
+    expect(blocks.length).toBe(8);
 
     const seenSvgIds = new Set<string>();
     const duplicateSvgIds: string[] = [];
@@ -524,15 +557,25 @@ cables:
     }
     expect(duplicateSvgIds).toEqual([]);
 
-    const [warningYaml, incompatYaml, slotDriveYaml, subWidthYaml, shelfYaml, depthErrorYaml] =
-      blocks;
+    const [
+      warningYaml,
+      incompatYaml,
+      slotDriveYaml,
+      subWidthYaml,
+      shelfYaml,
+      depthErrorYaml,
+      avHazardsYaml,
+      lengthSlackYaml,
+    ] = blocks;
     if (
       !warningYaml ||
       !incompatYaml ||
       !slotDriveYaml ||
       !subWidthYaml ||
       !shelfYaml ||
-      !depthErrorYaml
+      !depthErrorYaml ||
+      !avHazardsYaml ||
+      !lengthSlackYaml
     ) {
       return;
     }
@@ -582,6 +625,31 @@ cables:
     ).toBe(true);
     expect(depthError4Wide.svg).toContain('data-rack-frame="left"');
     expect(depthError4Wide.svg).toContain('data-rack-frame="right"');
+
+    const avHazardsDemo = renderRack(avHazardsYaml, { view: "side-by-side" });
+    expect(avHazardsDemo.diagnostics.some((d) => d.code === "SIGNAL_LEVEL_MISMATCH")).toBe(true);
+    expect(avHazardsDemo.diagnostics.some((d) => d.code === "IMPEDANCE_MISMATCH")).toBe(true);
+    expect(avHazardsDemo.diagnostics.some((d) => d.code === "SDI_STANDARD_MISMATCH")).toBe(true);
+    expect(avHazardsDemo.diagnostics.some((d) => d.code === "DMX_MIC_CABLE_MISMATCH")).toBe(true);
+    expect(avHazardsDemo.diagnostics.some((d) => d.code === "PHANTOM_POWER_HAZARD")).toBe(true);
+    expect(avHazardsDemo.diagnostics.some((d) => d.code === "AES50_UNSHIELDED_WARNING")).toBe(true);
+    expect(avHazardsDemo.diagnostics.some((d) => d.code === "BALANCED_UNBALANCED_MISMATCH")).toBe(
+      true,
+    );
+
+    const lengthSlackDemo = renderRack(lengthSlackYaml, { view: "side-by-side" });
+    expect(lengthSlackDemo.diagnostics.some((d) => d.code === "CABLE_LENGTH_TOO_SHORT")).toBe(true);
+    expect(lengthSlackDemo.diagnostics.some((d) => d.code === "SERVICE_LOOP_INSUFFICIENT")).toBe(
+      true,
+    );
+    expect(lengthSlackDemo.diagnostics.some((d) => d.code === "EXCESS_SLACK_UNMANAGED")).toBe(true);
+    expect(lengthSlackDemo.diagnostics.some((d) => d.code === "CABLE_DISTANCE_EXCEEDED")).toBe(
+      true,
+    );
+    expect(lengthSlackDemo.diagnostics.some((d) => d.code === "ZIP_TIE_ON_SENSITIVE_CABLE")).toBe(
+      true,
+    );
+    expect(lengthSlackDemo.diagnostics.some((d) => d.code === "MISSING_VELCRO_SUPPORT")).toBe(true);
   });
 
   it("integrates v1.1.0 rack models, 4-wide/2x2 layouts, top-z enclosure layers, and depth validation end-to-end", () => {
