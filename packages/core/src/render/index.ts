@@ -17,6 +17,18 @@ export {
   renderDriveBayArray,
   resolveDriveBayGrid,
 } from "./drive-bays.js";
+export type { EnclosureDefIds, EnclosureFaceKey } from "./enclosure.js";
+export {
+  buildEnclosureDefs,
+  computeEnclosureScopeId,
+  createEnclosureDefIds,
+  formatEnclosureTooltip,
+  formatFanTooltip,
+  hasVisibleEnclosure,
+  renderDoorEdgeProfile,
+  renderEnclosureSurface,
+  renderTopPanelCapStrip,
+} from "./enclosure.js";
 export {
   formatInstalledModuleTooltip,
   formatModuleBayTooltip,
@@ -32,6 +44,14 @@ export {
   formatShelfTooltip,
   renderRackShelf,
 } from "./shelves.js";
+export type { SideViewGeometry, SideViewRenderBuckets } from "./side-view.js";
+export {
+  computeSideViewGeometry,
+  renderSideRackFrame,
+  renderSideULabels,
+  renderSideViewContents,
+  resolveDeviceDepthMm,
+} from "./side-view.js";
 export {
   escapeXml,
   fmtNum,

@@ -41,6 +41,13 @@ export function renderRack(yamlSource: string, options: RenderRackOptions = {}):
 
   const spec = parsed.spec;
   const ports = resolvePorts(spec, options.registry);
+  const resolveDeviceMetadata =
+    options.resolveDeviceMetadata ??
+    (options.registry ? (slug: string) => options.registry?.getMetadata(slug) : undefined);
+  const resolveRackModel =
+    options.resolveRackModel ??
+    (options.registry ? (slug: string) => options.registry?.getRackModel(slug) : undefined);
+
   const routeResult =
     options.routeResult ??
     (options.router ?? routeCables)({
@@ -48,13 +55,14 @@ export function renderRack(yamlSource: string, options: RenderRackOptions = {}):
       ports,
       hardware: spec.hardware,
       cables: spec.cables,
+      ...(resolveDeviceMetadata ? { resolveDeviceMetadata } : {}),
+      ...(resolveRackModel ? { resolveRackModel } : {}),
     });
 
   const svg = composeRackSvg(spec, ports, {
     ...options,
-    ...(options.registry && !options.resolveDeviceMetadata
-      ? { resolveDeviceMetadata: (slug) => options.registry?.getMetadata(slug) }
-      : {}),
+    ...(resolveDeviceMetadata ? { resolveDeviceMetadata } : {}),
+    ...(resolveRackModel ? { resolveRackModel } : {}),
     ...(options.registry && !options.resolveAddInCard
       ? { resolveAddInCard: (slug) => options.registry?.getAddInCard(slug) }
       : {}),

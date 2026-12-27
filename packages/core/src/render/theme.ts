@@ -71,6 +71,22 @@ export interface RackThemeTokens {
   readonly adapterBg: string;
   readonly adapterStroke: string;
   readonly adapterText: string;
+  readonly enclosureSolid: string;
+  readonly enclosureSolidBevel: string;
+  readonly enclosureBezel: string;
+  readonly enclosureBezelStroke: string;
+  readonly enclosureMeshFill: string;
+  readonly enclosureMeshStroke: string;
+  readonly enclosurePerfFill: string;
+  readonly enclosurePerfHole: string;
+  readonly enclosureGlassTint: string;
+  readonly enclosureGlassSheen: string;
+  readonly enclosureAcrylicTint: string;
+  readonly enclosureAcrylicSheen: string;
+  readonly enclosureFanShroud: string;
+  readonly enclosureFanBlade: string;
+  readonly enclosureHandle: string;
+  readonly enclosureHandleStroke: string;
   readonly diagError: string;
   readonly diagWarn: string;
   readonly diagInfo: string;
@@ -157,6 +173,22 @@ export const THEME_PALETTE: Readonly<{
     adapterBg: "#fef3c7",
     adapterStroke: "#b45309",
     adapterText: "#78350f",
+    enclosureSolid: "#334155",
+    enclosureSolidBevel: "#475569",
+    enclosureBezel: "#1e293b",
+    enclosureBezelStroke: "#0f172a",
+    enclosureMeshFill: "#1e293b",
+    enclosureMeshStroke: "#334155",
+    enclosurePerfFill: "#334155",
+    enclosurePerfHole: "#0f172a",
+    enclosureGlassTint: "#0ea5e9",
+    enclosureGlassSheen: "#ffffff",
+    enclosureAcrylicTint: "#e2e8f0",
+    enclosureAcrylicSheen: "#ffffff",
+    enclosureFanShroud: "#0f172a",
+    enclosureFanBlade: "#64748b",
+    enclosureHandle: "#cbd5e1",
+    enclosureHandleStroke: "#0f172a",
     diagError: "#dc2626",
     diagWarn: "#d97706",
     diagInfo: "#0284c7",
@@ -246,6 +278,22 @@ export const THEME_PALETTE: Readonly<{
     adapterBg: "#451a03",
     adapterStroke: "#fbbf24",
     adapterText: "#fef3c7",
+    enclosureSolid: "#1e293b",
+    enclosureSolidBevel: "#334155",
+    enclosureBezel: "#0f172a",
+    enclosureBezelStroke: "#475569",
+    enclosureMeshFill: "#0f172a",
+    enclosureMeshStroke: "#475569",
+    enclosurePerfFill: "#1e293b",
+    enclosurePerfHole: "#020617",
+    enclosureGlassTint: "#38bdf8",
+    enclosureGlassSheen: "#e2e8f0",
+    enclosureAcrylicTint: "#94a3b8",
+    enclosureAcrylicSheen: "#f8fafc",
+    enclosureFanShroud: "#020617",
+    enclosureFanBlade: "#94a3b8",
+    enclosureHandle: "#e2e8f0",
+    enclosureHandleStroke: "#020617",
     diagError: "#dc2626",
     diagWarn: "#d97706",
     diagInfo: "#0284c7",
@@ -349,6 +397,22 @@ function formatThemeVars(tokens: RackThemeTokens): string[] {
     `  --rack-adapter-bg: ${tokens.adapterBg};`,
     `  --rack-adapter-stroke: ${tokens.adapterStroke};`,
     `  --rack-adapter-text: ${tokens.adapterText};`,
+    `  --rack-enclosure-solid: ${tokens.enclosureSolid};`,
+    `  --rack-enclosure-solid-bevel: ${tokens.enclosureSolidBevel};`,
+    `  --rack-enclosure-bezel: ${tokens.enclosureBezel};`,
+    `  --rack-enclosure-bezel-stroke: ${tokens.enclosureBezelStroke};`,
+    `  --rack-enclosure-mesh-fill: ${tokens.enclosureMeshFill};`,
+    `  --rack-enclosure-mesh-stroke: ${tokens.enclosureMeshStroke};`,
+    `  --rack-enclosure-perf-fill: ${tokens.enclosurePerfFill};`,
+    `  --rack-enclosure-perf-hole: ${tokens.enclosurePerfHole};`,
+    `  --rack-enclosure-glass-tint: ${tokens.enclosureGlassTint};`,
+    `  --rack-enclosure-glass-sheen: ${tokens.enclosureGlassSheen};`,
+    `  --rack-enclosure-acrylic-tint: ${tokens.enclosureAcrylicTint};`,
+    `  --rack-enclosure-acrylic-sheen: ${tokens.enclosureAcrylicSheen};`,
+    `  --rack-enclosure-fan-shroud: ${tokens.enclosureFanShroud};`,
+    `  --rack-enclosure-fan-blade: ${tokens.enclosureFanBlade};`,
+    `  --rack-enclosure-handle: ${tokens.enclosureHandle};`,
+    `  --rack-enclosure-handle-stroke: ${tokens.enclosureHandleStroke};`,
     `  --rack-diag-error: ${tokens.diagError};`,
     `  --rack-diag-warn: ${tokens.diagWarn};`,
     `  --rack-diag-info: ${tokens.diagInfo};`,

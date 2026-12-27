@@ -1,6 +1,7 @@
 import { isValidColor, validateImageHref } from "../dsl/validators.js";
 import { moduleBayMatchesFace, resolveDeviceModuleBays } from "../registry/module-layout.js";
 import { resolveDevicePcieSlots } from "../registry/pcie-layout.js";
+import { resolveRackConfiguration } from "../registry/rack-models.js";
 import { createDefaultRegistry } from "../registry/registry.js";
 import {
   computeShelfGeometry,
@@ -33,16 +34,20 @@ import type {
   DevicePlacement,
   Diagnostic,
   DriveBayArraySpec,
+  ElevationFace,
+  LayerVisibility,
   ModuleBaySpec,
   ModuleSpec,
   PcieSlotSpec,
   PortalMarker,
+  RackModelSpec,
   RackSpec,
   RenderOptions,
   ResolvedPort,
   RoutedSegment,
   RouteResult,
   ShelfItemCatalogSpec,
+  SideFace,
   StorageDriveSpec,
   SvgLayerName,
   ViewFace,
@@ -59,6 +64,15 @@ import {
   verticalDuctFrame,
 } from "./cable-management.js";
 import { renderDriveBayArray } from "./drive-bays.js";
+import {
+  buildEnclosureDefs,
+  computeEnclosureScopeId,
+  createEnclosureDefIds,
+  hasVisibleEnclosure,
+  renderDoorEdgeProfile,
+  renderEnclosureSurface,
+  renderTopPanelCapStrip,
+} from "./enclosure.js";
 import { renderModuleBays } from "./module-bays.js";
 import { renderPcieSlots } from "./pcie-slots.js";
 import {
@@ -69,18 +83,22 @@ import {
   renderPortIcon,
 } from "./port-icons.js";
 import { renderRackShelf } from "./shelves.js";
+import { renderSideRackFrame, renderSideULabels, renderSideViewContents } from "./side-view.js";
 import { escapeXml, fmtNum, isSafeSvgPathD, sanitizeSvgId, svgEl } from "./svg-escape.js";
 import { buildThemeStyle, resolveCableColorCss } from "./theme.js";
 
 const MARGIN_X_MM = 24;
 const HEADER_HEIGHT_MM = 36;
 const FOOTER_MARGIN_MM = 20;
-const SIDE_BY_SIDE_GAP_MM = 64;
+const VIEW_GAP_MM = 64;
+const ROW_GAP_MM = 32;
 const RAIL_WIDTH_MM = (PANEL_WIDTH_MM - CLEAR_OPENING_MM) / 2;
 
 const ALL_LAYERS: readonly SvgLayerName[] = [
   "front",
   "rear",
+  "left",
+  "right",
   "cable-management",
   "rails-cma",
   "accessories",
@@ -88,6 +106,8 @@ const ALL_LAYERS: readonly SvgLayerName[] = [
   "cables-data",
   "cables-power",
   "cables-av",
+  "enclosure-panels",
+  "enclosure-doors",
   "diagnostics",
 ];
 
@@ -95,6 +115,125 @@ interface FaceOffset {
   readonly face: ViewFace;
   readonly offsetX: number;
   readonly offsetY: number;
+}
+
+interface ViewPlacement {
+  readonly face: ElevationFace;
+  readonly offsetX: number;
+  readonly offsetY: number;
+  readonly widthMm: number;
+}
+
+function isSideFace(face: ElevationFace): face is SideFace {
+  return face === "left" || face === "right";
+}
+
+function resolveHiddenLayers(options: RenderOptions): Set<SvgLayerName> {
+  const hiddenSet = new Set<SvgLayerName>(options.hiddenLayers ?? []);
+  const layers: LayerVisibility | undefined = options.layers;
+  if (!layers) {
+    return hiddenSet;
+  }
+  if (layers.panels === false) {
+    hiddenSet.add("enclosure-panels");
+  } else if (layers.panels === true) {
+    hiddenSet.delete("enclosure-panels");
+  }
+  if (layers.doors === false) {
+    hiddenSet.add("enclosure-doors");
+  } else if (layers.doors === true) {
+    hiddenSet.delete("enclosure-doors");
+  }
+  for (const [key, visible] of Object.entries(layers)) {
+    if (key === "panels" || key === "doors") {
+      continue;
+    }
+    const layer = key as SvgLayerName;
+    if (visible === false) {
+      hiddenSet.add(layer);
+    } else if (visible === true) {
+      hiddenSet.delete(layer);
+    }
+  }
+  return hiddenSet;
+}
+
+function computeViewLayout(
+  view: ViewMode,
+  widthMm: number,
+  depthMm: number,
+  rackH: number,
+): {
+  readonly placements: readonly ViewPlacement[];
+  readonly totalWidth: number;
+  readonly totalHeight: number;
+} {
+  const M = MARGIN_X_MM;
+  const H = HEADER_HEIGHT_MM;
+  const F = FOOTER_MARGIN_MM;
+  const G = VIEW_GAP_MM;
+  const RG = ROW_GAP_MM;
+
+  if (view === "front" || view === "rear") {
+    return {
+      placements: [{ face: view, offsetX: M, offsetY: H, widthMm }],
+      totalWidth: 2 * M + widthMm,
+      totalHeight: H + rackH + F,
+    };
+  }
+  if (view === "left" || view === "right") {
+    return {
+      placements: [{ face: view, offsetX: M, offsetY: H, widthMm: depthMm }],
+      totalWidth: 2 * M + depthMm,
+      totalHeight: H + rackH + F,
+    };
+  }
+  if (view === "side-by-side") {
+    return {
+      placements: [
+        { face: "front", offsetX: M, offsetY: H, widthMm },
+        { face: "rear", offsetX: M + widthMm + G, offsetY: H, widthMm },
+      ],
+      totalWidth: 2 * M + 2 * widthMm + G,
+      totalHeight: H + rackH + F,
+    };
+  }
+  if (view === "4-wide") {
+    return {
+      placements: [
+        { face: "front", offsetX: M, offsetY: H, widthMm },
+        { face: "rear", offsetX: M + widthMm + G, offsetY: H, widthMm },
+        { face: "left", offsetX: M + 2 * widthMm + 2 * G, offsetY: H, widthMm: depthMm },
+        {
+          face: "right",
+          offsetX: M + 2 * widthMm + depthMm + 3 * G,
+          offsetY: H,
+          widthMm: depthMm,
+        },
+      ],
+      totalWidth: 2 * M + 2 * widthMm + 2 * depthMm + 3 * G,
+      totalHeight: H + rackH + F,
+    };
+  }
+
+  // 2x2 grid: top row front/rear, bottom row left/right, centered in colW = max(W, D)
+  const colW = Math.max(widthMm, depthMm);
+  const row2Y = H + rackH + RG + H;
+  return {
+    placements: [
+      { face: "front", offsetX: M + (colW - widthMm) / 2, offsetY: H, widthMm },
+      { face: "rear", offsetX: M + colW + G + (colW - widthMm) / 2, offsetY: H, widthMm },
+      { face: "left", offsetX: M + (colW - depthMm) / 2, offsetY: row2Y, widthMm: depthMm },
+      {
+        face: "right",
+        offsetX: M + colW + G + (colW - depthMm) / 2,
+        offsetY: row2Y,
+        widthMm: depthMm,
+      },
+    ],
+    totalWidth: 2 * M + 2 * colW + G,
+    totalHeight: 2 * H + 2 * rackH + RG + F,
+  };
 }
 
 function resolveRouteResult(
@@ -111,6 +250,10 @@ function resolveRouteResult(
       ports,
       hardware: rack.hardware,
       cables: rack.cables,
+      ...(options.resolveDeviceMetadata
+        ? { resolveDeviceMetadata: options.resolveDeviceMetadata }
+        : {}),
+      ...(options.resolveRackModel ? { resolveRackModel: options.resolveRackModel } : {}),
     });
   }
   return undefined;
@@ -1145,20 +1288,8 @@ export function composeRackSvg(
   ports: ReadonlyMap<string, ResolvedPort>,
   options: RenderOptions = {},
 ): string {
-  const view: ViewMode = options.view ?? "front";
-  const hiddenSet = new Set<SvgLayerName>(options.hiddenLayers ?? []);
-  if (options.layers) {
-    for (const [layer, visible] of Object.entries(options.layers) as [
-      SvgLayerName,
-      boolean | undefined,
-    ][]) {
-      if (visible === false) {
-        hiddenSet.add(layer);
-      } else if (visible === true) {
-        hiddenSet.delete(layer);
-      }
-    }
-  }
+  const view: ViewMode = options.view ?? rack.view ?? "front";
+  const hiddenSet = resolveHiddenLayers(options);
   const allowHttpsImages = options.allowHttpsImages ?? false;
   const routeResult = resolveRouteResult(rack, ports, options);
   const fallbackRegistry =
@@ -1166,7 +1297,8 @@ export function composeRackSvg(
     options.resolveAddInCard &&
     options.resolveStorageDrive &&
     options.resolveModule &&
-    options.resolveShelfItem
+    options.resolveShelfItem &&
+    options.resolveRackModel
       ? undefined
       : createDefaultRegistry();
   const resolveMetadata = (slug: string): DeviceMetadata | undefined =>
@@ -1187,31 +1319,27 @@ export function composeRackSvg(
     options.resolveShelfItem
       ? options.resolveShelfItem(slug)
       : fallbackRegistry?.getShelfItem(slug);
+  const resolveRackModel = (slug: string): RackModelSpec | undefined =>
+    options.resolveRackModel
+      ? options.resolveRackModel(slug)
+      : fallbackRegistry?.getRackModel(slug);
 
+  const rackConfig = resolveRackConfiguration(rack, resolveRackModel);
   const rackH = rackHeightMm(rack.uTotal);
-  const faces: FaceOffset[] =
-    view === "side-by-side"
-      ? [
-          { face: "front", offsetX: MARGIN_X_MM, offsetY: HEADER_HEIGHT_MM },
-          {
-            face: "rear",
-            offsetX: MARGIN_X_MM + rack.widthMm + SIDE_BY_SIDE_GAP_MM,
-            offsetY: HEADER_HEIGHT_MM,
-          },
-        ]
-      : [
-          {
-            face: view === "rear" ? "rear" : "front",
-            offsetX: MARGIN_X_MM,
-            offsetY: HEADER_HEIGHT_MM,
-          },
-        ];
-
-  const totalWidth =
-    view === "side-by-side"
-      ? MARGIN_X_MM * 2 + rack.widthMm * 2 + SIDE_BY_SIDE_GAP_MM
-      : MARGIN_X_MM * 2 + rack.widthMm;
-  const totalHeight = HEADER_HEIGHT_MM + rackH + FOOTER_MARGIN_MM;
+  const { placements, totalWidth, totalHeight } = computeViewLayout(
+    view,
+    rack.widthMm,
+    rackConfig.depthMm,
+    rackH,
+  );
+  const scopeId = computeEnclosureScopeId({
+    ...(rack.name !== undefined ? { rackName: rack.name } : {}),
+    uTotal: rack.uTotal,
+    view,
+    ...(rackConfig.color !== undefined ? { color: rackConfig.color } : {}),
+  });
+  const enclosureDefIds = createEnclosureDefIds(scopeId);
+  const needsEnclosureDefs = hasVisibleEnclosure(rackConfig.enclosure);
 
   // Build port-to-cable connection index & formatted tooltip strings
   const deviceLabels = new Map<string, string>(rack.devices.map((d) => [d.id, d.name ?? d.id]));
@@ -1280,18 +1408,133 @@ export function composeRackSvg(
   const uLabelsMarkup: string[] = [];
 
   const framesMarkup: string[] = [];
-  for (const offset of faces) {
-    framesMarkup.push(renderRackFrame(rack, offset));
-    uLabelsMarkup.push(renderRackULabels(rack, offset));
-
+  for (const placement of placements) {
     const wrap = (inner: string): string =>
       inner.length === 0
         ? ""
         : svgEl(
             "g",
-            { transform: `translate(${fmtNum(offset.offsetX)}, ${fmtNum(offset.offsetY)})` },
+            {
+              transform: `translate(${fmtNum(placement.offsetX)}, ${fmtNum(placement.offsetY)})`,
+            },
             inner,
           );
+
+    // Top panel cap strip renders on every visible view inside enclosure-panels
+    const topCapSvg = renderTopPanelCapStrip({
+      panel: rackConfig.enclosure.topPanel,
+      widthMm: placement.widthMm,
+    });
+    if (topCapSvg.length > 0) {
+      layerContent.get("enclosure-panels")?.push(wrap(topCapSvg));
+    }
+
+    if (isSideFace(placement.face)) {
+      framesMarkup.push(
+        renderSideRackFrame({
+          rack,
+          config: rackConfig,
+          face: placement.face,
+          offsetX: placement.offsetX,
+          offsetY: placement.offsetY,
+        }),
+      );
+      uLabelsMarkup.push(
+        renderSideULabels({
+          rack,
+          face: placement.face,
+          offsetX: placement.offsetX,
+          offsetY: placement.offsetY,
+        }),
+      );
+
+      const sideBuckets = renderSideViewContents({
+        rack,
+        config: rackConfig,
+        face: placement.face,
+        ports,
+        resolveMetadata,
+        resolveShelfItem,
+      });
+      if (sideBuckets.devices.length > 0) {
+        layerContent.get(placement.face)?.push(wrap(sideBuckets.devices));
+      }
+      if (sideBuckets.labels.length > 0) {
+        layerContent.get("labels")?.push(wrap(sideBuckets.labels));
+      }
+      if (sideBuckets.cableManagement.length > 0) {
+        layerContent.get("cable-management")?.push(wrap(sideBuckets.cableManagement));
+      }
+      if (sideBuckets.railsCma.length > 0) {
+        layerContent.get("rails-cma")?.push(wrap(sideBuckets.railsCma));
+      }
+      if (sideBuckets.accessories.length > 0) {
+        layerContent.get("accessories")?.push(wrap(sideBuckets.accessories));
+      }
+      if (sideBuckets.cablesData.length > 0) {
+        layerContent.get("cables-data")?.push(wrap(sideBuckets.cablesData));
+      }
+      if (sideBuckets.cablesPower.length > 0) {
+        layerContent.get("cables-power")?.push(wrap(sideBuckets.cablesPower));
+      }
+      if (sideBuckets.cablesAv.length > 0) {
+        layerContent.get("cables-av")?.push(wrap(sideBuckets.cablesAv));
+      }
+
+      // Side enclosure panel (high z-order)
+      const sidePanelKey = placement.face === "left" ? "leftPanel" : "rightPanel";
+      const sidePanelSvg = renderEnclosureSurface({
+        face: sidePanelKey,
+        panel: rackConfig.enclosure[sidePanelKey],
+        widthMm: rackConfig.depthMm,
+        heightMm: rackH,
+        defIds: enclosureDefIds,
+        isDoor: false,
+        sideFace: placement.face,
+      });
+      if (sidePanelSvg.length > 0) {
+        layerContent.get("enclosure-panels")?.push(wrap(sidePanelSvg));
+      }
+
+      // Door edge profile strips along FRONT / REAR vertical edges of side views
+      const frontEdgeX = placement.face === "left" ? rackConfig.depthMm : -6;
+      const rearEdgeX = placement.face === "left" ? -6 : rackConfig.depthMm;
+      const frontEdgeSvg = renderDoorEdgeProfile({
+        face: "frontDoor",
+        panel: rackConfig.enclosure.frontDoor,
+        edgeX: frontEdgeX,
+        heightMm: rackH,
+      });
+      const rearEdgeSvg = renderDoorEdgeProfile({
+        face: "rearDoor",
+        panel: rackConfig.enclosure.rearDoor,
+        edgeX: rearEdgeX,
+        heightMm: rackH,
+      });
+      const edgesCombined = `${frontEdgeSvg}${rearEdgeSvg}`;
+      if (edgesCombined.length > 0) {
+        layerContent.get("enclosure-doors")?.push(wrap(edgesCombined));
+      }
+
+      if (routeResult) {
+        const diagItems = routeResult.diagnostics
+          .filter((d) => d.location?.face === placement.face)
+          .map((d) => renderDiagnosticMarker(d))
+          .join("");
+        if (diagItems.length > 0) {
+          layerContent.get("diagnostics")?.push(wrap(diagItems));
+        }
+      }
+      continue;
+    }
+
+    const offset: FaceOffset = {
+      face: placement.face,
+      offsetX: placement.offsetX,
+      offsetY: placement.offsetY,
+    };
+    framesMarkup.push(renderRackFrame(rack, offset));
+    uLabelsMarkup.push(renderRackULabels(rack, offset));
 
     // Devices visible on this face (native-face devices render on top of opposite-face full-depth devices)
     const faceDevices = rack.devices
@@ -1486,6 +1729,20 @@ export function composeRackSvg(
         layerContent.get("diagnostics")?.push(wrap(diagItems));
       }
     }
+
+    // Front / rear enclosure door (highest interior-covering z-order)
+    const doorKey = offset.face === "front" ? "frontDoor" : "rearDoor";
+    const doorSvg = renderEnclosureSurface({
+      face: doorKey,
+      panel: rackConfig.enclosure[doorKey],
+      widthMm: rack.widthMm,
+      heightMm: rackH,
+      defIds: enclosureDefIds,
+      isDoor: true,
+    });
+    if (doorSvg.length > 0) {
+      layerContent.get("enclosure-doors")?.push(wrap(doorSvg));
+    }
   }
 
   const rootChildren: string[] = [];
@@ -1494,6 +1751,9 @@ export function composeRackSvg(
     rootChildren.push(svgEl("title", {}, escapeXml(titleText)));
   }
   rootChildren.push(svgEl("style", {}, buildThemeStyle()));
+  if (needsEnclosureDefs) {
+    rootChildren.push(buildEnclosureDefs(enclosureDefIds));
+  }
   rootChildren.push(
     svgEl("rect", {
       x: 0,
@@ -1519,7 +1779,7 @@ export function composeRackSvg(
         ),
       );
     }
-    if (layer === "diagnostics") {
+    if (layer === "enclosure-panels") {
       rootChildren.push(
         svgEl("g", { "data-layer": "port-hit-targets" }, portHitTargetsMarkup.join("")),
       );
