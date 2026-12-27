@@ -1,3 +1,9 @@
+## [1.8.0](https://github.com/benwart/rack-design/compare/v1.7.0...v1.8.0) (2026-12-27)
+
+### Features
+
+* **render:** route end-to-end cables in side views and hide far-side cables ([ea5b6fb](https://github.com/benwart/rack-design/commit/ea5b6fb1eb3d969be2c5362134170e5783d8b4220aa5148bd39b1be30bcd0e57))
+
 ## [1.7.0](https://github.com/benwart/rack-design/compare/v1.6.0...v1.7.0) (2026-12-27)
 
 ### Features
