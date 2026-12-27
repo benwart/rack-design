@@ -1,3 +1,10 @@
+## [1.9.0](https://github.com/benwart/rack-design/compare/v1.8.0...v1.9.0) (2026-12-27)
+
+### Features
+
+* **core:** add 25G-400G, DC power, coax, and device power/bay schema ([1ced283](https://github.com/benwart/rack-design/commit/1ced283e3e5f9e01f5f0a43ed65a6bcd0ee11cea89ee0e51219477353b605bd7))
+* **render:** add glyphs for 25G-400G, DC, coax, bay roles & power tooltips ([2f358f5](https://github.com/benwart/rack-design/commit/2f358f5e5b4cdb33fd4bfa18a62e9eec45a1d06d0d7809571bacf96a23b98bce))
+
 ## [1.8.0](https://github.com/benwart/rack-design/compare/v1.7.0...v1.8.0) (2026-12-27)
 
 ### Features
