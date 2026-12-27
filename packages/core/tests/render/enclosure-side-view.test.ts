@@ -548,4 +548,49 @@ devices: []
       'data-enclosure-face="leftPanel" data-enclosure-material="acrylic"',
     );
   });
+
+  it("produces zero overlapping SVG id attributes across two distinct racks sharing device and hardware IDs", () => {
+    const extractIds = (svg: string): Set<string> =>
+      new Set([...svg.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1] as string));
+
+    const rackA: RackSpec = {
+      name: "Shared Name Rack",
+      uTotal: 6,
+      widthMm: 800,
+      enclosure: { frontDoor: { material: "mesh" }, leftPanel: { material: "solid" } },
+      devices: [
+        { id: "sw-core", slug: "generic-switch-24p-poe", uStart: 6, uHeight: 1, face: "front" },
+        { id: "pdu-rear", slug: "generic-pdu-1u", uStart: 1, uHeight: 1, face: "rear" },
+      ],
+      hardware: [
+        { id: "brush-5", kind: "brush-passthrough", face: "both", uStart: 5, uHeight: 1 },
+        { id: "vduct-l", kind: "vertical-duct", face: "front", side: "left" },
+        { id: "pdu-0u-r", kind: "pdu-0u", face: "rear", side: "right" },
+        { id: "cma-3", kind: "rails-cma", face: "rear", uStart: 3, uHeight: 1 },
+        { id: "led-top", kind: "lighting", face: "front", side: "top" },
+      ],
+      cables: [],
+    };
+
+    // Same name, uTotal, view, and color as rackA, plus identical device/hardware IDs,
+    // differing only in device placement so contentSignature must disambiguate them.
+    const rackB: RackSpec = {
+      ...rackA,
+      devices: [
+        { id: "sw-core", slug: "generic-switch-24p-poe", uStart: 4, uHeight: 1, face: "front" },
+        { id: "pdu-rear", slug: "generic-pdu-1u", uStart: 2, uHeight: 1, face: "rear" },
+      ],
+    };
+
+    const svgA = composeRackSvg(rackA, resolvePorts(rackA), { view: "4-wide" });
+    const svgB = composeRackSvg(rackB, resolvePorts(rackB), { view: "4-wide" });
+
+    const idsA = extractIds(svgA);
+    const idsB = extractIds(svgB);
+    expect(idsA.size).toBeGreaterThan(0);
+    expect(idsB.size).toBeGreaterThan(0);
+
+    const overlap = [...idsA].filter((id) => idsB.has(id));
+    expect(overlap).toEqual([]);
+  });
 });

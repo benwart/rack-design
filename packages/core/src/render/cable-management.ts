@@ -108,9 +108,11 @@ export function renderBrushPassthrough(params: {
   readonly yTop: number;
   readonly heightMm: number;
   readonly fill: string;
+  readonly scopeId?: string;
 }): string {
-  const { item, face, panelLeft, yTop, heightMm, fill } = params;
+  const { item, face, panelLeft, yTop, heightMm, fill, scopeId } = params;
   const hwKey = sanitizeSvgId(`${item.id}_${face}`);
+  const hwSvgId = scopeId ? sanitizeSvgId(`${scopeId}_${item.id}_${face}`) : hwKey;
   const tooltip = formatHardwareTooltip(item, face);
   const clearLeft = panelLeft + RAIL_WIDTH_MM;
 
@@ -183,7 +185,7 @@ export function renderBrushPassthrough(params: {
   return svgEl(
     "g",
     {
-      id: hwKey,
+      id: hwSvgId,
       class: "rack-hw rack-hw-brush-passthrough",
       "data-hw-kind": item.kind,
       "data-hw-key": hwKey,
@@ -203,9 +205,11 @@ export function renderFingerDuct(params: {
   readonly yTop: number;
   readonly heightMm: number;
   readonly fill: string;
+  readonly scopeId?: string;
 }): string {
-  const { item, face, panelLeft, yTop, heightMm, fill } = params;
+  const { item, face, panelLeft, yTop, heightMm, fill, scopeId } = params;
   const hwKey = sanitizeSvgId(`${item.id}_${face}`);
+  const hwSvgId = scopeId ? sanitizeSvgId(`${scopeId}_${item.id}_${face}`) : hwKey;
   const tooltip = formatHardwareTooltip(item, face);
   const clearLeft = panelLeft + RAIL_WIDTH_MM;
 
@@ -270,7 +274,7 @@ export function renderFingerDuct(params: {
   return svgEl(
     "g",
     {
-      id: hwKey,
+      id: hwSvgId,
       class: "rack-hw rack-hw-finger-duct",
       "data-hw-kind": item.kind,
       "data-hw-key": hwKey,
@@ -290,9 +294,11 @@ export function renderDRing(params: {
   readonly yTop: number;
   readonly heightMm: number;
   readonly fill: string;
+  readonly scopeId?: string;
 }): string {
-  const { item, face, panelLeft, yTop, heightMm, fill } = params;
+  const { item, face, panelLeft, yTop, heightMm, fill, scopeId } = params;
   const hwKey = sanitizeSvgId(`${item.id}_${face}`);
+  const hwSvgId = scopeId ? sanitizeSvgId(`${scopeId}_${item.id}_${face}`) : hwKey;
   const tooltip = formatHardwareTooltip(item, face);
   const clearLeft = panelLeft + RAIL_WIDTH_MM;
   const midY = yTop + heightMm / 2;
@@ -388,7 +394,7 @@ export function renderDRing(params: {
   return svgEl(
     "g",
     {
-      id: hwKey,
+      id: hwSvgId,
       class: "rack-hw rack-hw-d-ring",
       "data-hw-kind": item.kind,
       "data-hw-key": hwKey,
@@ -411,10 +417,12 @@ export function renderVerticalDuct(params: {
   readonly ductHeight: number;
   readonly fill: string;
   readonly badgeX: number;
+  readonly scopeId?: string;
 }): string {
-  const { item, face, x, width, ductTopY, ductHeight, fill, badgeX } = params;
+  const { item, face, x, width, ductTopY, ductHeight, fill, badgeX, scopeId } = params;
   const side = item.side ?? "right";
   const hwKey = sanitizeSvgId(`${item.id}_${face}`);
+  const hwSvgId = scopeId ? sanitizeSvgId(`${scopeId}_${item.id}_${face}`) : hwKey;
   const tooltip = formatHardwareTooltip(item, face);
 
   const toothW = Math.min(4.5, Math.max(2.5, width * 0.16));
@@ -532,7 +540,7 @@ export function renderVerticalDuct(params: {
   return svgEl(
     "g",
     {
-      id: hwKey,
+      id: hwSvgId,
       class: "rack-hw rack-hw-vertical-duct",
       "data-hw-kind": item.kind,
       "data-hw-key": hwKey,

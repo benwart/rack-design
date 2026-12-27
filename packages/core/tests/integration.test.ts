@@ -459,11 +459,24 @@ cables:
     expect(adaptersDemo.svg).toContain('data-adapter-from="usb-c"');
     expect(adaptersDemo.svg).toContain('data-adapter-from="sfp+"');
 
-    // Verify all docs/examples.md blocks are on schemaVersion 1.1.0 and validate non-error & depth demos
+    // Verify all docs/examples.md blocks are on schemaVersion 1.1.0 and have zero duplicate SVG IDs across the page
     expect(blocks.length).toBe(14);
+    const seenSvgIds = new Set<string>();
+    const duplicateSvgIds: string[] = [];
     for (const block of blocks) {
       expect(block).toContain('schemaVersion: "1.1.0"');
+      const parsed = renderRack(block);
+      expect(parsed.ok).toBe(true);
+      const rendered = renderRack(block, { view: parsed.spec?.view ?? "side-by-side" });
+      for (const m of (rendered.svg ?? "").matchAll(/\sid="([^"]+)"/g)) {
+        const id = m[1] as string;
+        if (seenSvgIds.has(id)) {
+          duplicateSvgIds.push(id);
+        }
+        seenSvgIds.add(id);
+      }
     }
+    expect(duplicateSvgIds).toEqual([]);
 
     const cleanIndices = [1, 3, 4, 6, 8, 9, 11, 12];
     for (const idx of cleanIndices) {

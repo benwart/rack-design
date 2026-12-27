@@ -516,8 +516,11 @@ export function renderSideViewContents(params: {
   readonly ports: ReadonlyMap<string, ResolvedPort>;
   readonly resolveMetadata: (slug: string) => DeviceMetadata | undefined;
   readonly resolveShelfItem: (slug: string) => ShelfItemCatalogSpec | undefined;
+  readonly scopeId?: string;
 }): SideViewRenderBuckets {
-  const { rack, config, face, ports, resolveMetadata, resolveShelfItem } = params;
+  const { rack, config, face, ports, resolveMetadata, resolveShelfItem, scopeId } = params;
+  const scopedId = (raw: string): string =>
+    scopeId ? sanitizeSvgId(`${scopeId}_${raw}`) : sanitizeSvgId(raw);
   const geom = computeSideViewGeometry(config.depthMm, config.usableDepthMm, face);
   const rackH = rackHeightMm(rack.uTotal);
   const panelLeft = sideChannelWidthMm(rack.widthMm);
@@ -646,7 +649,7 @@ export function renderSideViewContents(params: {
         svgEl(
           "g",
           {
-            id: sanitizeSvgId(`${device.id}_${face}`),
+            id: scopedId(`${device.id}_${face}`),
             "data-device-id": sanitizeSvgId(device.id),
             "data-shelf-side": "true",
             "data-side-face": face,
@@ -711,7 +714,7 @@ export function renderSideViewContents(params: {
       svgEl(
         "g",
         {
-          id: sanitizeSvgId(`${device.id}_${face}`),
+          id: scopedId(`${device.id}_${face}`),
           "data-device-id": sanitizeSvgId(device.id),
           "data-side-face": face,
           "data-depth-mm": fmtNum(depthMm),
@@ -750,7 +753,7 @@ export function renderSideViewContents(params: {
         svgEl(
           "g",
           {
-            id: sanitizeSvgId(`${item.id}_${face}`),
+            id: scopedId(`${item.id}_${face}`),
             "data-hw-kind": item.kind,
             "data-tooltip": item.label ?? item.id,
           },
@@ -782,7 +785,7 @@ export function renderSideViewContents(params: {
         svgEl(
           "g",
           {
-            id: sanitizeSvgId(`${item.id}_${face}`),
+            id: scopedId(`${item.id}_${face}`),
             "data-hw-kind": item.kind,
             "data-tooltip": item.label ?? item.id,
           },
@@ -820,7 +823,7 @@ export function renderSideViewContents(params: {
         svgEl(
           "g",
           {
-            id: sanitizeSvgId(`${item.id}_${face}`),
+            id: scopedId(`${item.id}_${face}`),
             "data-hw-kind": item.kind,
             "data-tooltip": item.label ?? item.id,
           },

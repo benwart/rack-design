@@ -1186,7 +1186,7 @@ describe("Hybrid label readability (rotated duct labels & hover-fade device Labe
 
       // Extract left vertical duct text transform & position
       const leftDuctMatch = svg.match(
-        /<g id="rd-duct-left_front"[^>]*data-hw-kind="vertical-duct"[^>]*>[\s\S]*?<text([^>]*)>([^<]+)<\/text>/,
+        /<g id="rd-[0-9a-f]{8}_duct-left_front"[^>]*data-hw-kind="vertical-duct"[^>]*>[\s\S]*?<text([^>]*)>([^<]+)<\/text>/,
       );
       expect(leftDuctMatch, `${widthMm}mm left duct text`).not.toBeNull();
       const leftAttrs = leftDuctMatch?.[1] ?? "";
@@ -1201,7 +1201,7 @@ describe("Hybrid label readability (rotated duct labels & hover-fade device Labe
 
       // Extract right 0U PDU text transform
       const rightPduMatch = svg.match(
-        /<g id="rd-pdu-right_rear" data-hw-kind="pdu-0u">[\s\S]*?<text([^>]*)>([^<]+)<\/text>/,
+        /<g id="rd-[0-9a-f]{8}_pdu-right_rear" data-hw-kind="pdu-0u">[\s\S]*?<text([^>]*)>([^<]+)<\/text>/,
       );
       expect(rightPduMatch, `${widthMm}mm right pdu-0u text`).not.toBeNull();
       const rightAttrs = rightPduMatch?.[1] ?? "";
@@ -1271,7 +1271,7 @@ describe("Hybrid label readability (rotated duct labels & hover-fade device Labe
     };
     const svg = composeRackSvg(shortRack, new Map(), { view: "front" });
     const match = svg.match(
-      /<g id="rd-vduct-short_front"[^>]*data-hw-kind="vertical-duct"[^>]*>[\s\S]*?<text([^>]*)>([^<]+)<\/text>/,
+      /<g id="rd-[0-9a-f]{8}_vduct-short_front"[^>]*data-hw-kind="vertical-duct"[^>]*>[\s\S]*?<text([^>]*)>([^<]+)<\/text>/,
     );
     expect(match).not.toBeNull();
     expect(match?.[1] ?? "").toMatch(/transform="rotate\(-90,\s*[\d.]+,\s*[\d.]+\)"/);
@@ -1369,7 +1369,7 @@ describe("Passthrough & cable-management architectural styling and hover-fade la
     // 1. brush-passthrough: bezel, recessed aperture, single compact bristles <path>, center split line
     const brushGroup =
       svg.match(
-        /<g id="rd-brush-5_front"[^>]*data-hw-kind="brush-passthrough"[^>]*>([\s\S]*?)<\/g>/,
+        /<g id="rd-[0-9a-f]{8}_brush-5_front"[^>]*data-hw-kind="brush-passthrough"[^>]*>([\s\S]*?)<\/g>/,
       )?.[0] ?? "";
     expect(brushGroup).toContain('class="rack-hw rack-hw-brush-passthrough"');
     expect(brushGroup).toContain('class="rack-brush-aperture"');
@@ -1387,7 +1387,7 @@ describe("Passthrough & cable-management architectural styling and hover-fade la
     // 2. finger-duct: body, recessed trough, single compact comb/finger slot <path>
     const fingerGroup =
       svg.match(
-        /<g id="rd-fduct-4_front"[^>]*data-hw-kind="finger-duct"[^>]*>([\s\S]*?)<\/g>/,
+        /<g id="rd-[0-9a-f]{8}_fduct-4_front"[^>]*data-hw-kind="finger-duct"[^>]*>([\s\S]*?)<\/g>/,
       )?.[0] ?? "";
     expect(fingerGroup).toContain('class="rack-hw rack-hw-finger-duct"');
     expect(fingerGroup).toContain('class="rack-finger-duct-trough"');
@@ -1400,8 +1400,9 @@ describe("Passthrough & cable-management architectural styling and hover-fade la
 
     // 3. d-ring: slim mounting bar + ears + single compact open D-ring wire loops <path>
     const dRingGroup =
-      svg.match(/<g id="rd-dring-3_front"[^>]*data-hw-kind="d-ring"[^>]*>([\s\S]*?)<\/g>/)?.[0] ??
-      "";
+      svg.match(
+        /<g id="rd-[0-9a-f]{8}_dring-3_front"[^>]*data-hw-kind="d-ring"[^>]*>([\s\S]*?)<\/g>/,
+      )?.[0] ?? "";
     expect(dRingGroup).toContain('class="rack-hw rack-hw-d-ring"');
     expect(dRingGroup).toContain('class="rack-d-ring-bar"');
     expect(dRingGroup).toContain('class="rack-d-ring-loops"');
@@ -1415,7 +1416,7 @@ describe("Passthrough & cable-management architectural styling and hover-fade la
     // 4. vertical-duct: outer body, recessed channel, inner comb teeth on rack-facing edge, rotated label
     const vDuctGroup =
       svg.match(
-        /<g id="rd-vduct-l_front"[^>]*data-hw-kind="vertical-duct"[^>]*>([\s\S]*?)<\/g>/,
+        /<g id="rd-[0-9a-f]{8}_vduct-l_front"[^>]*data-hw-kind="vertical-duct"[^>]*>([\s\S]*?)<\/g>/,
       )?.[0] ?? "";
     expect(vDuctGroup).toContain('class="rack-hw rack-hw-vertical-duct"');
     expect(vDuctGroup).toContain('class="rack-vertical-duct-channel"');

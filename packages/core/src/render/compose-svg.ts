@@ -611,6 +611,7 @@ function renderDeviceOnFace(
   resolveStorageDrive: (slug: string) => StorageDriveSpec | undefined,
   resolveModule: (slug: string) => ModuleSpec | undefined,
   resolveShelfItem: (slug: string) => ShelfItemCatalogSpec | undefined,
+  scopeId: string,
 ): string {
   const panelLeft = sideChannelWidthMm(rack.widthMm);
   const yTop = uToTopYMm(rack.uTotal, device.uStart, device.uHeight);
@@ -646,7 +647,7 @@ function renderDeviceOnFace(
     return svgEl(
       "g",
       {
-        id: deviceKey,
+        id: sanitizeSvgId(`${scopeId}_${device.id}_${face}`),
         "data-device-id": sanitizeSvgId(device.id),
         "data-device-key": deviceKey,
         "data-shelf-device": "true",
@@ -775,7 +776,7 @@ function renderDeviceOnFace(
   return svgEl(
     "g",
     {
-      id: deviceKey,
+      id: sanitizeSvgId(`${scopeId}_${device.id}_${face}`),
       "data-device-id": sanitizeSvgId(device.id),
       "data-device-key": deviceKey,
       ...(span.isSubWidth ? { "data-subwidth-device": "true" } : {}),
@@ -847,7 +848,12 @@ function renderDeviceLabelOverlay(
   );
 }
 
-function renderHardwareItem(rack: RackSpec, item: CableManagementItem, face: ViewFace): string {
+function renderHardwareItem(
+  rack: RackSpec,
+  item: CableManagementItem,
+  face: ViewFace,
+  scopeId: string,
+): string {
   const channelW = sideChannelWidthMm(rack.widthMm);
   const panelLeft = channelW;
   const rackH = rackHeightMm(rack.uTotal);
@@ -863,6 +869,7 @@ function renderHardwareItem(rack: RackSpec, item: CableManagementItem, face: Vie
       ...frame,
       fill,
       badgeX,
+      scopeId,
     });
   }
 
@@ -936,7 +943,7 @@ function renderHardwareItem(rack: RackSpec, item: CableManagementItem, face: Vie
     }
     return svgEl(
       "g",
-      { id: sanitizeSvgId(`${item.id}_${face}`), "data-hw-kind": item.kind },
+      { id: sanitizeSvgId(`${scopeId}_${item.id}_${face}`), "data-hw-kind": item.kind },
       parts.join(""),
     );
   }
@@ -945,7 +952,7 @@ function renderHardwareItem(rack: RackSpec, item: CableManagementItem, face: Vie
     const y = item.side === "bottom" ? rackH - 10 : 4;
     return svgEl(
       "g",
-      { id: sanitizeSvgId(`${item.id}_${face}`), "data-hw-kind": item.kind },
+      { id: sanitizeSvgId(`${scopeId}_${item.id}_${face}`), "data-hw-kind": item.kind },
       svgEl("rect", {
         x: fmtNum(panelLeft + RAIL_WIDTH_MM),
         y: fmtNum(y),
@@ -963,13 +970,13 @@ function renderHardwareItem(rack: RackSpec, item: CableManagementItem, face: Vie
   const h = uHeight * U_HEIGHT_MM;
 
   if (item.kind === "brush-passthrough") {
-    return renderBrushPassthrough({ item, face, panelLeft, yTop, heightMm: h, fill });
+    return renderBrushPassthrough({ item, face, panelLeft, yTop, heightMm: h, fill, scopeId });
   }
   if (item.kind === "finger-duct") {
-    return renderFingerDuct({ item, face, panelLeft, yTop, heightMm: h, fill });
+    return renderFingerDuct({ item, face, panelLeft, yTop, heightMm: h, fill, scopeId });
   }
   if (item.kind === "d-ring") {
-    return renderDRing({ item, face, panelLeft, yTop, heightMm: h, fill });
+    return renderDRing({ item, face, panelLeft, yTop, heightMm: h, fill, scopeId });
   }
 
   const parts: string[] = [
@@ -1005,7 +1012,7 @@ function renderHardwareItem(rack: RackSpec, item: CableManagementItem, face: Vie
 
   return svgEl(
     "g",
-    { id: sanitizeSvgId(`${item.id}_${face}`), "data-hw-kind": item.kind },
+    { id: sanitizeSvgId(`${scopeId}_${item.id}_${face}`), "data-hw-kind": item.kind },
     parts.join(""),
   );
 }
@@ -1332,11 +1339,23 @@ export function composeRackSvg(
     rackConfig.depthMm,
     rackH,
   );
+  const contentSignature = [
+    rack.model ?? "",
+    rack.widthMm,
+    rackConfig.depthMm,
+    rackConfig.usableDepthMm,
+    rack.devices.map((d) => `${d.id}:${d.slug ?? ""}:${d.uStart}:${d.uHeight}:${d.face}`).join(","),
+    rack.hardware.map((h) => `${h.id}:${h.kind}:${h.uStart ?? ""}:${h.side ?? ""}`).join(","),
+    rack.cables
+      .map((c) => `${c.id}:${c.from.deviceId}:${c.from.portId}->${c.to.deviceId}:${c.to.portId}`)
+      .join(","),
+  ].join("|");
   const scopeId = computeEnclosureScopeId({
     ...(rack.name !== undefined ? { rackName: rack.name } : {}),
     uTotal: rack.uTotal,
     view,
     ...(rackConfig.color !== undefined ? { color: rackConfig.color } : {}),
+    contentSignature,
   });
   const enclosureDefIds = createEnclosureDefIds(scopeId);
   const needsEnclosureDefs = hasVisibleEnclosure(rackConfig.enclosure);
@@ -1455,6 +1474,7 @@ export function composeRackSvg(
         ports,
         resolveMetadata,
         resolveShelfItem,
+        scopeId,
       });
       if (sideBuckets.devices.length > 0) {
         layerContent.get(placement.face)?.push(wrap(sideBuckets.devices));
@@ -1591,6 +1611,7 @@ export function composeRackSvg(
           resolveStorageDrive,
           resolveModule,
           resolveShelfItem,
+          scopeId,
         );
       })
       .join("");
@@ -1646,7 +1667,7 @@ export function composeRackSvg(
       }
       const targetLayer = layerForHardware(hw.kind);
       const bucket = hwByLayer.get(targetLayer) ?? [];
-      bucket.push(renderHardwareItem(rack, hw, offset.face));
+      bucket.push(renderHardwareItem(rack, hw, offset.face, scopeId));
       hwByLayer.set(targetLayer, bucket);
       const hwLabelSvg = renderHardwareLabelOverlay(
         rack,

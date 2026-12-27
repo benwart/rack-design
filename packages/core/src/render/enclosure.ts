@@ -45,8 +45,11 @@ export function computeEnclosureScopeId(params: {
   readonly uTotal: number;
   readonly view: ViewMode;
   readonly color?: string;
+  readonly contentSignature?: string;
 }): string {
-  const seed = `${params.rackName ?? ""}|${params.uTotal}|${params.view}|${params.color ?? ""}`;
+  const baseSeed = `${params.rackName ?? ""}|${params.uTotal}|${params.view}|${params.color ?? ""}`;
+  const seed =
+    params.contentSignature !== undefined ? `${baseSeed}|${params.contentSignature}` : baseSeed;
   let hash = 0x811c9dc5;
   for (let i = 0; i < seed.length; i++) {
     hash ^= seed.charCodeAt(i);
