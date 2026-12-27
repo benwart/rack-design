@@ -94,6 +94,13 @@ function synthesizeCoordsFromMetadata(
         ...(spec.switched !== undefined ? { switched: spec.switched } : {}),
         ...(spec.batteryBacked !== undefined ? { batteryBacked: spec.batteryBacked } : {}),
         ...(spec.surgeProtected !== undefined ? { surgeProtected: spec.surgeProtected } : {}),
+        ...(spec.impedanceOhms !== undefined ? { impedanceOhms: spec.impedanceOhms } : {}),
+        ...(spec.sdiStandard !== undefined ? { sdiStandard: spec.sdiStandard } : {}),
+        ...(spec.signalLevel !== undefined ? { signalLevel: spec.signalLevel } : {}),
+        ...(spec.balanced !== undefined ? { balanced: spec.balanced } : {}),
+        ...(spec.phantomPower48v !== undefined ? { phantomPower48v: spec.phantomPower48v } : {}),
+        ...(spec.avProtocol !== undefined ? { avProtocol: spec.avProtocol } : {}),
+        ...(spec.dmxUniverse !== undefined ? { dmxUniverse: spec.dmxUniverse } : {}),
         dxMm: Number(dxMm.toFixed(2)),
         ny: 0.5,
         exitDir: "out",
@@ -182,6 +189,13 @@ function resolveCoord(
     ...(coord.switched !== undefined ? { switched: coord.switched } : {}),
     ...(coord.batteryBacked !== undefined ? { batteryBacked: coord.batteryBacked } : {}),
     ...(coord.surgeProtected !== undefined ? { surgeProtected: coord.surgeProtected } : {}),
+    ...(coord.impedanceOhms !== undefined ? { impedanceOhms: coord.impedanceOhms } : {}),
+    ...(coord.sdiStandard !== undefined ? { sdiStandard: coord.sdiStandard } : {}),
+    ...(coord.signalLevel !== undefined ? { signalLevel: coord.signalLevel } : {}),
+    ...(coord.balanced !== undefined ? { balanced: coord.balanced } : {}),
+    ...(coord.phantomPower48v !== undefined ? { phantomPower48v: coord.phantomPower48v } : {}),
+    ...(coord.avProtocol !== undefined ? { avProtocol: coord.avProtocol } : {}),
+    ...(coord.dmxUniverse !== undefined ? { dmxUniverse: coord.dmxUniverse } : {}),
   };
 }
 

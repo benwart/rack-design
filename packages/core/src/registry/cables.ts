@@ -1,5 +1,12 @@
 import { CABLE_DEFAULTS } from "../standards.js";
-import type { CableCatalogSpec, CableCategory, CableSpec, CableType } from "../types.js";
+import type {
+  AudioSignalLevel,
+  CableCatalogSpec,
+  CableCategory,
+  CableSpec,
+  CableType,
+  SdiStandard,
+} from "../types.js";
 import { BUILTIN_CABLES } from "./builtins.js";
 
 export const BUILTIN_CABLE_MAP: ReadonlyMap<string, CableCatalogSpec> = new Map(
@@ -16,6 +23,13 @@ export interface ResolvedCableSpec {
   readonly bootClearanceMm: number;
   readonly color: string;
   readonly unidirectional: boolean;
+  readonly forbidsZipTie: boolean;
+  readonly lengthMm?: number;
+  readonly impedanceOhms?: number;
+  readonly sdiStandard?: SdiStandard;
+  readonly maxDistanceM?: number;
+  readonly signalLevel?: AudioSignalLevel;
+  readonly balanced?: boolean;
   readonly maxSpeedGbps?: number;
   readonly maxBandwidthGbps?: number;
   readonly maxPowerWatts?: number;
@@ -64,6 +78,14 @@ export function resolveCableSpec(
         : defaults.minBendRadiusMm;
   const color = cable.color ?? defaults.defaultColor;
   const unidirectional = cable.unidirectional ?? catalog?.unidirectional ?? false;
+  const lengthMm = isValidPositive(cable.lengthMm)
+    ? cable.lengthMm
+    : isValidPositive(catalog?.lengthM)
+      ? Math.round(catalog.lengthM * 1000 * 100) / 100
+      : undefined;
+  const impedanceOhms = cable.impedanceOhms ?? catalog?.impedanceOhms ?? defaults.impedanceOhms;
+  const sdiStandard = cable.sdiStandard ?? catalog?.sdiStandard ?? defaults.sdiStandard;
+  const maxDistanceM = cable.maxDistanceM ?? catalog?.maxDistanceM ?? defaults.maxDistanceM;
   const maxSpeedGbps = catalog?.maxSpeedGbps ?? defaults.maxSpeedGbps;
   const maxBandwidthGbps = catalog?.maxBandwidthGbps ?? defaults.maxBandwidthGbps;
   const maxPowerWatts = defaults.maxPowerWatts;
@@ -79,6 +101,13 @@ export function resolveCableSpec(
     bootClearanceMm: defaults.bootClearanceMm,
     color,
     unidirectional,
+    forbidsZipTie: defaults.forbidsZipTie,
+    ...(lengthMm !== undefined ? { lengthMm } : {}),
+    ...(impedanceOhms !== undefined ? { impedanceOhms } : {}),
+    ...(sdiStandard !== undefined ? { sdiStandard } : {}),
+    ...(maxDistanceM !== undefined ? { maxDistanceM } : {}),
+    ...(defaults.signalLevel !== undefined ? { signalLevel: defaults.signalLevel } : {}),
+    ...(defaults.balanced !== undefined ? { balanced: defaults.balanced } : {}),
     ...(maxSpeedGbps !== undefined ? { maxSpeedGbps } : {}),
     ...(maxBandwidthGbps !== undefined ? { maxBandwidthGbps } : {}),
     ...(maxPowerWatts !== undefined ? { maxPowerWatts } : {}),

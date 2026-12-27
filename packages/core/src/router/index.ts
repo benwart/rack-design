@@ -1,14 +1,30 @@
-import { resolveCableSpec } from "../registry/cables.js";
-import { U_HEIGHT_MM } from "../standards.js";
+import { type ResolvedCableSpec, resolveCableSpec } from "../registry/cables.js";
+import {
+  CABLE_DEFAULTS,
+  EXCESS_SLACK_WARN_MM,
+  U_HEIGHT_MM,
+  VELCRO_MAX_SPACING_MM,
+} from "../standards.js";
 import type {
+  CableLengthMode,
+  CableLengthSummary,
+  CableSpec,
+  CableTermination,
+  CableTiePoint,
   Diagnostic,
   ExitDirection,
+  ExternalEndpointSpec,
+  ExternalExitEdge,
+  ExternalExitMarker,
   PortalMarker,
+  ResolvedPort,
   RoutedSegment,
   RouteInput,
   RouteResult,
+  SlackLoopPlacement,
   ViewFace,
 } from "../types.js";
+import { isExternalEndpoint } from "../types.js";
 import {
   validateCableCompatibility,
   validateDeviceSlots,
@@ -20,18 +36,25 @@ import {
   isInsideVerticalSideChannel,
   lookupPort,
   preferredVerticalSide,
+  type ResolvedCablePhysics,
   resolveCablePhysics,
   selectHorizontalCorridor,
   selectPortal,
   selectVerticalCorridor,
 } from "./corridors.js";
-import { type ChannelUsage, computeChannelFills } from "./fill.js";
-import { buildVerticalSCurvePath, filletPolyline, type Point2D } from "./fillets.js";
+import { type ChannelCableRef, type ChannelUsage, computeChannelFills } from "./fill.js";
+import {
+  buildVerticalSCurvePath,
+  computeSCurveLengthMm,
+  filletPolyline,
+  type Point2D,
+} from "./fillets.js";
 import {
   buildRackLayout,
   createSeamCorridor,
   type HorizontalCorridor,
   type RackLayout,
+  type SlackManagerInfo,
   type VerticalCorridor,
   type VerticalSide,
 } from "./geometry.js";
@@ -68,13 +91,24 @@ interface PlannedLeg {
   readonly verticalCorridor?: VerticalCorridor;
   readonly portalSide?: VerticalSide;
   readonly portalMarkers: readonly PortalMarker[];
+  readonly externalExit?: ExternalExitMarker;
+}
+
+interface CableRouteMeta {
+  readonly cable: CableSpec;
+  readonly resolved: ResolvedCableSpec;
+  readonly physics: ResolvedCablePhysics;
+  readonly isExternal: boolean;
+  readonly primaryFace: ViewFace;
+  readonly primaryLocation: { readonly xMm: number; readonly yMm: number; readonly face: ViewFace };
+  readonly faces: Set<ViewFace>;
 }
 
 interface CorridorAccumulator {
   readonly meta: HorizontalCorridor | VerticalCorridor;
   readonly kind: "horizontal" | "vertical";
   readonly intervals: TrackInterval[];
-  readonly cables: { cableId: string; odMm: number }[];
+  readonly cables: ChannelCableRef[];
 }
 
 function registerHorizontal(
@@ -162,11 +196,15 @@ function planPlaneLeg(
     preferredSide: VerticalSide;
     portalSide?: VerticalSide;
     portalMarkers: readonly PortalMarker[];
+    externalExit?: ExternalExitMarker;
   },
   layout: RackLayout,
   corridors: Map<string, CorridorAccumulator>,
 ): PlannedLeg {
-  if (canRouteDirectVerticalSCurve(params.start, params.end, params.minBendRadiusMm, layout)) {
+  if (
+    params.externalExit === undefined &&
+    canRouteDirectVerticalSCurve(params.start, params.end, params.minBendRadiusMm, layout)
+  ) {
     return {
       legKey: params.legKey,
       cableId: params.cableId,
@@ -280,6 +318,7 @@ function planPlaneLeg(
     ...(verticalCorridor !== undefined ? { verticalCorridor } : {}),
     ...(params.portalSide !== undefined ? { portalSide: params.portalSide } : {}),
     portalMarkers: params.portalMarkers,
+    ...(params.externalExit !== undefined ? { externalExit: params.externalExit } : {}),
   };
 }
 
@@ -333,6 +372,122 @@ function buildLegPolyline(
   return pts;
 }
 
+function snapUpStandardLength(ladder: readonly number[], requiredMm: number): number {
+  for (const rung of ladder) {
+    if (rung >= requiredMm) {
+      return rung;
+    }
+  }
+  return requiredMm;
+}
+
+const SLACK_MANAGER_PRIORITY: Readonly<Record<SlackManagerInfo["kind"], number>> = {
+  "slack-spool": 0,
+  "lacing-bar": 1,
+  "vertical-duct": 2,
+  "finger-duct": 3,
+  "d-ring": 4,
+};
+
+function selectSlackManager(
+  cable: CableSpec,
+  faces: ReadonlySet<ViewFace>,
+  layout: RackLayout,
+): SlackManagerInfo | undefined {
+  if (cable.slackHardwareId !== undefined) {
+    return layout.slackManagers.find((m) => m.id === cable.slackHardwareId);
+  }
+  const eligible = layout.slackManagers.filter((m) => m.face === "both" || faces.has(m.face));
+  if (eligible.length === 0) {
+    return undefined;
+  }
+  eligible.sort((a, b) => SLACK_MANAGER_PRIORITY[a.kind] - SLACK_MANAGER_PRIORITY[b.kind]);
+  return eligible[0];
+}
+
+function hasVelcroOrSlackSupport(face: ViewFace, layout: RackLayout): boolean {
+  return layout.rack.hardware.some((item) => {
+    if (item.kind !== "velcro" && item.kind !== "lacing-bar" && item.kind !== "slack-spool") {
+      return false;
+    }
+    return item.face === undefined || item.face === "both" || item.face === face;
+  });
+}
+
+function computeExternalExitPoint(
+  edge: ExternalExitEdge,
+  rackPort: ResolvedPort,
+  preferredSide: VerticalSide,
+  layout: RackLayout,
+): Point2D {
+  const vCorridor = selectVerticalCorridor(layout, rackPort.face, preferredSide);
+  const hCorridor = selectHorizontalCorridor(layout, rackPort.face, rackPort.yMm);
+  switch (edge) {
+    case "top":
+      return { x: vCorridor.centerX, y: 0 };
+    case "bottom":
+      return { x: vCorridor.centerX, y: layout.totalHeightMm };
+    case "left":
+      return { x: 0, y: hCorridor.centerY };
+    case "right":
+      return { x: layout.rack.widthMm, y: hCorridor.centerY };
+    case "rear":
+      return { x: vCorridor.centerX, y: layout.totalHeightMm };
+  }
+}
+
+function makeVirtualExternalPort(ext: ExternalEndpointSpec, anchor: ResolvedPort): ResolvedPort {
+  return {
+    key: `external:${ext.label}`,
+    deviceId: "external",
+    portId: ext.label,
+    face: anchor.face,
+    xMm: anchor.xMm,
+    yMm: anchor.yMm,
+    exitDir: "out",
+    ...(ext.connector !== undefined ? { connector: ext.connector } : {}),
+    ...(ext.direction !== undefined ? { direction: ext.direction } : {}),
+  };
+}
+
+function collectLegTiePoints(
+  leg: PlannedLeg,
+  trackOffsets: ReadonlyMap<string, number>,
+): CableTiePoint[] {
+  const points: CableTiePoint[] = [];
+  if (leg.verticalCorridor?.pinchKind) {
+    const vOffset = trackOffsets.get(`${leg.legKey}:v`) ?? 0;
+    const xMm = Math.min(
+      Math.max(leg.verticalCorridor.centerX + vOffset, leg.verticalCorridor.minX),
+      leg.verticalCorridor.maxX,
+    );
+    const y1 = leg.startCorridor?.centerY ?? leg.start.point.y;
+    const y2 = leg.endCorridor?.centerY ?? leg.end.point.y;
+    const span = Math.abs(y2 - y1);
+    const count = Math.max(1, Math.floor(span / VELCRO_MAX_SPACING_MM));
+    const minY = Math.min(y1, y2);
+    for (let i = 1; i <= count; i++) {
+      const yMm = minY + (span * i) / (count + 1);
+      points.push({
+        kind: leg.verticalCorridor.pinchKind,
+        xMm: Number(xMm.toFixed(2)),
+        yMm: Number(yMm.toFixed(2)),
+        face: leg.face,
+      });
+    }
+  }
+  if (leg.startCorridor?.pinchKind && !leg.verticalCorridor) {
+    const hsOffset = trackOffsets.get(`${leg.legKey}:hs`) ?? 0;
+    points.push({
+      kind: leg.startCorridor.pinchKind,
+      xMm: Number(((leg.start.point.x + leg.end.point.x) / 2).toFixed(2)),
+      yMm: Number((leg.startCorridor.centerY + hsOffset).toFixed(2)),
+      face: leg.face,
+    });
+  }
+  return points;
+}
+
 export function routeCables(input: RouteInput): RouteResult {
   const layout = buildRackLayout(input.rack, input.hardware);
   const portIndex = buildPortIndex(input.ports);
@@ -350,6 +505,12 @@ export function routeCables(input: RouteInput): RouteResult {
   const plannedLegs: PlannedLeg[] = [];
   const corridors = new Map<string, CorridorAccumulator>();
   const brushPortalUsedXs = new Map<string, number[]>();
+  const cableMetaMap = new Map<string, CableRouteMeta>();
+
+  const hasTopBrush = input.hardware.some(
+    (h) =>
+      h.kind === "brush-passthrough" && h.uStart !== undefined && h.uStart >= input.rack.uTotal - 1,
+  );
 
   for (const cable of input.cables) {
     const resolved = resolveCableSpec(cable, input.resolveCable);
@@ -378,6 +539,99 @@ export function routeCables(input: RouteInput): RouteResult {
       continue;
     }
 
+    const fromIsExternal = isExternalEndpoint(cable.from);
+    const toIsExternal = isExternalEndpoint(cable.to);
+    if (fromIsExternal && toIsExternal) {
+      continue;
+    }
+
+    if (fromIsExternal || toIsExternal) {
+      const extSpec = fromIsExternal
+        ? (cable.from as ExternalEndpointSpec)
+        : (cable.to as ExternalEndpointSpec);
+      const rackRef = fromIsExternal ? cable.to : cable.from;
+      if (isExternalEndpoint(rackRef)) {
+        continue;
+      }
+      const rackPort = lookupPort(input.ports, portIndex, rackRef);
+      if (!rackPort) {
+        diagnostics.push({
+          severity: "error",
+          code: "MISSING_PORT",
+          message: `Cable "${cable.id}" references unresolved port(s): ${rackRef.deviceId}:${rackRef.portId}`,
+          cableId: cable.id,
+          ...(cable.line !== undefined ? { line: cable.line } : {}),
+          ...(cable.column !== undefined ? { column: cable.column } : {}),
+        });
+        continue;
+      }
+
+      const virtualPort = makeVirtualExternalPort(extSpec, rackPort);
+      const fromForCompat = fromIsExternal ? virtualPort : rackPort;
+      const toForCompat = toIsExternal ? virtualPort : rackPort;
+      diagnostics.push(
+        ...validateCableCompatibility(cable, fromForCompat, toForCompat, { resolved }),
+      );
+
+      const physics = resolveCablePhysics(cable, fromForCompat, toForCompat, layout, resolved);
+      const preferredSide = preferredVerticalSide(physics.category, layout);
+      const exitEdge: ExternalExitEdge = extSpec.exit ?? (hasTopBrush ? "top" : "bottom");
+      const exitPoint = computeExternalExitPoint(exitEdge, rackPort, preferredSide, layout);
+      const externalExit: ExternalExitMarker = {
+        edge: exitEdge,
+        xMm: exitPoint.x,
+        yMm: exitPoint.y,
+        label: extSpec.label,
+      };
+
+      cableMetaMap.set(cable.id, {
+        cable,
+        resolved,
+        physics,
+        isExternal: true,
+        primaryFace: rackPort.face,
+        primaryLocation: { xMm: rackPort.xMm, yMm: rackPort.yMm, face: rackPort.face },
+        faces: new Set<ViewFace>([rackPort.face]),
+      });
+
+      const rackEndpoint: LegEndpoint = {
+        point: { x: rackPort.xMm, y: rackPort.yMm },
+        exitDir: rackPort.exitDir,
+        isPortal: false,
+      };
+      const extEndpoint: LegEndpoint = {
+        point: exitPoint,
+        exitDir: "out",
+        isPortal: true,
+      };
+
+      plannedLegs.push(
+        planPlaneLeg(
+          {
+            legKey: `${cable.id}:0`,
+            cableId: cable.id,
+            category: physics.category,
+            face: rackPort.face,
+            color: physics.color,
+            odMm: physics.odMm,
+            bootClearanceMm: physics.bootClearanceMm,
+            minBendRadiusMm: physics.minBendRadiusMm,
+            ...(cable.label !== undefined ? { label: cable.label } : {}),
+            ...(cable.line !== undefined ? { line: cable.line } : {}),
+            ...(cable.column !== undefined ? { column: cable.column } : {}),
+            start: fromIsExternal ? extEndpoint : rackEndpoint,
+            end: fromIsExternal ? rackEndpoint : extEndpoint,
+            preferredSide,
+            portalMarkers: [],
+            externalExit,
+          },
+          layout,
+          corridors,
+        ),
+      );
+      continue;
+    }
+
     const fromPort = lookupPort(input.ports, portIndex, cable.from);
     const toPort = lookupPort(input.ports, portIndex, cable.to);
 
@@ -400,6 +654,16 @@ export function routeCables(input: RouteInput): RouteResult {
 
     const physics = resolveCablePhysics(cable, fromPort, toPort, layout, resolved);
     const preferredSide = preferredVerticalSide(physics.category, layout);
+
+    cableMetaMap.set(cable.id, {
+      cable,
+      resolved,
+      physics,
+      isExternal: false,
+      primaryFace: fromPort.face,
+      primaryLocation: { xMm: fromPort.xMm, yMm: fromPort.yMm, face: fromPort.face },
+      faces: new Set<ViewFace>([fromPort.face, toPort.face]),
+    });
 
     if (fromPort.face === toPort.face) {
       plannedLegs.push(
@@ -556,14 +820,246 @@ export function routeCables(input: RouteInput): RouteResult {
   }
 
   const trackOffsets = new Map<string, number>();
-  const channelUsages: ChannelUsage[] = [];
 
   for (const acc of corridors.values()) {
     const assigned = assignCorridorTracks(acc.intervals, { pinched: acc.meta.pinched });
     for (const [intervalId, track] of assigned.entries()) {
       trackOffsets.set(intervalId, track.offsetMm);
     }
+  }
 
+  interface RawSegment {
+    readonly leg: PlannedLeg;
+    readonly routedSide?: VerticalSide;
+    readonly svgPathD: string;
+    readonly pathLengthMm: number;
+    readonly tiePoints: readonly CableTiePoint[];
+  }
+
+  const rawSegments: RawSegment[] = [];
+  const rawSegmentsByCableId = new Map<string, RawSegment[]>();
+
+  for (const leg of plannedLegs) {
+    const routedSide = leg.verticalCorridor?.side ?? leg.portalSide;
+    const tiePoints = collectLegTiePoints(leg, trackOffsets);
+    let svgPathD: string;
+    let pathLengthMm: number;
+
+    if (leg.directSCurve) {
+      svgPathD = buildVerticalSCurvePath(leg.start.point, leg.end.point);
+      pathLengthMm = computeSCurveLengthMm(leg.start.point, leg.end.point);
+    } else {
+      const polyline = buildLegPolyline(leg, layout, trackOffsets);
+      const filleted = filletPolyline({
+        points: polyline,
+        minBendRadiusMm: leg.minBendRadiusMm,
+        cableId: leg.cableId,
+        face: leg.face,
+        startIsOutOfPlane: leg.start.isPortal || leg.start.exitDir === "out",
+        endIsOutOfPlane: leg.end.isPortal || leg.end.exitDir === "out",
+        ...(leg.line !== undefined ? { line: leg.line } : {}),
+        ...(leg.column !== undefined ? { column: leg.column } : {}),
+      });
+      diagnostics.push(...filleted.diagnostics);
+      svgPathD = filleted.svgPathD;
+      pathLengthMm = filleted.pathLengthMm;
+    }
+
+    const raw: RawSegment = {
+      leg,
+      ...(routedSide !== undefined ? { routedSide } : {}),
+      svgPathD,
+      pathLengthMm,
+      tiePoints,
+    };
+    rawSegments.push(raw);
+    const list = rawSegmentsByCableId.get(leg.cableId) ?? [];
+    list.push(raw);
+    rawSegmentsByCableId.set(leg.cableId, list);
+  }
+
+  const cableSummaries: CableLengthSummary[] = [];
+  const summaryByCableId = new Map<string, CableLengthSummary>();
+  const slackLoopByCableId = new Map<string, SlackLoopPlacement>();
+  const lengthUnit = input.rack.cableLengthUnit ?? "metric";
+  const autoSnap = input.rack.autoSnapStandardLength ?? true;
+  const interPlaneDepthMm = Math.round(
+    (input.rack.usableDepthMm ?? input.rack.depthMm ?? 600) * 0.5,
+  );
+
+  for (const [cableId, meta] of cableMetaMap.entries()) {
+    const cableSegs = rawSegmentsByCableId.get(cableId);
+    if (!cableSegs || cableSegs.length === 0) {
+      continue;
+    }
+    const sum2d = cableSegs.reduce((acc, s) => acc + s.pathLengthMm, 0);
+    const depthAllowance = cableSegs.length > 1 ? interPlaneDepthMm : 0;
+    const routedLengthMm = Number((sum2d + depthAllowance).toFixed(2));
+    const defaults = CABLE_DEFAULTS[meta.resolved.type];
+    const termination: CableTermination =
+      meta.cable.termination ?? (meta.isExternal ? "field" : "factory");
+    const lengthMode: CableLengthMode =
+      meta.cable.lengthMode ?? (meta.isExternal ? "custom" : "standard");
+    const policyLoop =
+      termination === "field"
+        ? (input.rack.serviceLoopPolicy?.fieldMm ?? defaults.minFieldServiceLoopMm)
+        : (input.rack.serviceLoopPolicy?.factoryMm ?? defaults.minFactorySlackMm);
+    const serviceLoopMm = meta.cable.serviceLoopMm ?? policyLoop;
+    const requiredLengthMm = Number((routedLengthMm + serviceLoopMm).toFixed(2));
+
+    const isInlineExplicitLength = meta.cable.lengthMm !== undefined;
+    const isExplicitLength = meta.resolved.lengthMm !== undefined;
+    const purchasedLengthMm =
+      meta.resolved.lengthMm !== undefined
+        ? meta.resolved.lengthMm
+        : lengthMode === "standard" && autoSnap
+          ? snapUpStandardLength(defaults.standardLengthsMm[lengthUnit], requiredLengthMm)
+          : requiredLengthMm;
+
+    const totalSlackMm = Number((purchasedLengthMm - routedLengthMm).toFixed(2));
+    const excessSlackMm = Number(Math.max(0, purchasedLengthMm - requiredLengthMm).toFixed(2));
+
+    const summary: CableLengthSummary = {
+      cableId,
+      routedLengthMm,
+      serviceLoopMm,
+      requiredLengthMm,
+      purchasedLengthMm,
+      totalSlackMm,
+      excessSlackMm,
+      lengthMode,
+      termination,
+      isExternal: meta.isExternal,
+      isExplicitLength,
+    };
+    cableSummaries.push(summary);
+    summaryByCableId.set(cableId, summary);
+
+    const posFields = {
+      ...(meta.cable.line !== undefined ? { line: meta.cable.line } : {}),
+      ...(meta.cable.column !== undefined ? { column: meta.cable.column } : {}),
+    };
+
+    // 1. CABLE_LENGTH_TOO_SHORT (explicit inline length shorter than routed path)
+    if (isInlineExplicitLength && purchasedLengthMm < routedLengthMm) {
+      diagnostics.push({
+        severity: "error",
+        code: "CABLE_LENGTH_TOO_SHORT",
+        message: `Cable "${cableId}" explicit length (${purchasedLengthMm} mm) is shorter than routed path (${routedLengthMm} mm).`,
+        cableId,
+        location: meta.primaryLocation,
+        ...posFields,
+      });
+    } else if (isInlineExplicitLength && totalSlackMm < serviceLoopMm) {
+      // 2. SERVICE_LOOP_INSUFFICIENT
+      diagnostics.push({
+        severity: "warning",
+        code: "SERVICE_LOOP_INSUFFICIENT",
+        message: `Cable "${cableId}" provides only ${totalSlackMm} mm of slack, below required ${serviceLoopMm} mm ${termination} service loop.`,
+        cableId,
+        location: meta.primaryLocation,
+        ...posFields,
+      });
+    }
+
+    // 3. EXCESS_SLACK_UNMANAGED & 4. SLACK_BEND_RADIUS_VIOLATION + multi-pass fill
+    const needsSlackCheck =
+      (isInlineExplicitLength && excessSlackMm > EXCESS_SLACK_WARN_MM) ||
+      (meta.cable.slackHardwareId !== undefined && excessSlackMm > 0);
+    if (needsSlackCheck) {
+      const manager = selectSlackManager(meta.cable, meta.faces, layout);
+      if (!manager) {
+        if (isInlineExplicitLength && excessSlackMm > EXCESS_SLACK_WARN_MM) {
+          diagnostics.push({
+            severity: "warning",
+            code: "EXCESS_SLACK_UNMANAGED",
+            message: `Cable "${cableId}" has ${Math.round(excessSlackMm)} mm excess slack (> ${EXCESS_SLACK_WARN_MM} mm) with no eligible slack manager on ${meta.primaryFace} face.`,
+            cableId,
+            location: meta.primaryLocation,
+            ...posFields,
+          });
+        }
+      } else {
+        if (manager.widthMm < 2 * meta.physics.minBendRadiusMm) {
+          diagnostics.push({
+            severity: "warning",
+            code: "SLACK_BEND_RADIUS_VIOLATION",
+            message: `Slack manager "${manager.id}" width (${Math.round(manager.widthMm)} mm) is narrower than 2x min bend radius (${Math.round(2 * meta.physics.minBendRadiusMm)} mm) for cable "${cableId}".`,
+            cableId,
+            location: {
+              xMm: manager.xMm,
+              yMm: manager.yMm,
+              face: manager.face === "both" ? meta.primaryFace : manager.face,
+            },
+            ...posFields,
+          });
+        }
+
+        const loopRadiusMm = Math.max(meta.physics.minBendRadiusMm, 25);
+        const loopCount = Math.max(1, Math.ceil(excessSlackMm / (2 * Math.PI * loopRadiusMm)));
+        const loopFace: ViewFace = manager.face === "both" ? meta.primaryFace : manager.face;
+        slackLoopByCableId.set(cableId, {
+          hardwareId: manager.id,
+          face: loopFace,
+          xMm: manager.xMm,
+          yMm: manager.yMm,
+          radiusMm: loopRadiusMm,
+          loopCount,
+          slackMm: excessSlackMm,
+        });
+
+        // Update multi-pass count on matching corridor for TIA-569 fill accounting
+        const extraPasses = 1 + 2 * loopCount;
+        const matchingCorridor =
+          corridors.get(manager.id) ?? corridors.get(`${manager.id}-${loopFace}`);
+        if (matchingCorridor) {
+          matchingCorridor.cables.push({
+            cableId,
+            odMm: meta.physics.odMm,
+            passes: extraPasses,
+          });
+        }
+      }
+    }
+
+    // 5. ZIP_TIE_ON_SENSITIVE_CABLE
+    if (meta.resolved.forbidsZipTie) {
+      const hasZipTie = cableSegs.some(
+        (s) =>
+          s.leg.verticalCorridor?.pinchKind === "zip-tie" ||
+          s.leg.startCorridor?.pinchKind === "zip-tie" ||
+          s.leg.endCorridor?.pinchKind === "zip-tie",
+      );
+      if (hasZipTie) {
+        diagnostics.push({
+          severity: "warning",
+          code: "ZIP_TIE_ON_SENSITIVE_CABLE",
+          message: `Sensitive cable "${cableId}" (${meta.resolved.type}) passes through a zip-tie pinched corridor; use hook-and-loop velcro straps instead.`,
+          cableId,
+          location: meta.primaryLocation,
+          ...posFields,
+        });
+      }
+    }
+
+    // 6. MISSING_VELCRO_SUPPORT (opt-in / explicit excess slack only)
+    const shouldCheckVelcro =
+      (isInlineExplicitLength && excessSlackMm > EXCESS_SLACK_WARN_MM) ||
+      input.rack.serviceLoopPolicy !== undefined;
+    if (shouldCheckVelcro && !hasVelcroOrSlackSupport(meta.primaryFace, layout)) {
+      diagnostics.push({
+        severity: "warning",
+        code: "MISSING_VELCRO_SUPPORT",
+        message: `Cable "${cableId}" requires velcro, lacing-bar, or slack-spool support on ${meta.primaryFace} face.`,
+        cableId,
+        location: meta.primaryLocation,
+        ...posFields,
+      });
+    }
+  }
+
+  const channelUsages: ChannelUsage[] = [];
+  for (const acc of corridors.values()) {
     if (acc.kind === "vertical") {
       const v = acc.meta as VerticalCorridor;
       channelUsages.push({
@@ -588,45 +1084,38 @@ export function routeCables(input: RouteInput): RouteResult {
   }
 
   const segments: RoutedSegment[] = [];
-  for (const leg of plannedLegs) {
-    const routedSide = leg.verticalCorridor?.side ?? leg.portalSide;
-    if (leg.directSCurve) {
-      segments.push({
-        cableId: leg.cableId,
-        category: leg.category,
-        face: leg.face,
-        ...(routedSide !== undefined ? { side: routedSide } : {}),
-        color: leg.color,
-        odMm: leg.odMm,
-        svgPathD: buildVerticalSCurvePath(leg.start.point, leg.end.point),
-        portalMarkers: leg.portalMarkers,
-        ...(leg.label !== undefined ? { label: leg.label } : {}),
-      });
-      continue;
+  const emittedSlackForCable = new Set<string>();
+  for (const raw of rawSegments) {
+    const summary = summaryByCableId.get(raw.leg.cableId);
+    const slackLoop = !emittedSlackForCable.has(raw.leg.cableId)
+      ? slackLoopByCableId.get(raw.leg.cableId)
+      : undefined;
+    if (slackLoop) {
+      emittedSlackForCable.add(raw.leg.cableId);
     }
-
-    const polyline = buildLegPolyline(leg, layout, trackOffsets);
-    const filleted = filletPolyline({
-      points: polyline,
-      minBendRadiusMm: leg.minBendRadiusMm,
-      cableId: leg.cableId,
-      face: leg.face,
-      startIsOutOfPlane: leg.start.isPortal || leg.start.exitDir === "out",
-      endIsOutOfPlane: leg.end.isPortal || leg.end.exitDir === "out",
-      ...(leg.line !== undefined ? { line: leg.line } : {}),
-      ...(leg.column !== undefined ? { column: leg.column } : {}),
-    });
-    diagnostics.push(...filleted.diagnostics);
     segments.push({
-      cableId: leg.cableId,
-      category: leg.category,
-      face: leg.face,
-      ...(routedSide !== undefined ? { side: routedSide } : {}),
-      color: leg.color,
-      odMm: leg.odMm,
-      svgPathD: filleted.svgPathD,
-      portalMarkers: leg.portalMarkers,
-      ...(leg.label !== undefined ? { label: leg.label } : {}),
+      cableId: raw.leg.cableId,
+      category: raw.leg.category,
+      face: raw.leg.face,
+      ...(raw.routedSide !== undefined ? { side: raw.routedSide } : {}),
+      color: raw.leg.color,
+      odMm: raw.leg.odMm,
+      svgPathD: raw.svgPathD,
+      portalMarkers: raw.leg.portalMarkers,
+      ...(raw.leg.label !== undefined ? { label: raw.leg.label } : {}),
+      pathLengthMm: raw.pathLengthMm,
+      ...(summary !== undefined
+        ? {
+            routedLengthMm: summary.routedLengthMm,
+            serviceLoopMm: summary.serviceLoopMm,
+            purchasedLengthMm: summary.purchasedLengthMm,
+            excessSlackMm: summary.excessSlackMm,
+            lengthMode: summary.lengthMode,
+          }
+        : {}),
+      ...(raw.leg.externalExit !== undefined ? { externalExit: raw.leg.externalExit } : {}),
+      ...(slackLoop !== undefined ? { slackLoop } : {}),
+      ...(raw.tiePoints.length > 0 ? { tiePoints: raw.tiePoints } : {}),
     });
   }
 
@@ -637,5 +1126,6 @@ export function routeCables(input: RouteInput): RouteResult {
     segments,
     diagnostics,
     channelFills: fillOutput.channelFills,
+    cableSummaries,
   };
 }

@@ -490,14 +490,48 @@ describe("Built-in rack models, resolveRackConfiguration(), and device depth def
 });
 
 describe("Built-in cable catalog, DeviceRegistry cables, and resolveCableSpec()", () => {
-  it("preloads generic specialty BUILTIN_CABLES in createDefaultRegistry()", () => {
+  it("preloads generic specialty and AV BUILTIN_CABLES in createDefaultRegistry()", () => {
     const registry = createDefaultRegistry();
-    expect(BUILTIN_CABLES).toHaveLength(3);
+    expect(BUILTIN_CABLES).toHaveLength(14);
     expect(registry.listCableSlugs()).toEqual([
+      "ethercon-cat6a-1m",
+      "ethercon-cat6a-2m",
       "generic-hdmi-aoc-5m",
       "generic-usb-c-to-console-serial-1.8m",
       "generic-usb-c-to-db9-serial-1.8m",
+      "hdmi-2.1-1m",
+      "hdmi-2.1-2m",
+      "powercon-1m",
+      "sdi-12g-0.5m",
+      "sdi-12g-1m",
+      "sdi-12g-2m",
+      "xlr-3-0.5m",
+      "xlr-3-1m",
+      "xlr-3-2m",
     ]);
+
+    for (const avSlug of [
+      "generic-av-video-switcher-2u",
+      "generic-av-video-router-1u",
+      "generic-av-audio-mixer-3u",
+      "generic-av-wireless-rx-1u",
+      "generic-av-dmx-node-1u",
+      "generic-av-power-conditioner-1u",
+    ]) {
+      expect(registry.getMetadata(avSlug), `missing AV device ${avSlug}`).toBeDefined();
+      expect(registry.getOverlay(avSlug), `missing AV overlay ${avSlug}`).toBeDefined();
+    }
+
+    for (const ksSlug of [
+      "keystone-bnc-sdi",
+      "keystone-xlr-3",
+      "keystone-hdmi",
+      "keystone-ethercon",
+    ]) {
+      const mod = registry.getModule(ksSlug);
+      expect(mod, `missing AV keystone ${ksSlug}`).toBeDefined();
+      expect(mod?.formFactor).toBe("keystone");
+    }
 
     const serialDb9 = registry.getCable("generic-usb-c-to-db9-serial-1.8m");
     expect(serialDb9).toMatchObject({

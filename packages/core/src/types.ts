@@ -12,7 +12,7 @@ export type RackSide = "left" | "right" | "both" | "top" | "bottom";
 
 export type ExitDirection = "up" | "down" | "left" | "right" | "out";
 
-export type CableCategory = "data" | "power" | "av";
+export type CableCategory = "data" | "power" | "av" | "video" | "audio" | "lighting";
 
 export type CableType =
   | "cat6"
@@ -29,7 +29,53 @@ export type CableType =
   | "power-ac"
   | "power-dc"
   | "coax"
-  | "serial-rs232";
+  | "serial-rs232"
+  | "sdi-3g"
+  | "sdi-12g"
+  | "displayport"
+  | "smpte-fiber"
+  | "sync-coax"
+  | "audio-xlr"
+  | "audio-aes-ebu"
+  | "audio-trs"
+  | "audio-unbalanced"
+  | "audio-speaker"
+  | "audio-snake-db25"
+  | "audio-install"
+  | "dmx";
+
+export type SdiStandard = "hd-sdi" | "3g-sdi" | "6g-sdi" | "12g-sdi";
+
+export type AudioSignalLevel = "mic" | "line" | "speaker" | "aes-ebu" | "dmx";
+
+export type AvProtocol = "dante" | "aes67" | "aes50" | "ndi" | "sacn" | "artnet" | "sdi" | "dmx";
+
+export type CableLengthMode = "standard" | "custom";
+
+export type CableLengthUnit = "metric" | "imperial";
+
+export type CableTermination = "factory" | "field";
+
+export type ExternalExitEdge = "top" | "bottom" | "left" | "right" | "rear";
+
+export interface ExternalEndpointSpec {
+  readonly external: true;
+  readonly label: string;
+  readonly exit?: ExternalExitEdge;
+  readonly connector?: PortConnector;
+  readonly direction?: PortDirection;
+}
+
+export type CableEndpoint = PortRef | ExternalEndpointSpec;
+
+export function isExternalEndpoint(ep: CableEndpoint): ep is ExternalEndpointSpec {
+  return "external" in ep && ep.external === true;
+}
+
+export interface ServiceLoopPolicy {
+  readonly factoryMm?: number;
+  readonly fieldMm?: number;
+}
 
 export interface CablePhysicalDefaults {
   readonly type: CableType;
@@ -44,6 +90,18 @@ export interface CablePhysicalDefaults {
   readonly bootClearanceMm: number;
   readonly defaultColor: string;
   readonly supportedConnectors: readonly PortConnector[];
+  readonly standardLengthsMm: Readonly<{
+    readonly imperial: readonly number[];
+    readonly metric: readonly number[];
+  }>;
+  readonly minFactorySlackMm: number;
+  readonly minFieldServiceLoopMm: number;
+  readonly forbidsZipTie: boolean;
+  readonly maxDistanceM?: number;
+  readonly impedanceOhms?: number;
+  readonly sdiStandard?: SdiStandard;
+  readonly signalLevel?: AudioSignalLevel;
+  readonly balanced?: boolean;
   readonly maxSpeedGbps?: number;
   readonly maxPowerWatts?: number;
   readonly maxBandwidthGbps?: number;
@@ -82,6 +140,20 @@ export type PortConnector =
   | "bnc"
   | "db9"
   | "console"
+  | "displayport"
+  | "smpte-311m"
+  | "opticalcon"
+  | "xlr-3"
+  | "xlr-5"
+  | "trs"
+  | "ts"
+  | "rca"
+  | "speakon"
+  | "db25"
+  | "phoenix"
+  | "ethercon"
+  | "powercon-20a"
+  | "powercon-true1"
   | "other";
 
 export type PortDirection = "input" | "output" | "bidirectional";
@@ -119,6 +191,13 @@ export interface DevicePortSpec {
   readonly switched?: boolean;
   readonly batteryBacked?: boolean;
   readonly surgeProtected?: boolean;
+  readonly impedanceOhms?: number;
+  readonly sdiStandard?: SdiStandard;
+  readonly signalLevel?: AudioSignalLevel;
+  readonly balanced?: boolean;
+  readonly phantomPower48v?: boolean;
+  readonly avProtocol?: AvProtocol;
+  readonly dmxUniverse?: number;
 }
 
 export type DriveBayFormFactor = "2.5" | "3.5" | "m.2";
@@ -390,6 +469,13 @@ export interface PortCoord {
   readonly switched?: boolean;
   readonly batteryBacked?: boolean;
   readonly surgeProtected?: boolean;
+  readonly impedanceOhms?: number;
+  readonly sdiStandard?: SdiStandard;
+  readonly signalLevel?: AudioSignalLevel;
+  readonly balanced?: boolean;
+  readonly phantomPower48v?: boolean;
+  readonly avProtocol?: AvProtocol;
+  readonly dmxUniverse?: number;
   readonly dxMm?: number;
   readonly dyMm?: number;
   readonly nx?: number;
@@ -423,6 +509,13 @@ export interface ResolvedPort {
   readonly switched?: boolean;
   readonly batteryBacked?: boolean;
   readonly surgeProtected?: boolean;
+  readonly impedanceOhms?: number;
+  readonly sdiStandard?: SdiStandard;
+  readonly signalLevel?: AudioSignalLevel;
+  readonly balanced?: boolean;
+  readonly phantomPower48v?: boolean;
+  readonly avProtocol?: AvProtocol;
+  readonly dmxUniverse?: number;
 }
 
 export interface DevicePlacement {
@@ -462,6 +555,8 @@ export type CableManagementKind =
   | "pdu-0u"
   | "velcro"
   | "zip-tie"
+  | "lacing-bar"
+  | "slack-spool"
   | "rails-cma"
   | "lighting";
 
@@ -513,6 +608,9 @@ export interface CableCatalogSpec {
   readonly unidirectional?: boolean;
   readonly maxSpeedGbps?: number;
   readonly maxBandwidthGbps?: number;
+  readonly impedanceOhms?: number;
+  readonly sdiStandard?: SdiStandard;
+  readonly maxDistanceM?: number;
 }
 
 export interface CableSpec {
@@ -520,8 +618,8 @@ export interface CableSpec {
   readonly slug?: string;
   readonly type?: CableType;
   readonly category?: CableCategory;
-  readonly from: PortRef;
-  readonly to: PortRef;
+  readonly from: CableEndpoint;
+  readonly to: CableEndpoint;
   readonly color?: string;
   readonly odMm?: number;
   readonly minBendRadiusMm?: number;
@@ -531,6 +629,14 @@ export interface CableSpec {
   readonly powerWatts?: number;
   readonly bandwidthGbps?: number;
   readonly poeWatts?: number;
+  readonly lengthMm?: number;
+  readonly lengthMode?: CableLengthMode;
+  readonly termination?: CableTermination;
+  readonly serviceLoopMm?: number;
+  readonly slackHardwareId?: string;
+  readonly impedanceOhms?: number;
+  readonly sdiStandard?: SdiStandard;
+  readonly maxDistanceM?: number;
   readonly fromAdapter?: CableAdapterSpec;
   readonly toAdapter?: CableAdapterSpec;
   readonly label?: string;
@@ -607,6 +713,9 @@ export interface RackSpec {
   readonly finish?: RackFinish;
   readonly enclosure?: RackEnclosureSpec;
   readonly view?: ViewMode;
+  readonly cableLengthUnit?: CableLengthUnit;
+  readonly autoSnapStandardLength?: boolean;
+  readonly serviceLoopPolicy?: ServiceLoopPolicy;
   readonly devices: readonly DevicePlacement[];
   readonly hardware: readonly CableManagementItem[];
   readonly cables: readonly CableSpec[];
@@ -622,6 +731,44 @@ export interface PortalMarker {
   readonly label?: string;
 }
 
+export interface ExternalExitMarker {
+  readonly edge: ExternalExitEdge;
+  readonly xMm: number;
+  readonly yMm: number;
+  readonly label: string;
+}
+
+export interface SlackLoopPlacement {
+  readonly hardwareId?: string;
+  readonly face: ViewFace;
+  readonly xMm: number;
+  readonly yMm: number;
+  readonly radiusMm: number;
+  readonly loopCount: number;
+  readonly slackMm: number;
+}
+
+export interface CableTiePoint {
+  readonly kind: "velcro" | "zip-tie";
+  readonly xMm: number;
+  readonly yMm: number;
+  readonly face: ViewFace;
+}
+
+export interface CableLengthSummary {
+  readonly cableId: string;
+  readonly routedLengthMm: number;
+  readonly serviceLoopMm: number;
+  readonly requiredLengthMm: number;
+  readonly purchasedLengthMm: number;
+  readonly totalSlackMm: number;
+  readonly excessSlackMm: number;
+  readonly lengthMode: CableLengthMode;
+  readonly termination: CableTermination;
+  readonly isExternal: boolean;
+  readonly isExplicitLength: boolean;
+}
+
 export interface RoutedSegment {
   readonly cableId: string;
   readonly category: CableCategory;
@@ -632,6 +779,15 @@ export interface RoutedSegment {
   readonly svgPathD: string;
   readonly portalMarkers: readonly PortalMarker[];
   readonly label?: string;
+  readonly pathLengthMm?: number;
+  readonly routedLengthMm?: number;
+  readonly serviceLoopMm?: number;
+  readonly purchasedLengthMm?: number;
+  readonly excessSlackMm?: number;
+  readonly lengthMode?: CableLengthMode;
+  readonly externalExit?: ExternalExitMarker;
+  readonly slackLoop?: SlackLoopPlacement;
+  readonly tiePoints?: readonly CableTiePoint[];
 }
 
 export interface ChannelFillSummary {
@@ -679,6 +835,7 @@ export interface RouteResult {
   readonly segments: readonly RoutedSegment[];
   readonly diagnostics: readonly Diagnostic[];
   readonly channelFills: readonly ChannelFillSummary[];
+  readonly cableSummaries?: readonly CableLengthSummary[];
 }
 
 export type RouterFn = (input: RouteInput) => RouteResult;
@@ -692,6 +849,9 @@ export type SvgLayerName =
   | "cables-data"
   | "cables-power"
   | "cables-av"
+  | "cables-video"
+  | "cables-audio"
+  | "cables-lighting"
   | "cable-management"
   | "rails-cma"
   | "accessories"
@@ -708,6 +868,9 @@ export interface LayerVisibility {
   readonly "cables-data"?: boolean;
   readonly "cables-power"?: boolean;
   readonly "cables-av"?: boolean;
+  readonly "cables-video"?: boolean;
+  readonly "cables-audio"?: boolean;
+  readonly "cables-lighting"?: boolean;
   readonly "cable-management"?: boolean;
   readonly "rails-cma"?: boolean;
   readonly accessories?: boolean;

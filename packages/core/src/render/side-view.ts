@@ -33,6 +33,7 @@ import type {
   SideFace,
   ZeroUPduCatalogSpec,
 } from "../types.js";
+import { isExternalEndpoint } from "../types.js";
 import { resolveHardwareFill } from "./cable-management.js";
 import { formatAdapterSummary } from "./port-icons.js";
 import { escapeXml, fmtNum, isSafeSvgPathD, sanitizeSvgId, svgEl } from "./svg-escape.js";
@@ -62,6 +63,9 @@ export interface SideViewRenderBuckets {
   readonly cablesData: string;
   readonly cablesPower: string;
   readonly cablesAv: string;
+  readonly cablesVideo: string;
+  readonly cablesAudio: string;
+  readonly cablesLighting: string;
 }
 
 /**
@@ -693,7 +697,14 @@ function renderSideCables(params: {
   readonly deviceSpans: ReadonlyMap<string, SideHorizontalSpan>;
   readonly shelfItemSpans: ReadonlyMap<string, SideHorizontalSpan>;
   readonly resolveCable?: (slug: string) => CableCatalogSpec | undefined;
-}): { readonly data: string; readonly power: string; readonly av: string } {
+}): {
+  readonly data: string;
+  readonly power: string;
+  readonly av: string;
+  readonly video: string;
+  readonly audio: string;
+  readonly lighting: string;
+} {
   const { rack, geom, ports, routeResult, deviceSpans, shelfItemSpans, resolveCable } = params;
   const portIndex = buildPortIndex(ports);
   const layout = buildRackLayout(rack, rack.hardware);
@@ -719,6 +730,9 @@ function renderSideCables(params: {
   const passIntervalsByKey = new Map<string, TrackInterval[]>();
 
   for (const cable of rack.cables) {
+    if (isExternalEndpoint(cable.from) || isExternalEndpoint(cable.to)) {
+      continue;
+    }
     const fromPort = lookupPort(ports, portIndex, cable.from);
     const toPort = lookupPort(ports, portIndex, cable.to);
     if (!fromPort || !toPort) {
@@ -839,10 +853,13 @@ function renderSideCables(params: {
     passTracksByKey.set(key, assignCorridorTracks(intervals));
   }
 
-  const buckets: Record<"data" | "power" | "av", string[]> = {
+  const buckets: Record<CableCategory, string[]> = {
     data: [],
     power: [],
     av: [],
+    video: [],
+    audio: [],
+    lighting: [],
   };
 
   for (const planned of visibleCables) {
@@ -938,6 +955,9 @@ function renderSideCables(params: {
     data: buckets.data.join(""),
     power: buckets.power.join(""),
     av: buckets.av.join(""),
+    video: buckets.video.join(""),
+    audio: buckets.audio.join(""),
+    lighting: buckets.lighting.join(""),
   };
 }
 
@@ -1324,5 +1344,8 @@ export function renderSideViewContents(params: {
     cablesData: sideCables.data,
     cablesPower: sideCables.power,
     cablesAv: sideCables.av,
+    cablesVideo: sideCables.video,
+    cablesAudio: sideCables.audio,
+    cablesLighting: sideCables.lighting,
   };
 }

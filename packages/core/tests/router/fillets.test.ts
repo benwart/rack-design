@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { filletPolyline, simplifyOrthogonalPolyline } from "../../src/router/fillets.js";
+import {
+  computeSCurveLengthMm,
+  filletPolyline,
+  simplifyOrthogonalPolyline,
+} from "../../src/router/fillets.js";
 
 describe("simplifyOrthogonalPolyline", () => {
   it("removes consecutive duplicate and collinear points", () => {
@@ -34,6 +38,15 @@ describe("filletPolyline", () => {
 
     expect(result.diagnostics).toEqual([]);
     expect(result.svgPathD).toBe("M 0 0 L 76 0 A 24 24 0 0 1 100 24 L 100 100");
+    // 76 + (pi/2 * 24) + 76 = 189.70
+    expect(result.pathLengthMm).toBeCloseTo(152 + (Math.PI / 2) * 24, 1);
+  });
+
+  it("computes vertical S-curve arc length accurately", () => {
+    expect(computeSCurveLengthMm({ x: 100, y: 0 }, { x: 100, y: 88.9 })).toBeCloseTo(88.9, 2);
+    const curved = computeSCurveLengthMm({ x: 100, y: 0 }, { x: 140, y: 88.9 });
+    expect(curved).toBeGreaterThan(Math.hypot(40, 88.9));
+    expect(curved).toBeLessThan(40 + 88.9);
   });
 
   it("sets sweep flag 0 for counter-clockwise turns in SVG Y-down coordinates", () => {

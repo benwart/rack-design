@@ -10,6 +10,7 @@ import type {
 export interface ChannelCableRef {
   readonly cableId: string;
   readonly odMm: number;
+  readonly passes?: number;
 }
 
 export interface ChannelUsage {
@@ -36,16 +37,26 @@ export function computeChannelFills(channels: readonly ChannelUsage[]): ChannelF
   const diagnostics: Diagnostic[] = [];
 
   for (const ch of sorted) {
-    const uniqueCables = new Map<string, number>();
+    const uniqueCables = new Map<string, { readonly odMm: number; readonly passes: number }>();
     for (const c of ch.cables) {
-      if (!uniqueCables.has(c.cableId) && Number.isFinite(c.odMm) && c.odMm > 0) {
-        uniqueCables.set(c.cableId, c.odMm);
+      if (!Number.isFinite(c.odMm) || c.odMm <= 0) {
+        continue;
+      }
+      const passes =
+        c.passes !== undefined && Number.isFinite(c.passes) && c.passes >= 1
+          ? Math.floor(c.passes)
+          : 1;
+      const existing = uniqueCables.get(c.cableId);
+      if (!existing) {
+        uniqueCables.set(c.cableId, { odMm: c.odMm, passes });
+      } else if (passes > existing.passes) {
+        uniqueCables.set(c.cableId, { odMm: existing.odMm, passes });
       }
     }
 
     let usedAreaMm2 = 0;
-    for (const odMm of uniqueCables.values()) {
-      usedAreaMm2 += cableCrossSectionAreaMm2(odMm);
+    for (const entry of uniqueCables.values()) {
+      usedAreaMm2 += entry.passes * cableCrossSectionAreaMm2(entry.odMm);
     }
 
     const capacity =

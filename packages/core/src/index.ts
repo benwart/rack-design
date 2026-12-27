@@ -5,6 +5,14 @@ import { routeCables } from "./router/index.js";
 import type { Diagnostic, RackSpec, RenderOptions, ResolvedPort, RouteResult } from "./types.js";
 
 export * from "./dsl/index.js";
+export {
+  MAX_CABLE_LENGTH_MM,
+  MAX_DMX_UNIVERSE,
+  MAX_EXTERNAL_LABEL_LEN,
+  MAX_IMPEDANCE_OHMS,
+  MAX_SERVICE_LOOP_MM,
+  parseCableLengthMm,
+} from "./dsl/validators.js";
 export * from "./registry/index.js";
 export * from "./render/index.js";
 export * from "./router/index.js";

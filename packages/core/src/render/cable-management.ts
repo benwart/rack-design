@@ -48,6 +48,10 @@ function hardwareKindDisplayName(kind: CableManagementKind): string {
       return "Velcro Tie";
     case "zip-tie":
       return "Zip Tie";
+    case "lacing-bar":
+      return "Lacing Bar";
+    case "slack-spool":
+      return "Slack Spool";
   }
 }
 

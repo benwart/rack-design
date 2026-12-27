@@ -19,6 +19,7 @@ export interface VerticalCorridor {
   readonly maxX: number;
   readonly capacityAreaMm2: number;
   readonly pinched: boolean;
+  readonly pinchKind?: "velcro" | "zip-tie";
 }
 
 export interface HorizontalCorridor {
@@ -28,7 +29,18 @@ export interface HorizontalCorridor {
   readonly centerY: number;
   readonly capacityAreaMm2: number;
   readonly pinched: boolean;
+  readonly pinchKind?: "velcro" | "zip-tie";
   readonly isHardware: boolean;
+}
+
+export interface SlackManagerInfo {
+  readonly id: string;
+  readonly kind: "slack-spool" | "lacing-bar" | "vertical-duct" | "finger-duct" | "d-ring";
+  readonly face: ViewFace | "both";
+  readonly xMm: number;
+  readonly yMm: number;
+  readonly widthMm: number;
+  readonly capacityAreaMm2: number;
 }
 
 export interface InterPlanePortal {
@@ -59,6 +71,7 @@ export interface RackLayout {
   readonly portals: readonly InterPlanePortal[];
   readonly cmaRanges: readonly CmaRange[];
   readonly pinchItems: readonly CableManagementItem[];
+  readonly slackManagers: readonly SlackManagerInfo[];
 }
 
 const DEFAULT_VERTICAL_AREA_600_MM2 = 1800;
@@ -98,31 +111,43 @@ function detectPduSide(hardware: readonly CableManagementItem[]): VerticalSide {
   return "right";
 }
 
-function isVerticalPinched(
+function verticalPinchKind(
   pinchItems: readonly CableManagementItem[],
   face: ViewFace,
   side: VerticalSide,
-): boolean {
-  return pinchItems.some((item) => {
-    if (!matchesFace(item.face, face)) return false;
-    if (item.side !== undefined) return matchesSide(item.side, side);
-    return item.uStart === undefined;
-  });
+): "velcro" | "zip-tie" | undefined {
+  let found: "velcro" | "zip-tie" | undefined;
+  for (const item of pinchItems) {
+    if (!matchesFace(item.face, face)) continue;
+    const sideMatches =
+      item.side !== undefined ? matchesSide(item.side, side) : item.uStart === undefined;
+    if (!sideMatches) continue;
+    if (item.kind === "zip-tie") return "zip-tie";
+    if (item.kind === "velcro") found = "velcro";
+  }
+  return found;
 }
 
-function isHorizontalPinched(
+function horizontalPinchKind(
   pinchItems: readonly CableManagementItem[],
   face: ViewFace,
   uStart: number,
-): boolean {
-  return pinchItems.some((item) => {
-    if (!matchesFace(item.face, face)) return false;
+): "velcro" | "zip-tie" | undefined {
+  let found: "velcro" | "zip-tie" | undefined;
+  for (const item of pinchItems) {
+    if (!matchesFace(item.face, face)) continue;
+    let uMatches = false;
     if (item.uStart !== undefined) {
       const h = item.uHeight ?? 1;
-      return uStart >= item.uStart && uStart <= item.uStart + h - 1;
+      uMatches = uStart >= item.uStart && uStart <= item.uStart + h - 1;
+    } else {
+      uMatches = item.side === undefined;
     }
-    return item.side === undefined;
-  });
+    if (!uMatches) continue;
+    if (item.kind === "zip-tie") return "zip-tie";
+    if (item.kind === "velcro") found = "velcro";
+  }
+  return found;
 }
 
 export function buildRackLayout(
@@ -165,6 +190,7 @@ export function buildRackLayout(
           ? matchingDuct.areaMm2
           : defaultVerticalArea;
 
+      const vPinch = verticalPinchKind(pinchItems, face, side);
       verticalCorridors.set(verticalCorridorKey(face, side), {
         id,
         face,
@@ -173,7 +199,8 @@ export function buildRackLayout(
         minX,
         maxX,
         capacityAreaMm2,
-        pinched: isVerticalPinched(pinchItems, face, side),
+        pinched: vPinch !== undefined,
+        ...(vPinch !== undefined ? { pinchKind: vPinch } : {}),
       });
     }
   }
@@ -196,13 +223,15 @@ export function buildRackLayout(
 
     for (const face of faces) {
       if (!matchesFace(item.face, face)) continue;
+      const hPinch = horizontalPinchKind(pinchItems, face, item.uStart);
       horizontalCorridors[face].push({
         id: item.face === "both" || item.face === undefined ? `${item.id}-${face}` : item.id,
         face,
         uStart: item.uStart,
         centerY,
         capacityAreaMm2,
-        pinched: isHorizontalPinched(pinchItems, face, item.uStart),
+        pinched: hPinch !== undefined,
+        ...(hPinch !== undefined ? { pinchKind: hPinch } : {}),
         isHardware: true,
       });
     }
@@ -257,6 +286,66 @@ export function buildRackLayout(
     });
   }
 
+  const slackManagers: SlackManagerInfo[] = [];
+  for (const item of hardware) {
+    if (
+      item.kind !== "slack-spool" &&
+      item.kind !== "lacing-bar" &&
+      item.kind !== "vertical-duct" &&
+      item.kind !== "finger-duct" &&
+      item.kind !== "d-ring"
+    ) {
+      continue;
+    }
+    const face: ViewFace | "both" = item.face ?? "both";
+    let xMm = panelLeftX + PANEL_WIDTH_MM / 2;
+    let yMm = totalHeightMm / 2;
+    let widthMm = item.widthMm ?? PANEL_WIDTH_MM;
+    let capacityAreaMm2 = item.areaMm2 ?? DEFAULT_FINGER_DUCT_AREA_MM2;
+
+    if (item.kind === "vertical-duct" || (item.kind === "slack-spool" && item.side !== undefined)) {
+      const side: VerticalSide = item.side === "right" ? "right" : "left";
+      xMm = side === "left" ? sideWidthMm / 2 : rack.widthMm - sideWidthMm / 2;
+      widthMm = item.widthMm ?? sideWidthMm;
+      capacityAreaMm2 = item.areaMm2 ?? defaultVerticalArea;
+    }
+    if (item.uStart !== undefined) {
+      const uHeight = item.uHeight ?? 1;
+      if (isValidU(rack.uTotal, item.uStart, uHeight)) {
+        const yTop = uToTopYMm(rack.uTotal, item.uStart, uHeight);
+        yMm = yTop + (uHeight * U_HEIGHT_MM) / 2;
+        if (item.kind === "finger-duct" || item.kind === "d-ring") {
+          widthMm = item.widthMm ?? uHeight * U_HEIGHT_MM;
+          capacityAreaMm2 =
+            item.areaMm2 ??
+            (item.kind === "finger-duct" ? DEFAULT_FINGER_DUCT_AREA_MM2 : DEFAULT_DRING_AREA_MM2);
+        } else if (item.kind === "lacing-bar") {
+          widthMm = item.widthMm ?? PANEL_WIDTH_MM;
+          capacityAreaMm2 = item.areaMm2 ?? DEFAULT_FINGER_DUCT_AREA_MM2;
+        } else if (item.kind === "slack-spool") {
+          widthMm = item.widthMm ?? Math.max(sideWidthMm, uHeight * U_HEIGHT_MM * 2);
+          capacityAreaMm2 = item.areaMm2 ?? defaultVerticalArea;
+        }
+      }
+    } else if (item.kind === "slack-spool" && item.widthMm === undefined) {
+      widthMm = Math.max(sideWidthMm, 120);
+      capacityAreaMm2 = item.areaMm2 ?? defaultVerticalArea;
+    } else if (item.kind === "lacing-bar" && item.widthMm === undefined) {
+      widthMm = PANEL_WIDTH_MM;
+      capacityAreaMm2 = item.areaMm2 ?? DEFAULT_FINGER_DUCT_AREA_MM2;
+    }
+
+    slackManagers.push({
+      id: item.id,
+      kind: item.kind,
+      face,
+      xMm,
+      yMm,
+      widthMm,
+      capacityAreaMm2,
+    });
+  }
+
   return {
     rack,
     sideWidthMm,
@@ -270,6 +359,7 @@ export function buildRackLayout(
     portals,
     cmaRanges,
     pinchItems,
+    slackManagers,
   };
 }
 
@@ -283,13 +373,15 @@ export function createSeamCorridor(
   const clampedIndex = Math.min(Math.max(rawIndex, 1), maxSeamIndex);
   const centerY = clampedIndex * U_HEIGHT_MM;
   const uBelow = layout.rack.uTotal - clampedIndex;
+  const hPinch = horizontalPinchKind(layout.pinchItems, face, Math.max(1, uBelow));
   return {
     id: `seam-${face}-u${uBelow}`,
     face,
     uStart: Math.max(1, uBelow),
     centerY,
     capacityAreaMm2: DEFAULT_SEAM_AREA_MM2,
-    pinched: isHorizontalPinched(layout.pinchItems, face, Math.max(1, uBelow)),
+    pinched: hPinch !== undefined,
+    ...(hPinch !== undefined ? { pinchKind: hPinch } : {}),
     isHardware: false,
   };
 }

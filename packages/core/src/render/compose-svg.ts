@@ -56,6 +56,7 @@ import type {
   ViewMode,
   ZeroUPduCatalogSpec,
 } from "../types.js";
+import { isExternalEndpoint } from "../types.js";
 import {
   findCrossedPassthroughLabelKeys,
   renderBrushPassthrough,
@@ -116,6 +117,9 @@ const ALL_LAYERS: readonly SvgLayerName[] = [
   "cables-data",
   "cables-power",
   "cables-av",
+  "cables-video",
+  "cables-audio",
+  "cables-lighting",
   "enclosure-panels",
   "enclosure-doors",
   "diagnostics",
@@ -1367,6 +1371,15 @@ function layerForCableCategory(category: RoutedSegment["category"]): SvgLayerNam
   if (category === "av") {
     return "cables-av";
   }
+  if (category === "video") {
+    return "cables-video";
+  }
+  if (category === "audio") {
+    return "cables-audio";
+  }
+  if (category === "lighting") {
+    return "cables-lighting";
+  }
   return "cables-data";
 }
 
@@ -1430,7 +1443,15 @@ export function composeRackSvg(
     rack.devices.map((d) => `${d.id}:${d.slug ?? ""}:${d.uStart}:${d.uHeight}:${d.face}`).join(","),
     rack.hardware.map((h) => `${h.id}:${h.kind}:${h.uStart ?? ""}:${h.side ?? ""}`).join(","),
     rack.cables
-      .map((c) => `${c.id}:${c.from.deviceId}:${c.from.portId}->${c.to.deviceId}:${c.to.portId}`)
+      .map((c) => {
+        const fromSig = isExternalEndpoint(c.from)
+          ? `ext:${c.from.label}`
+          : `${c.from.deviceId}:${c.from.portId}`;
+        const toSig = isExternalEndpoint(c.to)
+          ? `ext:${c.to.label}`
+          : `${c.to.deviceId}:${c.to.portId}`;
+        return `${c.id}:${fromSig}->${toSig}`;
+      })
       .join(","),
   ].join("|");
   const scopeId = computeEnclosureScopeId({
@@ -1455,27 +1476,43 @@ export function composeRackSvg(
   const portIndex = buildPortIndex(ports);
   const portConnections = new Map<string, PortConnectionInfo>();
   for (const cable of rack.cables) {
-    const resolvedFrom = lookupPort(ports, portIndex, cable.from);
-    const resolvedTo = lookupPort(ports, portIndex, cable.to);
-    const fromKey = resolvedFrom?.key ?? `${cable.from.deviceId}:${cable.from.portId}`;
-    const toKey = resolvedTo?.key ?? `${cable.to.deviceId}:${cable.to.portId}`;
-    const fromDevLabel = deviceLabels.get(cable.from.deviceId) ?? cable.from.deviceId;
-    const toDevLabel = deviceLabels.get(cable.to.deviceId) ?? cable.to.deviceId;
-    if (!portConnections.has(fromKey)) {
+    const resolvedFrom = isExternalEndpoint(cable.from)
+      ? undefined
+      : lookupPort(ports, portIndex, cable.from);
+    const resolvedTo = isExternalEndpoint(cable.to)
+      ? undefined
+      : lookupPort(ports, portIndex, cable.to);
+    const fromKey = isExternalEndpoint(cable.from)
+      ? undefined
+      : (resolvedFrom?.key ?? `${cable.from.deviceId}:${cable.from.portId}`);
+    const toKey = isExternalEndpoint(cable.to)
+      ? undefined
+      : (resolvedTo?.key ?? `${cable.to.deviceId}:${cable.to.portId}`);
+    const fromDevLabel = isExternalEndpoint(cable.from)
+      ? cable.from.label
+      : (deviceLabels.get(cable.from.deviceId) ?? cable.from.deviceId);
+    const toDevLabel = isExternalEndpoint(cable.to)
+      ? cable.to.label
+      : (deviceLabels.get(cable.to.deviceId) ?? cable.to.deviceId);
+    if (fromKey && !portConnections.has(fromKey)) {
       portConnections.set(fromKey, {
         cableId: cable.id,
         ...(cable.label !== undefined ? { cableLabel: cable.label } : {}),
         remoteDeviceLabel: toDevLabel,
-        remotePortId: resolvedTo?.portId ?? cable.to.portId,
+        remotePortId: isExternalEndpoint(cable.to)
+          ? "external"
+          : (resolvedTo?.portId ?? cable.to.portId),
         ...(cable.fromAdapter !== undefined ? { adapter: cable.fromAdapter } : {}),
       });
     }
-    if (!portConnections.has(toKey)) {
+    if (toKey && !portConnections.has(toKey)) {
       portConnections.set(toKey, {
         cableId: cable.id,
         ...(cable.label !== undefined ? { cableLabel: cable.label } : {}),
         remoteDeviceLabel: fromDevLabel,
-        remotePortId: resolvedFrom?.portId ?? cable.from.portId,
+        remotePortId: isExternalEndpoint(cable.from)
+          ? "external"
+          : (resolvedFrom?.portId ?? cable.from.portId),
         ...(cable.toAdapter !== undefined ? { adapter: cable.toAdapter } : {}),
       });
     }
@@ -1591,6 +1628,15 @@ export function composeRackSvg(
       }
       if (sideBuckets.cablesAv.length > 0) {
         layerContent.get("cables-av")?.push(wrap(sideBuckets.cablesAv));
+      }
+      if (sideBuckets.cablesVideo.length > 0) {
+        layerContent.get("cables-video")?.push(wrap(sideBuckets.cablesVideo));
+      }
+      if (sideBuckets.cablesAudio.length > 0) {
+        layerContent.get("cables-audio")?.push(wrap(sideBuckets.cablesAudio));
+      }
+      if (sideBuckets.cablesLighting.length > 0) {
+        layerContent.get("cables-lighting")?.push(wrap(sideBuckets.cablesLighting));
       }
 
       // Side enclosure panel (high z-order)
@@ -1826,7 +1872,7 @@ export function composeRackSvg(
       }
       const category = resolvedCable.category;
       const targetLayer = layerForCableCategory(category);
-      if (cable.fromAdapter) {
+      if (cable.fromAdapter && !isExternalEndpoint(cable.from)) {
         const fromPort = lookupPort(ports, portIndex, cable.from);
         if (fromPort && fromPort.face === offset.face) {
           const bucket = segByLayer.get(targetLayer) ?? [];
@@ -1841,7 +1887,7 @@ export function composeRackSvg(
           segByLayer.set(targetLayer, bucket);
         }
       }
-      if (cable.toAdapter) {
+      if (cable.toAdapter && !isExternalEndpoint(cable.to)) {
         const toPort = lookupPort(ports, portIndex, cable.to);
         if (toPort && toPort.face === offset.face) {
           const bucket = segByLayer.get(targetLayer) ?? [];

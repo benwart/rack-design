@@ -21,6 +21,7 @@ import type {
   ShelfItemCatalogSpec,
   ViewFace,
 } from "../types.js";
+import { isExternalEndpoint } from "../types.js";
 
 const DEPTH_EPSILON_MM = 1e-6;
 
@@ -120,13 +121,13 @@ function findMaxOppositeFaceBootClearance(
 
   for (const cable of cables) {
     let touchesOppositeFace = false;
-    if (cable.from.deviceId === device.id) {
+    if (!isExternalEndpoint(cable.from) && cable.from.deviceId === device.id) {
       const face = resolveEndpointFace(cable.from, ports, portIndex, deviceById);
       if (face === oppositeFace) {
         touchesOppositeFace = true;
       }
     }
-    if (!touchesOppositeFace && cable.to.deviceId === device.id) {
+    if (!touchesOppositeFace && !isExternalEndpoint(cable.to) && cable.to.deviceId === device.id) {
       const face = resolveEndpointFace(cable.to, ports, portIndex, deviceById);
       if (face === oppositeFace) {
         touchesOppositeFace = true;

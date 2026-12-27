@@ -958,4 +958,248 @@ cables:
       expect(dcBad.some((d) => d.code === "PORT_CABLE_INCOMPATIBLE")).toBe(true);
     }
   });
+
+  it("maps all 46 PortConnector types and all 28 CableType entries consistently", () => {
+    const connectors = Object.keys(CONNECTOR_COMPATIBLE_CABLES);
+    expect(connectors).toHaveLength(46);
+    for (const conn of [
+      "displayport",
+      "smpte-311m",
+      "opticalcon",
+      "xlr-3",
+      "xlr-5",
+      "trs",
+      "ts",
+      "rca",
+      "speakon",
+      "db25",
+      "phoenix",
+      "ethercon",
+      "powercon-20a",
+      "powercon-true1",
+    ] as const) {
+      expect(CONNECTOR_COMPATIBLE_CABLES[conn].length).toBeGreaterThan(0);
+    }
+    expect(CONNECTOR_COMPATIBLE_CABLES.bnc).toEqual(["coax", "sdi-3g", "sdi-12g", "sync-coax"]);
+  });
+
+  it("validates all 8 Pro-AV signal and cable distance diagnostics", () => {
+    // 1. SDI_STANDARD_MISMATCH
+    const sdi12Port = makePort({
+      deviceId: "sw",
+      portId: "sdi1",
+      connector: "bnc",
+      category: "video",
+      impedanceOhms: 75,
+      sdiStandard: "12g-sdi",
+    });
+    const sdiDiag = validateCableCompatibility(
+      {
+        id: "c-sdi-under",
+        type: "sdi-3g",
+        from: { deviceId: "sw", portId: "sdi1" },
+        to: { deviceId: "sw", portId: "sdi1" },
+      },
+      sdi12Port,
+      sdi12Port,
+    );
+    expect(
+      sdiDiag.some((d) => d.code === "SDI_STANDARD_MISMATCH" && d.severity === "warning"),
+    ).toBe(true);
+
+    // 2. IMPEDANCE_MISMATCH (50Ω coax on 75Ω SDI BNC, 75Ω SDI on 50Ω RF BNC, non-110Ω on AES/EBU)
+    const rf50Port = makePort({
+      deviceId: "rx",
+      portId: "rf-a",
+      connector: "bnc",
+      category: "data",
+      impedanceOhms: 50,
+    });
+    const coaxOnSdi = validateCableCompatibility(
+      {
+        id: "c-50-on-75",
+        type: "coax",
+        from: { deviceId: "sw", portId: "sdi1" },
+        to: { deviceId: "sw", portId: "sdi1" },
+      },
+      sdi12Port,
+      sdi12Port,
+    );
+    expect(coaxOnSdi.some((d) => d.code === "IMPEDANCE_MISMATCH")).toBe(true);
+
+    const sdiOnRf = validateCableCompatibility(
+      {
+        id: "c-75-on-50",
+        type: "sdi-3g",
+        from: { deviceId: "rx", portId: "rf-a" },
+        to: { deviceId: "rx", portId: "rf-a" },
+      },
+      rf50Port,
+      rf50Port,
+    );
+    expect(sdiOnRf.some((d) => d.code === "IMPEDANCE_MISMATCH")).toBe(true);
+
+    const aesEbuPort = makePort({
+      deviceId: "mix",
+      portId: "aes",
+      connector: "xlr-3",
+      category: "audio",
+      impedanceOhms: 110,
+      signalLevel: "aes-ebu",
+      balanced: true,
+    });
+    const micOnAes = validateCableCompatibility(
+      {
+        id: "c-mic-on-aes",
+        type: "audio-xlr",
+        from: { deviceId: "mix", portId: "aes" },
+        to: { deviceId: "mix", portId: "aes" },
+      },
+      aesEbuPort,
+      aesEbuPort,
+    );
+    expect(micOnAes.some((d) => d.code === "IMPEDANCE_MISMATCH")).toBe(true);
+
+    // 3. DMX_MIC_CABLE_MISMATCH
+    const dmxPort = makePort({
+      deviceId: "node",
+      portId: "dmx1",
+      connector: "xlr-5",
+      category: "lighting",
+      impedanceOhms: 120,
+      signalLevel: "dmx",
+      avProtocol: "dmx",
+    });
+    const micOnDmx = validateCableCompatibility(
+      {
+        id: "c-mic-on-dmx",
+        type: "audio-xlr",
+        from: { deviceId: "node", portId: "dmx1" },
+        to: { deviceId: "node", portId: "dmx1" },
+      },
+      dmxPort,
+      dmxPort,
+    );
+    expect(micOnDmx.some((d) => d.code === "DMX_MIC_CABLE_MISMATCH")).toBe(true);
+
+    // 4. SIGNAL_LEVEL_MISMATCH (error)
+    const spkPort = makePort({
+      deviceId: "amp",
+      portId: "spk1",
+      connector: "speakon",
+      category: "audio",
+      signalLevel: "speaker",
+    });
+    const micPort = makePort({
+      deviceId: "mix",
+      portId: "in1",
+      connector: "xlr-3",
+      category: "audio",
+      signalLevel: "mic",
+      balanced: true,
+      phantomPower48v: true,
+    });
+    const spkToMic = validateCableCompatibility(
+      {
+        id: "c-spk-mic",
+        type: "audio-speaker",
+        from: { deviceId: "amp", portId: "spk1" },
+        to: { deviceId: "mix", portId: "in1" },
+      },
+      spkPort,
+      micPort,
+    );
+    expect(spkToMic.some((d) => d.code === "SIGNAL_LEVEL_MISMATCH" && d.severity === "error")).toBe(
+      true,
+    );
+
+    // 5. BALANCED_UNBALANCED_MISMATCH & 6. PHANTOM_POWER_HAZARD
+    const tsPort = makePort({
+      deviceId: "kb",
+      portId: "out1",
+      connector: "ts",
+      category: "audio",
+      signalLevel: "line",
+      balanced: false,
+    });
+    const balToUnbal = validateCableCompatibility(
+      {
+        id: "c-bal-unbal",
+        type: "audio-unbalanced",
+        from: { deviceId: "mix", portId: "in1" },
+        to: { deviceId: "kb", portId: "out1" },
+      },
+      micPort,
+      tsPort,
+    );
+    expect(balToUnbal.some((d) => d.code === "BALANCED_UNBALANCED_MISMATCH")).toBe(true);
+    expect(balToUnbal.some((d) => d.code === "PHANTOM_POWER_HAZARD")).toBe(true);
+
+    // 7. AES50_UNSHIELDED_WARNING
+    const aes50Port = makePort({
+      deviceId: "mix",
+      portId: "aes50-a",
+      connector: "ethercon",
+      category: "data",
+      avProtocol: "aes50",
+    });
+    const unshieldedAes50 = validateCableCompatibility(
+      {
+        id: "c-aes50-utp",
+        type: "cat6",
+        from: { deviceId: "mix", portId: "aes50-a" },
+        to: { deviceId: "mix", portId: "aes50-a" },
+      },
+      aes50Port,
+      aes50Port,
+    );
+    expect(unshieldedAes50.some((d) => d.code === "AES50_UNSHIELDED_WARNING")).toBe(true);
+
+    // 8. CABLE_DISTANCE_EXCEEDED (passive HDMI > 15m, bypassed by unidirectional AOC; sdi-12g > 80m)
+    const hdmiPort = makePort({
+      deviceId: "vid",
+      portId: "h1",
+      connector: "hdmi",
+      category: "av",
+    });
+    const longPassiveHdmi = validateCableCompatibility(
+      {
+        id: "c-hdmi-20m",
+        type: "hdmi",
+        lengthMm: 20_000,
+        from: { deviceId: "vid", portId: "h1" },
+        to: { deviceId: "vid", portId: "h1" },
+      },
+      hdmiPort,
+      hdmiPort,
+    );
+    expect(longPassiveHdmi.some((d) => d.code === "CABLE_DISTANCE_EXCEEDED")).toBe(true);
+
+    const longAocHdmi = validateCableCompatibility(
+      {
+        id: "c-hdmi-aoc-30m",
+        type: "hdmi",
+        unidirectional: true,
+        lengthMm: 30_000,
+        from: { deviceId: "vid", portId: "h1" },
+        to: { deviceId: "vid", portId: "h1" },
+      },
+      hdmiPort,
+      hdmiPort,
+    );
+    expect(longAocHdmi.some((d) => d.code === "CABLE_DISTANCE_EXCEEDED")).toBe(false);
+
+    const longSdi12g = validateCableCompatibility(
+      {
+        id: "c-sdi-100m",
+        type: "sdi-12g",
+        lengthMm: 100_000,
+        from: { deviceId: "sw", portId: "sdi1" },
+        to: { deviceId: "sw", portId: "sdi1" },
+      },
+      sdi12Port,
+      sdi12Port,
+    );
+    expect(longSdi12g.some((d) => d.code === "CABLE_DISTANCE_EXCEEDED")).toBe(true);
+  });
 });

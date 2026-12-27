@@ -11,6 +11,11 @@ import {
   validateSchemaVersion,
 } from "../../src/dsl/index.js";
 import {
+  MAX_CABLE_LENGTH_MM,
+  MAX_SERVICE_LOOP_MM,
+  parseCableLengthMm,
+} from "../../src/dsl/validators.js";
+import {
   CURRENT_SCHEMA_VERSION,
   LATEST_DSL_SCHEMA_VERSION,
   renderRack,
@@ -1332,5 +1337,193 @@ ${Array.from({ length: 9 }, () => '      - formFactor: "2.5"\n        count: 1')
 `);
     expect(tooMany.ok).toBe(false);
     expect(tooMany.diagnostics.some((d) => d.code === "MAX_DRIVE_BAY_ARRAYS_EXCEEDED")).toBe(true);
+  });
+
+  it("parses Pro-AV ports, categories, cable lengths, service loops, lacing-bar/slack-spool, and external endpoints", () => {
+    const res = parseRackYaml(`
+schemaVersion: "1.1.0"
+name: Church AV Rack
+uTotal: 12
+widthMm: 800
+cableLengthUnit: imperial
+autoSnapStandardLength: true
+serviceLoopPolicy:
+  factoryMm: 100
+  fieldMm: 400
+devices:
+  - id: mixer
+    uStart: 6
+    uHeight: 3
+    face: front
+    ports:
+      - portId: mic1
+        face: rear
+        connector: xlr-3
+        category: audio
+        direction: input
+        signalLevel: mic
+        balanced: true
+        phantomPower48v: true
+      - portId: sdi1
+        face: rear
+        connector: bnc
+        category: video
+        direction: input
+        impedanceOhms: 75
+        sdiStandard: 12g-sdi
+        avProtocol: sdi
+      - portId: dmx1
+        face: rear
+        connector: xlr-5
+        category: lighting
+        direction: output
+        impedanceOhms: 120
+        signalLevel: dmx
+        avProtocol: dmx
+        dmxUniverse: 1
+      - portId: aes50
+        face: rear
+        connector: ethercon
+        category: data
+        avProtocol: aes50
+      - portId: pwr
+        face: rear
+        connector: powercon-true1
+        category: power
+hardware:
+  - id: lbar-1
+    kind: lacing-bar
+    face: rear
+    uStart: 5
+  - id: spool-1
+    kind: slack-spool
+    face: rear
+    side: left
+cables:
+  - id: c-stage
+    type: cat6a-shielded
+    from: mixer:aes50
+    to:
+      external: true
+      label: Stage Box A
+      exit: bottom
+      connector: ethercon
+    length: 50m
+    termination: field
+    serviceLoop: 1ft
+    slackHardwareId: spool-1
+  - id: c-sdi
+    type: sdi-12g
+    from: mixer:sdi1
+    to:
+      external: true
+      label: PTZ Cam 1
+      exit: top
+      connector: bnc
+    lengthFt: 100
+    lengthSpec: custom
+`);
+    expect(res.ok).toBe(true);
+    expect(res.diagnostics).toEqual([]);
+    expect(res.spec?.cableLengthUnit).toBe("imperial");
+    expect(res.spec?.autoSnapStandardLength).toBe(true);
+    expect(res.spec?.serviceLoopPolicy).toEqual({ factoryMm: 100, fieldMm: 400 });
+    expect(res.spec?.hardware.map((h) => h.kind)).toEqual(["lacing-bar", "slack-spool"]);
+    expect(res.spec?.devices[0]?.ports?.[0]).toMatchObject({
+      connector: "xlr-3",
+      category: "audio",
+      signalLevel: "mic",
+      balanced: true,
+      phantomPower48v: true,
+    });
+    expect(res.spec?.devices[0]?.ports?.[2]).toMatchObject({
+      connector: "xlr-5",
+      category: "lighting",
+      dmxUniverse: 1,
+    });
+    expect(res.spec?.cables[0]).toMatchObject({
+      id: "c-stage",
+      lengthMm: 50_000,
+      termination: "field",
+      serviceLoopMm: 304.8,
+      slackHardwareId: "spool-1",
+      to: { external: true, label: "Stage Box A", exit: "bottom", connector: "ethercon" },
+    });
+    expect(res.spec?.cables[1]).toMatchObject({
+      id: "c-sdi",
+      lengthMm: 30_480,
+      lengthMode: "custom",
+    });
+  });
+
+  it("rejects conflicting cable lengths, both-external endpoints, conflicting lengthMode/lengthSpec, and oversized lengths", () => {
+    const res = parseRackYaml(`
+uTotal: 6
+widthMm: 600
+devices:
+  - id: d1
+    uStart: 1
+    uHeight: 1
+cables:
+  - id: c-conflict
+    type: cat6
+    from: d1:p1
+    to: d1:p2
+    length: 2m
+    lengthMm: 2000
+  - id: c-both-ext
+    type: sdi-12g
+    from:
+      external: true
+      label: Cam A
+    to:
+      external: true
+      label: Cam B
+  - id: c-mode-conflict
+    type: cat6
+    from: d1:p1
+    to: d1:p2
+    lengthMode: standard
+    lengthSpec: custom
+  - id: c-too-long
+    type: fiber-os2
+    from: d1:p1
+    to: d1:p2
+    length: 5000m
+  - id: c-bad-loop
+    type: cat6
+    from: d1:p1
+    to: d1:p2
+    serviceLoop: 10m
+  - id: c-xss-ext
+    type: cat6
+    from: d1:p1
+    to:
+      external: true
+      label: "<script>alert(1)</script>"
+`);
+    expect(res.ok).toBe(false);
+    const codes = res.diagnostics.map((d) => d.code);
+    expect(codes).toContain("CONFLICTING_CABLE_LENGTH");
+    expect(codes).toContain("BOTH_ENDPOINTS_EXTERNAL");
+    expect(codes).toContain("CONFLICTING_LENGTH_MODE");
+    expect(codes).toContain("INVALID_CABLE_LENGTH");
+    expect(codes).toContain("INVALID_SERVICE_LOOP");
+    expect(codes).toContain("INVALID_EXTERNAL_LABEL");
+  });
+
+  it("parses cable length strings safely in parseCableLengthMm() and rejects invalid or oversized inputs", () => {
+    expect(parseCableLengthMm("6in")).toBeCloseTo(152.4, 2);
+    expect(parseCableLengthMm("0.5ft")).toBeCloseTo(152.4, 2);
+    expect(parseCableLengthMm("3ft")).toBeCloseTo(914.4, 2);
+    expect(parseCableLengthMm("1.5m")).toBe(1500);
+    expect(parseCableLengthMm("1500mm")).toBe(1500);
+    expect(parseCableLengthMm("25cm")).toBe(250);
+    expect(parseCableLengthMm("0m")).toBeUndefined();
+    expect(parseCableLengthMm("-1m")).toBeUndefined();
+    expect(parseCableLengthMm("abc")).toBeUndefined();
+    expect(parseCableLengthMm(`${MAX_CABLE_LENGTH_MM + 1}mm`)).toBeUndefined();
+    expect(parseCableLengthMm("6m", MAX_SERVICE_LOOP_MM)).toBeUndefined();
+    expect(parseCableLengthMm(`${"1".repeat(100)}m`)).toBeUndefined();
   });
 });

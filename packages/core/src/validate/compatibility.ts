@@ -8,6 +8,7 @@ import type {
   Diagnostic,
   PortConnector,
   ResolvedPort,
+  SdiStandard,
 } from "../types.js";
 
 export interface ValidateCableCompatibilityOptions {
@@ -44,9 +45,23 @@ export const CONNECTOR_COMPATIBLE_CABLES: Readonly<Record<PortConnector, readonl
   "dc-barrel": ["power-dc"],
   "dc-terminal": ["power-dc"],
   sma: ["coax"],
-  bnc: ["coax"],
+  bnc: ["coax", "sdi-3g", "sdi-12g", "sync-coax"],
   db9: ["serial-rs232", "usb"],
   console: ["cat6", "cat6-slim", "usb", "serial-rs232"],
+  displayport: ["displayport"],
+  "smpte-311m": ["smpte-fiber"],
+  opticalcon: ["smpte-fiber", "fiber-om3-om4", "fiber-os2"],
+  "xlr-3": ["audio-xlr", "audio-aes-ebu", "dmx"],
+  "xlr-5": ["dmx"],
+  trs: ["audio-trs", "audio-unbalanced"],
+  ts: ["audio-unbalanced"],
+  rca: ["audio-unbalanced"],
+  speakon: ["audio-speaker"],
+  db25: ["audio-snake-db25", "audio-aes-ebu"],
+  phoenix: ["audio-install"],
+  ethercon: ["cat6", "cat6a-utp", "cat6a-shielded"],
+  "powercon-20a": ["power-ac"],
+  "powercon-true1": ["power-ac"],
   other: CABLE_TYPES,
 };
 
@@ -172,11 +187,28 @@ function validateEndCompatibility(
     (port.connector === "console" || port.connector === "db9") && effectiveType === "usb";
   const isSerialUsbException =
     effectiveType === "serial-rs232" && (port.connector === "usb-c" || port.connector === "usb-a");
+  const isAvBroadCategoryMatch =
+    port.category === "av" &&
+    (effectiveCableCategory === "video" ||
+      effectiveCableCategory === "audio" ||
+      effectiveCableCategory === "lighting");
+  const isBncCoaxCrossCategory =
+    port.connector === "bnc" &&
+    (effectiveType === "coax" ||
+      effectiveType === "sdi-3g" ||
+      effectiveType === "sdi-12g" ||
+      effectiveType === "sync-coax");
+  const isXlrDmxCrossCategory =
+    (port.connector === "xlr-3" || port.connector === "xlr-5") &&
+    (effectiveType === "dmx" || effectiveType === "audio-xlr" || effectiveType === "audio-aes-ebu");
   if (
     port.category !== undefined &&
     effectiveCableCategory !== port.category &&
     !isConsoleUsbException &&
-    !isSerialUsbException
+    !isSerialUsbException &&
+    !isAvBroadCategoryMatch &&
+    !isBncCoaxCrossCategory &&
+    !isXlrDmxCrossCategory
   ) {
     const hint = adapterHint(port, effectiveType, endField);
     diagnostics.push(
@@ -538,6 +570,281 @@ function validateAdapterPerformance(
   }
 }
 
+const SDI_STANDARD_RANK: Readonly<Record<SdiStandard, number>> = {
+  "hd-sdi": 1,
+  "3g-sdi": 2,
+  "6g-sdi": 3,
+  "12g-sdi": 4,
+};
+
+const UNSHIELDED_TWISTED_PAIR_TYPES: ReadonlySet<CableType> = new Set([
+  "cat6",
+  "cat6a-utp",
+  "cat6-slim",
+]);
+
+function isUnbalancedPort(port: ResolvedPort): boolean {
+  return port.balanced === false || port.connector === "ts" || port.connector === "rca";
+}
+
+function isBalancedPort(port: ResolvedPort): boolean {
+  if (port.balanced === true) {
+    return true;
+  }
+  if (port.balanced === false) {
+    return false;
+  }
+  return port.connector === "xlr-3" || port.connector === "trs" || port.connector === "phoenix";
+}
+
+function validateAvSignalsAndDistance(
+  cable: CableSpec,
+  resolved: ResolvedCableSpec,
+  fromPort: ResolvedPort,
+  toPort: ResolvedPort,
+  diagnostics: Diagnostic[],
+): void {
+  const endpoints: readonly [ResolvedPort, CableAdapterSpec | undefined][] = [
+    [fromPort, cable.fromAdapter],
+    [toPort, cable.toAdapter],
+  ];
+
+  // 1. SDI_STANDARD_MISMATCH
+  if (resolved.sdiStandard !== undefined) {
+    const cableRank = SDI_STANDARD_RANK[resolved.sdiStandard];
+    for (const [port] of endpoints) {
+      if (port.sdiStandard !== undefined && SDI_STANDARD_RANK[port.sdiStandard] > cableRank) {
+        diagnostics.push(
+          makeDiag(
+            "warning",
+            "SDI_STANDARD_MISMATCH",
+            `Cable "${cable.id}" (${resolved.type}, ${resolved.sdiStandard}) is under-rated for ${port.deviceId}:${port.portId} (${port.sdiStandard}).`,
+            cable,
+            port,
+          ),
+        );
+      }
+    }
+  }
+
+  // 2. IMPEDANCE_MISMATCH
+  let impedanceWarned = false;
+  for (const [port] of endpoints) {
+    if (
+      port.impedanceOhms !== undefined &&
+      resolved.impedanceOhms !== undefined &&
+      port.impedanceOhms !== resolved.impedanceOhms
+    ) {
+      diagnostics.push(
+        makeDiag(
+          "warning",
+          "IMPEDANCE_MISMATCH",
+          `Cable "${cable.id}" (${resolved.type}, ${resolved.impedanceOhms}Ω) mismatches ${port.deviceId}:${port.portId} (${port.impedanceOhms}Ω).`,
+          cable,
+          port,
+        ),
+      );
+      impedanceWarned = true;
+    } else if (
+      (port.impedanceOhms === 110 || port.signalLevel === "aes-ebu") &&
+      resolved.impedanceOhms !== 110 &&
+      resolved.type === "audio-xlr"
+    ) {
+      diagnostics.push(
+        makeDiag(
+          "warning",
+          "IMPEDANCE_MISMATCH",
+          `Cable "${cable.id}" (${resolved.type}) is not 110Ω rated for AES/EBU port ${port.deviceId}:${port.portId}.`,
+          cable,
+          port,
+        ),
+      );
+      impedanceWarned = true;
+    }
+  }
+  if (
+    !impedanceWarned &&
+    fromPort.impedanceOhms !== undefined &&
+    toPort.impedanceOhms !== undefined &&
+    fromPort.impedanceOhms !== toPort.impedanceOhms
+  ) {
+    diagnostics.push(
+      makeDiag(
+        "warning",
+        "IMPEDANCE_MISMATCH",
+        `Cable "${cable.id}" bridges mismatched impedances between ${fromPort.deviceId}:${fromPort.portId} (${fromPort.impedanceOhms}Ω) and ${toPort.deviceId}:${toPort.portId} (${toPort.impedanceOhms}Ω).`,
+        cable,
+        fromPort,
+      ),
+    );
+  }
+
+  // 3. DMX_MIC_CABLE_MISMATCH
+  if (resolved.type === "audio-xlr") {
+    const dmxPort = [fromPort, toPort].find(
+      (p) =>
+        p.signalLevel === "dmx" ||
+        p.avProtocol === "dmx" ||
+        p.connector === "xlr-5" ||
+        p.impedanceOhms === 120,
+    );
+    if (dmxPort) {
+      diagnostics.push(
+        makeDiag(
+          "warning",
+          "DMX_MIC_CABLE_MISMATCH",
+          `Cable "${cable.id}" uses microphone cable ("audio-xlr") on DMX512 port ${dmxPort.deviceId}:${dmxPort.portId}; use 120Ω "dmx" cable.`,
+          cable,
+          dmxPort,
+        ),
+      );
+    }
+  }
+
+  // 4. SIGNAL_LEVEL_MISMATCH
+  const cableIsSpeaker = resolved.signalLevel === "speaker" || resolved.type === "audio-speaker";
+  const fromIsSpeaker = fromPort.signalLevel === "speaker" || fromPort.connector === "speakon";
+  const toIsSpeaker = toPort.signalLevel === "speaker" || toPort.connector === "speakon";
+  const isMicOrLine = (p: ResolvedPort): boolean =>
+    p.signalLevel === "mic" || p.signalLevel === "line";
+
+  if (cableIsSpeaker) {
+    for (const [port] of endpoints) {
+      if (isMicOrLine(port)) {
+        diagnostics.push(
+          makeDiag(
+            "error",
+            "SIGNAL_LEVEL_MISMATCH",
+            `Speaker-level cable "${cable.id}" (${resolved.type}) cannot connect to ${port.signalLevel}-level port ${port.deviceId}:${port.portId}.`,
+            cable,
+            port,
+          ),
+        );
+      }
+    }
+  } else if ((fromIsSpeaker && isMicOrLine(toPort)) || (toIsSpeaker && isMicOrLine(fromPort))) {
+    const lowPort = isMicOrLine(fromPort) ? fromPort : toPort;
+    diagnostics.push(
+      makeDiag(
+        "error",
+        "SIGNAL_LEVEL_MISMATCH",
+        `Cable "${cable.id}" connects speaker-level output directly to ${lowPort.signalLevel}-level port ${lowPort.deviceId}:${lowPort.portId}.`,
+        cable,
+        lowPort,
+      ),
+    );
+  }
+
+  // 5. BALANCED_UNBALANCED_MISMATCH
+  const noAdapters = !cable.fromAdapter && !cable.toAdapter;
+  if (noAdapters) {
+    const fromBal = isBalancedPort(fromPort);
+    const toBal = isBalancedPort(toPort);
+    const fromUnbal = isUnbalancedPort(fromPort);
+    const toUnbal = isUnbalancedPort(toPort);
+    if ((fromBal && toUnbal) || (toBal && fromUnbal)) {
+      diagnostics.push(
+        makeDiag(
+          "warning",
+          "BALANCED_UNBALANCED_MISMATCH",
+          `Cable "${cable.id}" connects balanced and unbalanced ports (${fromPort.deviceId}:${fromPort.portId} \u2194 ${toPort.deviceId}:${toPort.portId}) without an adapter or DI/transformer.`,
+          cable,
+          fromPort,
+        ),
+      );
+    } else if (resolved.balanced === false && (fromBal || toBal)) {
+      const balPort = fromBal ? fromPort : toPort;
+      diagnostics.push(
+        makeDiag(
+          "warning",
+          "BALANCED_UNBALANCED_MISMATCH",
+          `Unbalanced cable "${cable.id}" (${resolved.type}) connected to balanced port ${balPort.deviceId}:${balPort.portId} without an adapter.`,
+          cable,
+          balPort,
+        ),
+      );
+    } else if (resolved.balanced === true && (fromUnbal || toUnbal)) {
+      const unbalPort = fromUnbal ? fromPort : toPort;
+      diagnostics.push(
+        makeDiag(
+          "warning",
+          "BALANCED_UNBALANCED_MISMATCH",
+          `Balanced cable "${cable.id}" (${resolved.type}) connected to unbalanced port ${unbalPort.deviceId}:${unbalPort.portId} without an adapter.`,
+          cable,
+          unbalPort,
+        ),
+      );
+    }
+  }
+
+  // 6. PHANTOM_POWER_HAZARD
+  const checkPhantomPair = (phantomPort: ResolvedPort, otherPort: ResolvedPort): void => {
+    if (!phantomPort.phantomPower48v) {
+      return;
+    }
+    if (
+      isUnbalancedPort(otherPort) ||
+      otherPort.signalLevel === "aes-ebu" ||
+      resolved.balanced === false ||
+      resolved.type === "audio-aes-ebu"
+    ) {
+      diagnostics.push(
+        makeDiag(
+          "warning",
+          "PHANTOM_POWER_HAZARD",
+          `48V phantom power on ${phantomPort.deviceId}:${phantomPort.portId} may damage unbalanced or digital AES/EBU endpoint ${otherPort.deviceId}:${otherPort.portId}.`,
+          cable,
+          phantomPort,
+        ),
+      );
+    }
+  };
+  checkPhantomPair(fromPort, toPort);
+  checkPhantomPair(toPort, fromPort);
+
+  // 7. AES50_UNSHIELDED_WARNING
+  if (UNSHIELDED_TWISTED_PAIR_TYPES.has(resolved.type)) {
+    const aes50Port = [fromPort, toPort].find((p) => p.avProtocol === "aes50");
+    if (aes50Port) {
+      diagnostics.push(
+        makeDiag(
+          "warning",
+          "AES50_UNSHIELDED_WARNING",
+          `AES50 port ${aes50Port.deviceId}:${aes50Port.portId} requires shielded Cat5e/Cat6A cable ("cat6a-shielded"); "${resolved.type}" is unshielded.`,
+          cable,
+          aes50Port,
+        ),
+      );
+    }
+  }
+
+  // 8. CABLE_DISTANCE_EXCEEDED
+  if (resolved.lengthMm !== undefined) {
+    const lengthM = resolved.lengthMm / 1000;
+    const isActiveOpticalHdmi =
+      resolved.type === "hdmi" &&
+      resolved.unidirectional &&
+      cable.maxDistanceM === undefined &&
+      resolved.catalog?.maxDistanceM === undefined;
+    let effectiveMaxM = isActiveOpticalHdmi ? undefined : resolved.maxDistanceM;
+    const hasAes50 = fromPort.avProtocol === "aes50" || toPort.avProtocol === "aes50";
+    if (hasAes50 && cable.maxDistanceM === undefined) {
+      effectiveMaxM = effectiveMaxM !== undefined ? Math.min(effectiveMaxM, 80) : 80;
+    }
+    if (effectiveMaxM !== undefined && lengthM > effectiveMaxM) {
+      diagnostics.push(
+        makeDiag(
+          "warning",
+          "CABLE_DISTANCE_EXCEEDED",
+          `Cable "${cable.id}" (${resolved.type}) length ${Number(lengthM.toFixed(2))} m exceeds maximum rated distance of ${effectiveMaxM} m.`,
+          cable,
+          fromPort,
+        ),
+      );
+    }
+  }
+}
+
 export function validateCableCompatibility(
   cable: CableSpec,
   fromPort: ResolvedPort,
@@ -569,6 +876,8 @@ export function validateCableCompatibility(
     "toAdapter",
     diagnostics,
   );
+
+  validateAvSignalsAndDistance(cable, resolved, fromPort, toPort, diagnostics);
 
   if (fromOk && toOk) {
     const catalogOk = validateCatalogConnectors(cable, resolved, fromPort, toPort, diagnostics);

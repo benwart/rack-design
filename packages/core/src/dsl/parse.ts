@@ -19,11 +19,17 @@ import {
   SUPPORTED_SCHEMA_MINOR,
 } from "../standards.js";
 import type {
+  AudioSignalLevel,
+  AvProtocol,
   CableAdapterSpec,
   CableCategory,
+  CableEndpoint,
+  CableLengthMode,
+  CableLengthUnit,
   CableManagementItem,
   CableManagementKind,
   CableSpec,
+  CableTermination,
   CableType,
   DeviceHorizontalAlign,
   DeviceMountKitEarSide,
@@ -45,6 +51,8 @@ import type {
   EnclosureMaterial,
   EnclosurePanelSpec,
   ExitDirection,
+  ExternalEndpointSpec,
+  ExternalExitEdge,
   InlineDriveSpec,
   InstalledCardSpec,
   InstalledModuleSpec,
@@ -67,10 +75,13 @@ import type {
   RackSide,
   RackSpec,
   RackWidthMm,
+  SdiStandard,
+  ServiceLoopPolicy,
   ShelfItemSpec,
   ViewFace,
   ViewMode,
 } from "../types.js";
+import { isExternalEndpoint } from "../types.js";
 import {
   FORBIDDEN_KEYS,
   isNonNegativeFiniteInRange,
@@ -83,17 +94,21 @@ import {
   isValidSlug,
   MAX_ADAPTER_LABEL_LEN,
   MAX_BANDWIDTH_GBPS,
+  MAX_CABLE_LENGTH_MM,
   MAX_CABLES,
   MAX_CARD_PORTS,
   MAX_DEVICE_DEPTH_MM,
   MAX_DEVICES,
+  MAX_DMX_UNIVERSE,
   MAX_DRIVE_BAY_ARRAYS,
   MAX_DRIVE_BAYS,
   MAX_ENCLOSURE_FANS,
   MAX_ENCLOSURE_LABEL_LEN,
+  MAX_EXTERNAL_LABEL_LEN,
   MAX_FAN_DIAMETER_MM,
   MAX_HARDWARE,
   MAX_HEAT_DISSIPATION_BTU_HR,
+  MAX_IMPEDANCE_OHMS,
   MAX_INPUT_AMPS,
   MAX_INSTALLED_CARDS,
   MAX_INSTALLED_MODULES,
@@ -110,6 +125,7 @@ import {
   MAX_POWER_WATTS,
   MAX_PSU_COUNT,
   MAX_RACK_DEPTH_MM,
+  MAX_SERVICE_LOOP_MM,
   MAX_SHELF_CLEARANCE_U,
   MAX_SHELF_DECK_THICKNESS_MM,
   MAX_SHELF_ITEM_DIMENSION_MM,
@@ -126,6 +142,7 @@ import {
   MAX_ZERO_U_PDU_DIMENSION_MM,
   MAX_ZERO_U_PDU_PORTS,
   MIN_FAN_DIAMETER_MM,
+  parseCableLengthMm,
   utf8ByteLength,
   validateImageHref,
   validateSchemaVersion,
@@ -154,7 +171,42 @@ export interface ParseRackResult {
 }
 
 const VALID_CABLE_TYPES: ReadonlySet<string> = new Set(CABLE_TYPES);
-const VALID_CATEGORIES: ReadonlySet<string> = new Set(["data", "power", "av"]);
+const VALID_CATEGORIES: ReadonlySet<string> = new Set([
+  "data",
+  "power",
+  "av",
+  "video",
+  "audio",
+  "lighting",
+]);
+const VALID_SDI_STANDARDS: ReadonlySet<string> = new Set(["hd-sdi", "3g-sdi", "6g-sdi", "12g-sdi"]);
+const VALID_AUDIO_SIGNAL_LEVELS: ReadonlySet<string> = new Set([
+  "mic",
+  "line",
+  "speaker",
+  "aes-ebu",
+  "dmx",
+]);
+const VALID_AV_PROTOCOLS: ReadonlySet<string> = new Set([
+  "dante",
+  "aes67",
+  "aes50",
+  "ndi",
+  "sacn",
+  "artnet",
+  "sdi",
+  "dmx",
+]);
+const VALID_CABLE_LENGTH_MODES: ReadonlySet<string> = new Set(["standard", "custom"]);
+const VALID_CABLE_LENGTH_UNITS: ReadonlySet<string> = new Set(["metric", "imperial"]);
+const VALID_CABLE_TERMINATIONS: ReadonlySet<string> = new Set(["factory", "field"]);
+const VALID_EXTERNAL_EXIT_EDGES: ReadonlySet<string> = new Set([
+  "top",
+  "bottom",
+  "left",
+  "right",
+  "rear",
+]);
 const VALID_FACES: ReadonlySet<string> = new Set(["front", "rear"]);
 const VALID_VIEW_MODES: ReadonlySet<string> = new Set([
   "front",
@@ -224,6 +276,8 @@ const VALID_HW_KINDS: ReadonlySet<string> = new Set([
   "pdu-0u",
   "velcro",
   "zip-tie",
+  "lacing-bar",
+  "slack-spool",
   "rails-cma",
   "lighting",
 ]);
@@ -259,6 +313,20 @@ const VALID_CONNECTORS: ReadonlySet<string> = new Set([
   "bnc",
   "db9",
   "console",
+  "displayport",
+  "smpte-311m",
+  "opticalcon",
+  "xlr-3",
+  "xlr-5",
+  "trs",
+  "ts",
+  "rca",
+  "speakon",
+  "db25",
+  "phoenix",
+  "ethercon",
+  "powercon-20a",
+  "powercon-true1",
   "other",
 ]);
 const VALID_PORT_DIRECTIONS: ReadonlySet<string> = new Set(["input", "output", "bidirectional"]);
@@ -805,6 +873,71 @@ function parsePortCoords(ctx: ParseContext, seqNode: Node | undefined): PortCoor
     const batteryBacked = readBoolean(ctx, item, ["batteryBacked", "battery_backed"]).value;
     const surgeProtected = readBoolean(ctx, item, ["surgeProtected", "surge_protected"]).value;
 
+    const impedanceOhms = readBoundedPositiveNumber(
+      ctx,
+      item,
+      ["impedanceOhms", "impedance_ohms"],
+      MAX_IMPEDANCE_OHMS,
+      "INVALID_AV_SPEC",
+    );
+    const sdiField = readString(ctx, item, ["sdiStandard", "sdi_standard"]);
+    let sdiStandard: SdiStandard | undefined;
+    if (sdiField.value !== undefined) {
+      if (VALID_SDI_STANDARDS.has(sdiField.value)) {
+        sdiStandard = sdiField.value as SdiStandard;
+      } else {
+        addError(ctx, "INVALID_AV_SPEC", `Invalid sdiStandard '${sdiField.value}'`, sdiField.node);
+      }
+    }
+    const signalLevelField = readString(ctx, item, ["signalLevel", "signal_level"]);
+    let signalLevel: AudioSignalLevel | undefined;
+    if (signalLevelField.value !== undefined) {
+      if (VALID_AUDIO_SIGNAL_LEVELS.has(signalLevelField.value)) {
+        signalLevel = signalLevelField.value as AudioSignalLevel;
+      } else {
+        addError(
+          ctx,
+          "INVALID_AV_SPEC",
+          `Invalid signalLevel '${signalLevelField.value}'`,
+          signalLevelField.node,
+        );
+      }
+    }
+    const balanced = readBoolean(ctx, item, ["balanced"]).value;
+    const phantomPower48v = readBoolean(ctx, item, ["phantomPower48v", "phantom_power_48v"]).value;
+    const avProtoField = readString(ctx, item, ["avProtocol", "av_protocol"]);
+    let avProtocol: AvProtocol | undefined;
+    if (avProtoField.value !== undefined) {
+      if (VALID_AV_PROTOCOLS.has(avProtoField.value)) {
+        avProtocol = avProtoField.value as AvProtocol;
+      } else {
+        addError(
+          ctx,
+          "INVALID_AV_SPEC",
+          `Invalid avProtocol '${avProtoField.value}'`,
+          avProtoField.node,
+        );
+      }
+    }
+    const dmxUnivField = readNumber(ctx, item, ["dmxUniverse", "dmx_universe"]);
+    let dmxUniverse: number | undefined;
+    if (dmxUnivField.value !== undefined) {
+      if (
+        Number.isInteger(dmxUnivField.value) &&
+        dmxUnivField.value >= 1 &&
+        dmxUnivField.value <= MAX_DMX_UNIVERSE
+      ) {
+        dmxUniverse = dmxUnivField.value;
+      } else {
+        addError(
+          ctx,
+          "INVALID_AV_SPEC",
+          `Field 'dmxUniverse' must be an integer between 1 and ${MAX_DMX_UNIVERSE}, got ${dmxUnivField.value}`,
+          dmxUnivField.node,
+        );
+      }
+    }
+
     if (portIdField.value !== undefined) {
       ports.push({
         portId: portIdField.value,
@@ -821,6 +954,13 @@ function parsePortCoords(ctx: ParseContext, seqNode: Node | undefined): PortCoor
         ...(switched !== undefined ? { switched } : {}),
         ...(batteryBacked !== undefined ? { batteryBacked } : {}),
         ...(surgeProtected !== undefined ? { surgeProtected } : {}),
+        ...(impedanceOhms !== undefined ? { impedanceOhms } : {}),
+        ...(sdiStandard !== undefined ? { sdiStandard } : {}),
+        ...(signalLevel !== undefined ? { signalLevel } : {}),
+        ...(balanced !== undefined ? { balanced } : {}),
+        ...(phantomPower48v !== undefined ? { phantomPower48v } : {}),
+        ...(avProtocol !== undefined ? { avProtocol } : {}),
+        ...(dmxUniverse !== undefined ? { dmxUniverse } : {}),
         ...(dxMm !== undefined ? { dxMm } : {}),
         ...(dyMm !== undefined ? { dyMm } : {}),
         ...(nx !== undefined ? { nx } : {}),
@@ -3120,11 +3260,99 @@ function parseHardware(
   return items;
 }
 
-function parsePortRef(
+function parseExternalEndpoint(
+  ctx: ParseContext,
+  node: YAMLMap,
+  fieldName: string,
+): ExternalEndpointSpec | undefined {
+  const extField = readBoolean(ctx, node, ["external"]);
+  if (extField.value !== true) {
+    addError(
+      ctx,
+      "INVALID_EXTERNAL_ENDPOINT",
+      `Field '${fieldName}.external' must be true for an external endpoint`,
+      extField.node ?? node,
+    );
+    return undefined;
+  }
+
+  const labelField = readString(ctx, node, ["label"], true);
+  let label: string | undefined;
+  if (labelField.value !== undefined) {
+    if (isValidSafeLabel(labelField.value, MAX_EXTERNAL_LABEL_LEN)) {
+      label = labelField.value.trim();
+    } else {
+      addError(
+        ctx,
+        "INVALID_EXTERNAL_LABEL",
+        `External endpoint label must be 1..${MAX_EXTERNAL_LABEL_LEN} XML-safe characters without '<', '>', or control characters`,
+        labelField.node,
+      );
+    }
+  }
+
+  const exitField = readString(ctx, node, ["exit"]);
+  let exit: ExternalExitEdge | undefined;
+  if (exitField.value !== undefined) {
+    if (VALID_EXTERNAL_EXIT_EDGES.has(exitField.value)) {
+      exit = exitField.value as ExternalExitEdge;
+    } else {
+      addError(
+        ctx,
+        "INVALID_EXTERNAL_EXIT",
+        `Invalid external exit edge '${exitField.value}'; expected top, bottom, left, right, or rear`,
+        exitField.node,
+      );
+    }
+  }
+
+  const connField = readString(ctx, node, ["connector"]);
+  let connector: PortConnector | undefined;
+  if (connField.value !== undefined) {
+    if (VALID_CONNECTORS.has(connField.value)) {
+      connector = connField.value as PortConnector;
+    } else {
+      addError(
+        ctx,
+        "INVALID_CONNECTOR",
+        `Invalid external connector '${connField.value}'`,
+        connField.node,
+      );
+    }
+  }
+
+  const dirField = readString(ctx, node, ["direction"]);
+  let direction: PortDirection | undefined;
+  if (dirField.value !== undefined) {
+    if (VALID_PORT_DIRECTIONS.has(dirField.value)) {
+      direction = dirField.value as PortDirection;
+    } else {
+      addError(
+        ctx,
+        "INVALID_PORT_DIRECTION",
+        `Invalid external port direction '${dirField.value}'`,
+        dirField.node,
+      );
+    }
+  }
+
+  if (label === undefined) {
+    return undefined;
+  }
+  return {
+    external: true,
+    label,
+    ...(exit !== undefined ? { exit } : {}),
+    ...(connector !== undefined ? { connector } : {}),
+    ...(direction !== undefined ? { direction } : {}),
+  };
+}
+
+function parseCableEndpoint(
   ctx: ParseContext,
   node: Node | undefined,
   fieldName: string,
-): PortRef | undefined {
+): CableEndpoint | undefined {
   if (!node) {
     addError(ctx, "MISSING_FIELD", `Missing required field '${fieldName}'`);
     return undefined;
@@ -3145,9 +3373,12 @@ function parsePortRef(
       addError(ctx, "INVALID_ID", `Invalid port reference '${node.value}'`, node);
       return undefined;
     }
-    return { deviceId, portId };
+    return { deviceId, portId } satisfies PortRef;
   }
   if (isMap(node)) {
+    if (getFieldNode(node, ["external"]) !== undefined) {
+      return parseExternalEndpoint(ctx, node, fieldName);
+    }
     const deviceField = readString(ctx, node, ["deviceId", "device_id", "device"], true);
     const portField = readString(ctx, node, ["portId", "port_id", "port"], true);
     if (deviceField.value !== undefined && !isValidId(deviceField.value)) {
@@ -3157,12 +3388,165 @@ function parsePortRef(
       addError(ctx, "INVALID_ID", `Invalid portId '${portField.value}'`, portField.node);
     }
     if (deviceField.value && portField.value) {
-      return { deviceId: deviceField.value, portId: portField.value };
+      return { deviceId: deviceField.value, portId: portField.value } satisfies PortRef;
     }
     return undefined;
   }
   addError(ctx, "INVALID_PORT_REF", `Field '${fieldName}' must be 'device:port' or mapping`, node);
   return undefined;
+}
+
+function parseOptionalServiceLoopValue(
+  ctx: ParseContext,
+  node: Node | undefined,
+  fieldName: string,
+): number | undefined {
+  if (!node) {
+    return undefined;
+  }
+  if (isScalar(node) && typeof node.value === "number") {
+    if (isNonNegativeFiniteInRange(node.value, MAX_SERVICE_LOOP_MM)) {
+      return node.value;
+    }
+    addError(
+      ctx,
+      "INVALID_SERVICE_LOOP",
+      `Field '${fieldName}' must be in [0, ${MAX_SERVICE_LOOP_MM}] mm`,
+      node,
+    );
+    return undefined;
+  }
+  if (isScalar(node) && typeof node.value === "string") {
+    const trimmed = node.value.trim();
+    if (/^0(?:\.0+)?\s?(?:mm|cm|m|in|ft)?$/i.test(trimmed)) {
+      return 0;
+    }
+    const parsed = parseCableLengthMm(trimmed, MAX_SERVICE_LOOP_MM);
+    if (parsed !== undefined) {
+      return parsed;
+    }
+    addError(
+      ctx,
+      "INVALID_SERVICE_LOOP",
+      `Invalid service loop length '${node.value}'; expected e.g. '300mm', '1ft', or 0..${MAX_SERVICE_LOOP_MM} mm`,
+      node,
+    );
+    return undefined;
+  }
+  addError(
+    ctx,
+    "INVALID_SERVICE_LOOP",
+    `Field '${fieldName}' must be a non-negative number (mm) or length string`,
+    node,
+  );
+  return undefined;
+}
+
+function parseCableLengthFields(ctx: ParseContext, item: YAMLMap): number | undefined {
+  const lengthStrNode = getFieldNode(item, ["length"]);
+  const lengthMmNode = getFieldNode(item, ["lengthMm", "length_mm"]);
+  const lengthMNode = getFieldNode(item, ["lengthM", "length_m"]);
+  const lengthFtNode = getFieldNode(item, ["lengthFt", "length_ft"]);
+
+  const presentNodes = [lengthStrNode, lengthMmNode, lengthMNode, lengthFtNode].filter(
+    (n): n is Node => n !== undefined,
+  );
+  if (presentNodes.length === 0) {
+    return undefined;
+  }
+  if (presentNodes.length > 1) {
+    addError(
+      ctx,
+      "CONFLICTING_CABLE_LENGTH",
+      "Specify at most one cable length field ('length', 'lengthMm', 'lengthM', or 'lengthFt')",
+      item,
+    );
+    return undefined;
+  }
+
+  if (lengthStrNode) {
+    if (isScalar(lengthStrNode) && typeof lengthStrNode.value === "string") {
+      const mm = parseCableLengthMm(lengthStrNode.value, MAX_CABLE_LENGTH_MM);
+      if (mm !== undefined) {
+        return mm;
+      }
+      addError(
+        ctx,
+        "INVALID_CABLE_LENGTH",
+        `Invalid cable length '${lengthStrNode.value}'; expected e.g. '6in', '3ft', '1.5m', '1500mm' (max ${MAX_CABLE_LENGTH_MM} mm)`,
+        lengthStrNode,
+      );
+      return undefined;
+    }
+    addError(
+      ctx,
+      "INVALID_CABLE_LENGTH",
+      "Field 'length' must be a length string such as '1.5m' or '3ft'",
+      lengthStrNode,
+    );
+    return undefined;
+  }
+
+  if (lengthMmNode) {
+    return readBoundedPositiveNumber(
+      ctx,
+      item,
+      ["lengthMm", "length_mm"],
+      MAX_CABLE_LENGTH_MM,
+      "INVALID_CABLE_LENGTH",
+    );
+  }
+
+  if (lengthMNode) {
+    const m = readBoundedPositiveNumber(
+      ctx,
+      item,
+      ["lengthM", "length_m"],
+      MAX_CABLE_LENGTH_MM / 1000,
+      "INVALID_CABLE_LENGTH",
+    );
+    return m !== undefined ? Math.round(m * 1000 * 100) / 100 : undefined;
+  }
+
+  if (lengthFtNode) {
+    const ft = readBoundedPositiveNumber(
+      ctx,
+      item,
+      ["lengthFt", "length_ft"],
+      MAX_CABLE_LENGTH_MM / 304.8,
+      "INVALID_CABLE_LENGTH",
+    );
+    return ft !== undefined ? Math.round(ft * 304.8 * 100) / 100 : undefined;
+  }
+
+  return undefined;
+}
+
+function parseServiceLoopPolicy(
+  ctx: ParseContext,
+  node: Node | undefined,
+): ServiceLoopPolicy | undefined {
+  if (!node) {
+    return undefined;
+  }
+  if (!isMap(node)) {
+    addError(ctx, "INVALID_TYPE", "Field 'serviceLoopPolicy' must be a mapping", node);
+    return undefined;
+  }
+  const factoryMm = parseOptionalServiceLoopValue(
+    ctx,
+    getFieldNode(node, ["factoryMm", "factory_mm", "factory"]),
+    "serviceLoopPolicy.factoryMm",
+  );
+  const fieldMm = parseOptionalServiceLoopValue(
+    ctx,
+    getFieldNode(node, ["fieldMm", "field_mm", "field"]),
+    "serviceLoopPolicy.fieldMm",
+  );
+  return {
+    ...(factoryMm !== undefined ? { factoryMm } : {}),
+    ...(fieldMm !== undefined ? { fieldMm } : {}),
+  };
 }
 
 function parseCables(ctx: ParseContext, seqNode: Node | undefined): CableSpec[] {
@@ -3243,8 +3627,16 @@ function parseCables(ctx: ParseContext, seqNode: Node | undefined): CableSpec[] 
       }
     }
 
-    const from = parsePortRef(ctx, getFieldNode(item, ["from"]), "from");
-    const to = parsePortRef(ctx, getFieldNode(item, ["to"]), "to");
+    const from = parseCableEndpoint(ctx, getFieldNode(item, ["from"]), "from");
+    const to = parseCableEndpoint(ctx, getFieldNode(item, ["to"]), "to");
+    if (from && to && isExternalEndpoint(from) && isExternalEndpoint(to)) {
+      addError(
+        ctx,
+        "BOTH_ENDPOINTS_EXTERNAL",
+        `Cable '${idField.value ?? "?"}' cannot have both 'from' and 'to' as external endpoints`,
+        item,
+      );
+    }
     const color = validateOptionalColor(ctx, item, ["color"]);
     const odMm = readNumber(ctx, item, ["odMm", "od_mm"]).value;
     const minBendRadiusMm = readNumber(ctx, item, ["minBendRadiusMm", "min_bend_radius_mm"]).value;
@@ -3277,6 +3669,110 @@ function parseCables(ctx: ParseContext, seqNode: Node | undefined): CableSpec[] 
       ["poeWatts", "poe_watts"],
       MAX_POWER_WATTS,
       "INVALID_PERF_SPEC",
+    );
+    const lengthMm = parseCableLengthFields(ctx, item);
+    const lengthModeField = readString(ctx, item, ["lengthMode", "length_mode"]);
+    const lengthSpecField = readString(ctx, item, ["lengthSpec", "length_spec"]);
+    let lengthMode: CableLengthMode | undefined;
+    if (lengthModeField.value !== undefined) {
+      if (VALID_CABLE_LENGTH_MODES.has(lengthModeField.value)) {
+        lengthMode = lengthModeField.value as CableLengthMode;
+      } else {
+        addError(
+          ctx,
+          "INVALID_LENGTH_MODE",
+          `Invalid lengthMode '${lengthModeField.value}'; expected 'standard' or 'custom'`,
+          lengthModeField.node,
+        );
+      }
+    }
+    if (lengthSpecField.value !== undefined) {
+      if (VALID_CABLE_LENGTH_MODES.has(lengthSpecField.value)) {
+        const aliasMode = lengthSpecField.value as CableLengthMode;
+        if (lengthMode !== undefined && lengthMode !== aliasMode) {
+          addError(
+            ctx,
+            "CONFLICTING_LENGTH_MODE",
+            `Conflicting lengthMode '${lengthMode}' and lengthSpec '${aliasMode}'`,
+            lengthSpecField.node,
+          );
+        } else {
+          lengthMode = aliasMode;
+        }
+      } else {
+        addError(
+          ctx,
+          "INVALID_LENGTH_MODE",
+          `Invalid lengthSpec '${lengthSpecField.value}'; expected 'standard' or 'custom'`,
+          lengthSpecField.node,
+        );
+      }
+    }
+    const termField = readString(ctx, item, ["termination"]);
+    let termination: CableTermination | undefined;
+    if (termField.value !== undefined) {
+      if (VALID_CABLE_TERMINATIONS.has(termField.value)) {
+        termination = termField.value as CableTermination;
+      } else {
+        addError(
+          ctx,
+          "INVALID_CABLE_TERMINATION",
+          `Invalid termination '${termField.value}'; expected 'factory' or 'field'`,
+          termField.node,
+        );
+      }
+    }
+    const serviceLoopMmNode = getFieldNode(item, ["serviceLoopMm", "service_loop_mm"]);
+    const serviceLoopStrNode = getFieldNode(item, ["serviceLoop", "service_loop"]);
+    let serviceLoopMm: number | undefined;
+    if (serviceLoopMmNode && serviceLoopStrNode) {
+      addError(
+        ctx,
+        "CONFLICTING_SERVICE_LOOP",
+        "Specify at most one of 'serviceLoopMm' or 'serviceLoop'",
+        item,
+      );
+    } else if (serviceLoopMmNode) {
+      serviceLoopMm = parseOptionalServiceLoopValue(ctx, serviceLoopMmNode, "serviceLoopMm");
+    } else if (serviceLoopStrNode) {
+      serviceLoopMm = parseOptionalServiceLoopValue(ctx, serviceLoopStrNode, "serviceLoop");
+    }
+    const slackHwField = readString(ctx, item, ["slackHardwareId", "slack_hardware_id"]);
+    let slackHardwareId: string | undefined;
+    if (slackHwField.value !== undefined) {
+      if (isValidId(slackHwField.value)) {
+        slackHardwareId = slackHwField.value;
+      } else {
+        addError(
+          ctx,
+          "INVALID_ID",
+          `Invalid slackHardwareId '${slackHwField.value}'`,
+          slackHwField.node,
+        );
+      }
+    }
+    const impedanceOhms = readBoundedPositiveNumber(
+      ctx,
+      item,
+      ["impedanceOhms", "impedance_ohms"],
+      MAX_IMPEDANCE_OHMS,
+      "INVALID_AV_SPEC",
+    );
+    const sdiField = readString(ctx, item, ["sdiStandard", "sdi_standard"]);
+    let sdiStandard: SdiStandard | undefined;
+    if (sdiField.value !== undefined) {
+      if (VALID_SDI_STANDARDS.has(sdiField.value)) {
+        sdiStandard = sdiField.value as SdiStandard;
+      } else {
+        addError(ctx, "INVALID_AV_SPEC", `Invalid sdiStandard '${sdiField.value}'`, sdiField.node);
+      }
+    }
+    const maxDistanceM = readBoundedPositiveNumber(
+      ctx,
+      item,
+      ["maxDistanceM", "max_distance_m"],
+      MAX_CABLE_LENGTH_MM / 1000,
+      "INVALID_AV_SPEC",
     );
     const fromAdapter = parseCableAdapter(
       ctx,
@@ -3312,6 +3808,14 @@ function parseCables(ctx: ParseContext, seqNode: Node | undefined): CableSpec[] 
         ...(powerWatts !== undefined ? { powerWatts } : {}),
         ...(bandwidthGbps !== undefined ? { bandwidthGbps } : {}),
         ...(poeWatts !== undefined ? { poeWatts } : {}),
+        ...(lengthMm !== undefined ? { lengthMm } : {}),
+        ...(lengthMode !== undefined ? { lengthMode } : {}),
+        ...(termination !== undefined ? { termination } : {}),
+        ...(serviceLoopMm !== undefined ? { serviceLoopMm } : {}),
+        ...(slackHardwareId !== undefined ? { slackHardwareId } : {}),
+        ...(impedanceOhms !== undefined ? { impedanceOhms } : {}),
+        ...(sdiStandard !== undefined ? { sdiStandard } : {}),
+        ...(maxDistanceM !== undefined ? { maxDistanceM } : {}),
         ...(fromAdapter !== undefined ? { fromAdapter } : {}),
         ...(toAdapter !== undefined ? { toAdapter } : {}),
         ...(label !== undefined ? { label } : {}),
@@ -3739,6 +4243,41 @@ function parseRackV1(
     }
   }
 
+  const cableLengthUnitField =
+    getFieldNode(headerMap, ["cableLengthUnit", "cable_length_unit"]) !== undefined
+      ? readString(ctx, headerMap, ["cableLengthUnit", "cable_length_unit"])
+      : headerMap !== rootMap
+        ? readString(ctx, rootMap, ["cableLengthUnit", "cable_length_unit"])
+        : {};
+  let cableLengthUnit: CableLengthUnit | undefined;
+  if (cableLengthUnitField.value !== undefined) {
+    if (VALID_CABLE_LENGTH_UNITS.has(cableLengthUnitField.value)) {
+      cableLengthUnit = cableLengthUnitField.value as CableLengthUnit;
+    } else {
+      addError(
+        ctx,
+        "INVALID_LENGTH_UNIT",
+        `Invalid cableLengthUnit '${cableLengthUnitField.value}'; expected 'metric' or 'imperial'`,
+        cableLengthUnitField.node,
+      );
+    }
+  }
+
+  const autoSnapField =
+    getFieldNode(headerMap, ["autoSnapStandardLength", "auto_snap_standard_length"]) !== undefined
+      ? readBoolean(ctx, headerMap, ["autoSnapStandardLength", "auto_snap_standard_length"])
+      : headerMap !== rootMap
+        ? readBoolean(ctx, rootMap, ["autoSnapStandardLength", "auto_snap_standard_length"])
+        : {};
+  const autoSnapStandardLength = autoSnapField.value;
+
+  const serviceLoopPolicyNode =
+    getFieldNode(headerMap, ["serviceLoopPolicy", "service_loop_policy"]) ??
+    (headerMap !== rootMap
+      ? getFieldNode(rootMap, ["serviceLoopPolicy", "service_loop_policy"])
+      : undefined);
+  const serviceLoopPolicy = parseServiceLoopPolicy(ctx, serviceLoopPolicyNode);
+
   const devices = parseDevices(ctx, getFieldNode(rootMap, ["devices"]), uTotal);
   const hardware = parseHardware(
     ctx,
@@ -3779,6 +4318,9 @@ function parseRackV1(
     ...(finish !== undefined ? { finish } : {}),
     ...(enclosure !== undefined ? { enclosure } : {}),
     ...(view !== undefined ? { view } : {}),
+    ...(cableLengthUnit !== undefined ? { cableLengthUnit } : {}),
+    ...(autoSnapStandardLength !== undefined ? { autoSnapStandardLength } : {}),
+    ...(serviceLoopPolicy !== undefined ? { serviceLoopPolicy } : {}),
     devices,
     hardware,
     cables,

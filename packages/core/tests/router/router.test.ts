@@ -863,4 +863,182 @@ describe("routeCables (2.5D rack cable channel router)", () => {
       expect(seg.svgPathD).not.toMatch(/NaN|Infinity/);
     }
   });
+
+  it("snaps in-rack standard cables to commercial metric/imperial ladders and computes service loops", () => {
+    const rack = makeBaseRack({ widthMm: 600, cableLengthUnit: "metric" });
+    const ports = makePortsMap([
+      makePort(rack, "sw1", "p1", 10, "front", 120),
+      makePort(rack, "pp1", "p1", 11, "front", 120),
+    ]);
+    const cables: CableSpec[] = [
+      {
+        id: "c-snap",
+        type: "cat6",
+        from: { deviceId: "sw1", portId: "p1" },
+        to: { deviceId: "pp1", portId: "p1" },
+      },
+    ];
+
+    const metricRes = routeCables({ rack, ports, hardware: [], cables });
+    const metricSummary = metricRes.cableSummaries?.[0];
+    expect(metricSummary).toBeDefined();
+    expect(metricSummary?.routedLengthMm).toBeGreaterThan(0);
+    expect(metricSummary?.serviceLoopMm).toBe(75);
+    expect(metricSummary?.purchasedLengthMm).toBe(150);
+    expect(metricSummary?.lengthMode).toBe("standard");
+
+    const imperialRes = routeCables({
+      rack: makeBaseRack({ widthMm: 600, cableLengthUnit: "imperial" }),
+      ports,
+      hardware: [],
+      cables,
+    });
+    expect(imperialRes.cableSummaries?.[0]?.purchasedLengthMm).toBe(152);
+  });
+
+  it("emits CABLE_LENGTH_TOO_SHORT, SERVICE_LOOP_INSUFFICIENT, EXCESS_SLACK_UNMANAGED, SLACK_BEND_RADIUS_VIOLATION, ZIP_TIE_ON_SENSITIVE_CABLE, and MISSING_VELCRO_SUPPORT", () => {
+    const rack = makeBaseRack({ widthMm: 600 });
+    const ports = makePortsMap([
+      makePort(rack, "sw1", "p1", 20, "front", 120),
+      makePort(rack, "srv1", "p1", 2, "front", 120),
+      makePort(rack, "sw1", "p2", 12, "front", 140),
+      makePort(rack, "srv1", "p2", 10, "front", 140),
+    ]);
+
+    // 1. Too short
+    const shortRes = routeCables({
+      rack,
+      ports,
+      hardware: [],
+      cables: [
+        {
+          id: "c-short",
+          type: "cat6",
+          lengthMm: 100,
+          from: { deviceId: "sw1", portId: "p1" },
+          to: { deviceId: "srv1", portId: "p1" },
+        },
+      ],
+    });
+    expect(
+      shortRes.diagnostics.some(
+        (d) => d.code === "CABLE_LENGTH_TOO_SHORT" && d.severity === "error",
+      ),
+    ).toBe(true);
+
+    // 2. Service loop insufficient (long enough to reach, but less than 300mm field loop)
+    const exactRouted = shortRes.cableSummaries?.[0]?.routedLengthMm ?? 900;
+    const tightLoopRes = routeCables({
+      rack,
+      ports,
+      hardware: [],
+      cables: [
+        {
+          id: "c-tight-loop",
+          type: "cat6",
+          termination: "field",
+          lengthMm: Math.ceil(exactRouted + 50),
+          from: { deviceId: "sw1", portId: "p1" },
+          to: { deviceId: "srv1", portId: "p1" },
+        },
+      ],
+    });
+    expect(tightLoopRes.diagnostics.some((d) => d.code === "SERVICE_LOOP_INSUFFICIENT")).toBe(true);
+
+    // 3. Excess slack unmanaged + missing velcro support (no slack manager or velcro on front)
+    const unmanagedRes = routeCables({
+      rack,
+      ports,
+      hardware: [],
+      cables: [
+        {
+          id: "c-excess",
+          type: "cat6",
+          lengthMm: 5000,
+          from: { deviceId: "sw1", portId: "p2" },
+          to: { deviceId: "srv1", portId: "p2" },
+        },
+      ],
+    });
+    expect(unmanagedRes.diagnostics.some((d) => d.code === "EXCESS_SLACK_UNMANAGED")).toBe(true);
+    expect(unmanagedRes.diagnostics.some((d) => d.code === "MISSING_VELCRO_SUPPORT")).toBe(true);
+
+    // 4. Slack bend radius violation + zip-tie on sensitive cable + multi-pass fill
+    const narrowSpoolAndZip = routeCables({
+      rack,
+      ports,
+      hardware: [
+        {
+          id: "vduct-l",
+          kind: "vertical-duct",
+          face: "front",
+          side: "left",
+          widthMm: 40,
+          areaMm2: 1200,
+        },
+        { id: "zt-1", kind: "zip-tie", face: "front", side: "left" },
+      ],
+      cables: [
+        {
+          id: "c-sdi-excess",
+          type: "sdi-12g",
+          lengthMm: 5000,
+          slackHardwareId: "vduct-l",
+          from: { deviceId: "sw1", portId: "p1" },
+          to: { deviceId: "srv1", portId: "p1" },
+        },
+      ],
+    });
+    expect(
+      narrowSpoolAndZip.diagnostics.some((d) => d.code === "SLACK_BEND_RADIUS_VIOLATION"),
+    ).toBe(true);
+    expect(narrowSpoolAndZip.diagnostics.some((d) => d.code === "ZIP_TIE_ON_SENSITIVE_CABLE")).toBe(
+      true,
+    );
+    expect(narrowSpoolAndZip.segments[0]?.slackLoop?.hardwareId).toBe("vduct-l");
+    const vductFill = narrowSpoolAndZip.channelFills.find((f) => f.channelId === "vduct-l");
+    expect(vductFill?.cableCount).toBe(1);
+    expect(vductFill?.usedAreaMm2).toBeGreaterThan(200);
+  });
+
+  it("routes external off-rack cables to the specified exit edge and emits externalExit metadata", () => {
+    const rack = makeBaseRack({ widthMm: 800 });
+    const ports = makePortsMap([
+      makePort(rack, "mix", "aes50-a", 12, "rear", 200),
+      makePort(rack, "sw", "sdi1", 18, "rear", 160),
+    ]);
+
+    const res = routeCables({
+      rack,
+      ports,
+      hardware: [{ id: "velcro-r", kind: "velcro", face: "rear", side: "left" }],
+      cables: [
+        {
+          id: "c-ext-bottom",
+          type: "cat6a-shielded",
+          from: { deviceId: "mix", portId: "aes50-a" },
+          to: { external: true, label: "Stage Box A", exit: "bottom", connector: "ethercon" },
+          lengthMm: 30_000,
+        },
+        {
+          id: "c-ext-top",
+          type: "sdi-12g",
+          from: { external: true, label: "PTZ Cam 1", exit: "top", connector: "bnc" },
+          to: { deviceId: "sw", portId: "sdi1" },
+          lengthMm: 25_000,
+        },
+      ],
+    });
+
+    expect(res.segments).toHaveLength(2);
+    const botSeg = res.segments.find((s) => s.cableId === "c-ext-bottom");
+    const topSeg = res.segments.find((s) => s.cableId === "c-ext-top");
+    expect(botSeg?.externalExit).toMatchObject({ edge: "bottom", label: "Stage Box A" });
+    expect(topSeg?.externalExit).toMatchObject({ edge: "top", label: "PTZ Cam 1" });
+    expect(topSeg?.externalExit?.yMm).toBe(0);
+    expect(res.cableSummaries?.find((s) => s.cableId === "c-ext-bottom")?.isExternal).toBe(true);
+    expect(res.cableSummaries?.find((s) => s.cableId === "c-ext-bottom")?.lengthMode).toBe(
+      "custom",
+    );
+  });
 });

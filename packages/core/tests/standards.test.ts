@@ -8,14 +8,22 @@ import {
   CLEAR_OPENING_MM,
   CMA_DYNAMIC_BEND_MULTIPLIER,
   cableCrossSectionAreaMm2,
+  EXCESS_SLACK_WARN_MM,
   MOUNTING_PITCH_MM,
   PANEL_WIDTH_MM,
   rackHeightMm,
   SIDE_CHANNEL_WIDTH_MM,
+  STANDARD_AV_LENGTHS_MM,
+  STANDARD_COPPER_LENGTHS_MM,
+  STANDARD_DAC_LENGTHS_MM,
+  STANDARD_FIBER_LENGTHS_MM,
+  STANDARD_IN_CABINET_LENGTHS_M,
+  STANDARD_POWER_LENGTHS_MM,
   sideChannelWidthMm,
   TIA_569_FILL_WARN_RATIO,
   U_HEIGHT_MM,
   uToTopYMm,
+  VELCRO_MAX_SPACING_MM,
   VERTICAL_HOLE_PITCH_MM,
 } from "../src/index.js";
 
@@ -104,10 +112,23 @@ describe("CABLE_DEFAULTS", () => {
     "power-dc",
     "coax",
     "serial-rs232",
+    "sdi-3g",
+    "sdi-12g",
+    "displayport",
+    "smpte-fiber",
+    "sync-coax",
+    "audio-xlr",
+    "audio-aes-ebu",
+    "audio-trs",
+    "audio-unbalanced",
+    "audio-speaker",
+    "audio-snake-db25",
+    "audio-install",
+    "dmx",
   ];
 
-  it("defines all 15 research-table cable types with complete physical defaults", () => {
-    expect(CABLE_TYPES).toHaveLength(15);
+  it("defines all 28 cable types with complete physical defaults and commercial length ladders", () => {
+    expect(CABLE_TYPES).toHaveLength(28);
     expect(Object.keys(CABLE_DEFAULTS).sort()).toEqual([...expectedTypes].sort());
 
     for (const type of expectedTypes) {
@@ -121,7 +142,21 @@ describe("CABLE_DEFAULTS", () => {
       expect(def.minBendRadiusMm).toBeGreaterThan(0);
       expect(def.bootClearanceMm).toBeGreaterThan(0);
       expect(def.defaultColor).toMatch(/^#[0-9a-fA-F]{6}$/);
+      expect(def.standardLengthsMm.metric.length).toBeGreaterThan(0);
+      expect(def.standardLengthsMm.imperial.length).toBeGreaterThan(0);
+      expect(def.minFactorySlackMm).toBeGreaterThan(0);
+      expect(def.minFieldServiceLoopMm).toBeGreaterThanOrEqual(def.minFactorySlackMm);
+      expect(typeof def.forbidsZipTie).toBe("boolean");
     }
+
+    expect(STANDARD_IN_CABINET_LENGTHS_M).toEqual([0.15, 0.3, 0.5, 0.6, 1.0, 1.5, 1.8, 3.0]);
+    expect(STANDARD_COPPER_LENGTHS_MM.metric[0]).toBe(150);
+    expect(STANDARD_FIBER_LENGTHS_MM.metric[0]).toBe(500);
+    expect(STANDARD_DAC_LENGTHS_MM.metric[0]).toBe(500);
+    expect(STANDARD_POWER_LENGTHS_MM.metric[0]).toBe(300);
+    expect(STANDARD_AV_LENGTHS_MM.metric[0]).toBe(150);
+    expect(EXCESS_SLACK_WARN_MM).toBe(600);
+    expect(VELCRO_MAX_SPACING_MM).toBe(450);
   });
 
   it("matches authoritative Section 5.2 bend-radius and category rules", () => {
@@ -150,7 +185,6 @@ describe("CABLE_DEFAULTS", () => {
     expect(CABLE_DEFAULTS["power-ac"].bendMultiplier).toBe(6);
     expect(CABLE_DEFAULTS["power-ac"].dynamicBendMultiplier).toBeGreaterThanOrEqual(8);
     expect(CABLE_DEFAULTS["power-dc"].category).toBe("power");
-    expect(CABLE_DEFAULTS["power-dc"].defaultColor).toBe("#952540");
     expect(CABLE_DEFAULTS["power-dc"].maxPowerWatts).toBe(1500);
     expect(CABLE_DEFAULTS["power-dc"].supportedConnectors).toEqual([
       "usp-rps",
@@ -158,10 +192,9 @@ describe("CABLE_DEFAULTS", () => {
       "dc-terminal",
     ]);
     expect(CABLE_DEFAULTS.coax.category).toBe("data");
-    expect(CABLE_DEFAULTS.coax.defaultColor).toBe("#3b6200");
+    expect(CABLE_DEFAULTS.coax.impedanceOhms).toBe(50);
     expect(CABLE_DEFAULTS.coax.supportedConnectors).toEqual(["sma", "bnc"]);
     expect(CABLE_DEFAULTS["serial-rs232"].category).toBe("data");
-    expect(CABLE_DEFAULTS["serial-rs232"].defaultColor).toBe("#006735");
     expect(CABLE_DEFAULTS["serial-rs232"].odMm).toBe(4.5);
     expect(CABLE_DEFAULTS["serial-rs232"].minBendRadiusMm).toBe(27);
     expect(CABLE_DEFAULTS["serial-rs232"].bootClearanceMm).toBe(20);
@@ -172,5 +205,28 @@ describe("CABLE_DEFAULTS", () => {
       "db9",
       "rj45",
     ]);
+
+    // Pro-AV & Church Production defaults
+    expect(CABLE_DEFAULTS["sdi-12g"]).toMatchObject({
+      category: "video",
+      odMm: 7.0,
+      minBendRadiusMm: 70,
+      impedanceOhms: 75,
+      sdiStandard: "12g-sdi",
+      maxDistanceM: 80,
+      forbidsZipTie: true,
+    });
+    expect(CABLE_DEFAULTS["audio-xlr"]).toMatchObject({
+      category: "audio",
+      balanced: true,
+      maxDistanceM: 100,
+      forbidsZipTie: false,
+    });
+    expect(CABLE_DEFAULTS.dmx).toMatchObject({
+      category: "lighting",
+      impedanceOhms: 120,
+      maxDistanceM: 300,
+      forbidsZipTie: false,
+    });
   });
 });

@@ -51,6 +51,14 @@ export const MAX_ENCLOSURE_FANS = 12;
 export const MAX_FAN_DIAMETER_MM = 250;
 export const MIN_FAN_DIAMETER_MM = 20;
 export const MAX_ENCLOSURE_LABEL_LEN = 64;
+export const MAX_CABLE_LENGTH_MM = 2_000_000;
+export const MAX_SERVICE_LOOP_MM = 5_000;
+export const MAX_DMX_UNIVERSE = 63_999;
+export const MAX_IMPEDANCE_OHMS = 1_000;
+export const MAX_EXTERNAL_LABEL_LEN = 64;
+export const MAX_CABLE_LENGTH_STR_LEN = 32;
+
+const CABLE_LENGTH_PATTERN = /^(\d{1,7}(?:\.\d{1,4})?)\s?(mm|cm|m|in|ft)$/i;
 
 export const ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
 export const PORT_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}(?:\/[a-zA-Z0-9_-]{1,64})?$/;
@@ -203,6 +211,53 @@ export function isPositiveFiniteInRange(value: number, max: number): boolean {
 
 export function isNonNegativeFiniteInRange(value: number, max: number): boolean {
   return Number.isFinite(value) && value >= 0 && value <= max;
+}
+
+/**
+ * Parses a human-readable cable length string (e.g. "6in", "0.5ft", "3ft", "1.5m", "1500mm")
+ * into positive finite millimeters, bounded by maxMm. ReDoS-safe linear regex.
+ */
+export function parseCableLengthMm(raw: string, maxMm = MAX_CABLE_LENGTH_MM): number | undefined {
+  if (typeof raw !== "string") {
+    return undefined;
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || trimmed.length > MAX_CABLE_LENGTH_STR_LEN) {
+    return undefined;
+  }
+  const match = CABLE_LENGTH_PATTERN.exec(trimmed);
+  if (!match) {
+    return undefined;
+  }
+  const num = Number(match[1]);
+  const unit = match[2]?.toLowerCase();
+  if (!Number.isFinite(num) || num <= 0) {
+    return undefined;
+  }
+  let mm: number;
+  switch (unit) {
+    case "mm":
+      mm = num;
+      break;
+    case "cm":
+      mm = num * 10;
+      break;
+    case "m":
+      mm = num * 1000;
+      break;
+    case "in":
+      mm = num * 25.4;
+      break;
+    case "ft":
+      mm = num * 304.8;
+      break;
+    default:
+      return undefined;
+  }
+  if (!Number.isFinite(mm) || mm <= 0 || mm > maxMm) {
+    return undefined;
+  }
+  return Math.round(mm * 100) / 100;
 }
 
 export function isValidColor(value: string): boolean {

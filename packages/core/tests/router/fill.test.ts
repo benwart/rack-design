@@ -76,4 +76,24 @@ describe("computeChannelFills", () => {
     expect(channelFills.map((c) => c.channelId)).toEqual(["a-channel", "z-channel"]);
     expect(channelFills[1]?.cableCount).toBe(1);
   });
+
+  it("accounts for multi-pass slack loops (passes = 1 + 2k) in area while preserving unique cableCount", () => {
+    const singleArea = cableCrossSectionAreaMm2(8);
+    const { channelFills, diagnostics } = computeChannelFills([
+      {
+        channelId: "slack-duct",
+        face: "rear",
+        capacityAreaMm2: 500,
+        cables: [
+          { cableId: "c-1", odMm: 8, passes: 1 },
+          { cableId: "c-1", odMm: 8, passes: 5 },
+        ],
+      },
+    ]);
+
+    expect(channelFills[0]?.cableCount).toBe(1);
+    expect(channelFills[0]?.usedAreaMm2).toBeCloseTo(5 * singleArea, 4);
+    expect(channelFills[0]?.exceedsWarning).toBe(true);
+    expect(diagnostics[0]?.code).toBe("CHANNEL_FILL_EXCEEDED");
+  });
 });

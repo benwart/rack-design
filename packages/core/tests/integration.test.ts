@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { computeRackPowerSummary, renderRack, resolvePorts } from "../src/index.js";
+import {
+  computeRackPowerSummary,
+  isExternalEndpoint,
+  renderRack,
+  resolvePorts,
+} from "../src/index.js";
 
 async function readDocFile(repoRelativePath: string): Promise<string> {
   const fsModuleId = "node:fs";
@@ -320,6 +325,9 @@ cables:
       const renderedCenters = parseRenderedPortCenters(svg);
 
       for (const cable of spec.cables) {
+        if (isExternalEndpoint(cable.from) || isExternalEndpoint(cable.to)) {
+          continue;
+        }
         const segs = result.routeResult?.segments.filter((s) => s.cableId === cable.id) ?? [];
         expect(segs.length).toBeGreaterThanOrEqual(1);
         const fromKey = `${cable.from.deviceId}:${cable.from.portId}`;
@@ -400,6 +408,9 @@ cables:
     // Verify every cable in the Overview aligns to its resolved port centers within 0.01 mm
     const ports = resolvePorts(spec);
     for (const cable of spec.cables) {
+      if (isExternalEndpoint(cable.from) || isExternalEndpoint(cable.to)) {
+        continue;
+      }
       const segs = result.routeResult?.segments.filter((s) => s.cableId === cable.id) ?? [];
       const firstSeg = segs[0];
       const lastSeg = segs[segs.length - 1];
