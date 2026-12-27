@@ -1472,6 +1472,7 @@ export function composeRackSvg(
         config: rackConfig,
         face: placement.face,
         ports,
+        ...(routeResult ? { routeResult } : {}),
         resolveMetadata,
         resolveShelfItem,
         scopeId,

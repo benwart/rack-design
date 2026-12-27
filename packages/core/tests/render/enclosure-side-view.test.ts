@@ -432,9 +432,11 @@ describe("Side-view third-angle projection, orientation & depth overflow", () =>
     expect(rightSvg).toContain('data-hw-kind="pdu-0u"');
     expect(rightSvg).not.toContain('data-hw-kind="vertical-duct"');
 
-    // CMA and rear cable loops present on side views
+    // CMA and side-view routed cables present on side views (left=data, right=power)
     expect(leftSvg).toContain('data-hw-kind="rails-cma"');
-    expect(leftSvg).toContain('data-side-cable-loop="true"');
+    expect(leftSvg).toContain('data-side-cable="true"');
+    expect(leftSvg).not.toContain('data-side-cable-loop="true"');
+    expect(rightSvg).toContain('data-side-cable="true"');
   });
 
   it("wires resolveRackModel and resolveDeviceMetadata through renderRack()", () => {
@@ -592,5 +594,425 @@ devices: []
 
     const overlap = [...idsA].filter((id) => idsB.has(id));
     expect(overlap).toEqual([]);
+  });
+});
+
+function extractSideCablePaths(svg: string): readonly {
+  readonly cableId: string;
+  readonly sideFace: string;
+  readonly category: string;
+  readonly tooltip: string;
+  readonly d: string;
+  readonly start: readonly [number, number];
+  readonly end: readonly [number, number];
+}[] {
+  const results: {
+    cableId: string;
+    sideFace: string;
+    category: string;
+    tooltip: string;
+    d: string;
+    start: [number, number];
+    end: [number, number];
+  }[] = [];
+  const groupRe = /<g[^>]*data-side-cable="true"[^>]*>([\s\S]*?)<\/g>/g;
+  for (const match of svg.matchAll(groupRe)) {
+    const fullTag = match[0];
+    const inner = match[1] ?? "";
+    const cableId = fullTag.match(/data-cable-id="([^"]+)"/)?.[1] ?? "";
+    const sideFace = fullTag.match(/data-side-face="([^"]+)"/)?.[1] ?? "";
+    const category = fullTag.match(/data-cable-category="([^"]+)"/)?.[1] ?? "";
+    const tooltip = fullTag.match(/data-tooltip="([^"]+)"/)?.[1] ?? "";
+    const d = inner.match(/<path[^>]*\sd="([^"]+)"/)?.[1] ?? "";
+    const startMatch = d.match(/^M\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)/);
+    const endMatch = d.match(/L\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s*$/);
+    results.push({
+      cableId,
+      sideFace,
+      category,
+      tooltip,
+      d,
+      start: [Number(startMatch?.[1] ?? Number.NaN), Number(startMatch?.[2] ?? Number.NaN)],
+      end: [Number(endMatch?.[1] ?? Number.NaN), Number(endMatch?.[2] ?? Number.NaN)],
+    });
+  }
+  return results;
+}
+
+describe("Side-view end-to-end cable routing and far-side hiding", () => {
+  it("routes front-to-front, rear-to-rear, and front-to-rear passthrough cables end-to-end and hides far-side cables", () => {
+    const yaml = `
+schemaVersion: "1.1.0"
+name: Side Cable Routing Test
+model: generic-42u-solid-rack
+uTotal: 12
+widthMm: 800
+depthMm: 1000
+devices:
+  - id: patch-1
+    name: 24P Patch Panel
+    slug: generic-patch-panel-24p
+    uStart: 12
+    uHeight: 1
+    face: front
+  - id: sw-core
+    name: Core Switch
+    slug: generic-switch-24p-poe
+    uStart: 10
+    uHeight: 1
+    face: front
+    depthMm: 280
+  - id: srv-app
+    name: App Server 1U
+    slug: generic-server-1u
+    uStart: 7
+    uHeight: 1
+    face: front
+    isFullDepth: true
+    depthMm: 710
+  - id: srv-storage
+    name: Storage 2U
+    slug: generic-server-2u
+    uStart: 4
+    uHeight: 2
+    face: front
+    isFullDepth: true
+    depthMm: 740
+  - id: pdu-rear
+    name: Rear 1U PDU
+    slug: generic-pdu-1u
+    uStart: 3
+    uHeight: 1
+    face: rear
+    depthMm: 150
+hardware:
+  - id: brush-11
+    kind: brush-passthrough
+    face: both
+    uStart: 11
+    uHeight: 1
+    areaMm2: 1800
+cables:
+  - id: c-patch-1
+    type: cat6
+    from: patch-1:p1
+    to: sw-core:eth1
+    label: Patch 1
+  - id: c-app-nic1
+    type: cat6a-utp
+    from: sw-core:eth2
+    to: srv-app:nic1
+    viaPassthroughId: brush-11
+    label: App NIC1
+  - id: c-storage-sfp1
+    type: fiber-om3-om4
+    from: sw-core:sfp1
+    to: srv-storage:sfp1
+    viaPassthroughId: brush-11
+    label: Storage 10G
+  - id: c-pwr-app
+    type: power-ac
+    from: pdu-rear:out1
+    to: srv-app:psu1
+    label: App PSU1
+  - id: c-pwr-storage
+    type: power-ac
+    from: pdu-rear:out2
+    to: srv-storage:psu1
+    label: Storage PSU1
+`;
+    const leftRes = renderRack(yaml, { view: "left" });
+    const rightRes = renderRack(yaml, { view: "right" });
+    expect(leftRes.ok).toBe(true);
+    expect(rightRes.ok).toBe(true);
+
+    const ports = leftRes.ports ?? new Map();
+    const leftCables = extractSideCablePaths(leftRes.svg ?? "");
+    const rightCables = extractSideCablePaths(rightRes.svg ?? "");
+
+    // Default layout: dataSide=left, pduSide=right
+    // Left view shows data cables only; power cables hidden
+    expect(leftCables.map((c) => c.cableId).sort()).toEqual([
+      "rd-c-app-nic1",
+      "rd-c-patch-1",
+      "rd-c-storage-sfp1",
+    ]);
+    // Right view shows power cables only; data cables hidden
+    expect(rightCables.map((c) => c.cableId).sort()).toEqual(["rd-c-pwr-app", "rd-c-pwr-storage"]);
+
+    // generic-42u-solid-rack has depth=1000, usable=850 -> frontSetback=60, rearSetback=90
+    // left view: frontRailX=940, rearLimitX=90
+    // right view: frontRailX=60, rearLimitX=910
+    const patchCable = leftCables.find((c) => c.cableId === "rd-c-patch-1");
+    expect(patchCable).toBeDefined();
+    expect(patchCable?.start[0]).toBeCloseTo(940, 1);
+    expect(patchCable?.start[1]).toBeCloseTo(ports.get("patch-1:p1")?.yMm ?? -1, 1);
+    expect(patchCable?.end[0]).toBeCloseTo(940, 1);
+    expect(patchCable?.end[1]).toBeCloseTo(ports.get("sw-core:eth1")?.yMm ?? -1, 1);
+
+    // Front-to-rear passthrough: sw-core:eth2 (front, x=940) -> srv-app:nic1 (rear, x=940-710=230)
+    const appNicCable = leftCables.find((c) => c.cableId === "rd-c-app-nic1");
+    expect(appNicCable).toBeDefined();
+    expect(appNicCable?.start[0]).toBeCloseTo(940, 1);
+    expect(appNicCable?.start[1]).toBeCloseTo(ports.get("sw-core:eth2")?.yMm ?? -1, 1);
+    expect(appNicCable?.end[0]).toBeCloseTo(230, 1);
+    expect(appNicCable?.end[1]).toBeCloseTo(ports.get("srv-app:nic1")?.yMm ?? -1, 1);
+
+    // Rear-to-rear power in right view: pdu-rear:out1 (rear, x=910) -> srv-app:psu1 (rear, x=60+710=770)
+    const pwrAppCable = rightCables.find((c) => c.cableId === "rd-c-pwr-app");
+    expect(pwrAppCable).toBeDefined();
+    expect(pwrAppCable?.start[0]).toBeCloseTo(910, 1);
+    expect(pwrAppCable?.start[1]).toBeCloseTo(ports.get("pdu-rear:out1")?.yMm ?? -1, 1);
+    expect(pwrAppCable?.end[0]).toBeCloseTo(770, 1);
+    expect(pwrAppCable?.end[1]).toBeCloseTo(ports.get("srv-app:psu1")?.yMm ?? -1, 1);
+
+    // Parallel power cables are staggered (different path strings)
+    const pwrStorageCable = rightCables.find((c) => c.cableId === "rd-c-pwr-storage");
+    expect(pwrStorageCable).toBeDefined();
+    expect(pwrStorageCable?.d).not.toBe(pwrAppCable?.d);
+  });
+
+  it("shows power in left view and data in right view when 0U PDU is placed on the left side", () => {
+    const yaml = `
+schemaVersion: "1.1.0"
+name: Left PDU Side Test
+model: generic-open-cabinet
+uTotal: 8
+widthMm: 800
+depthMm: 1000
+usableDepthMm: 850
+devices:
+  - id: sw-1
+    slug: generic-switch-24p-poe
+    uStart: 8
+    uHeight: 1
+    face: front
+  - id: srv-1
+    slug: generic-server-1u
+    uStart: 2
+    uHeight: 1
+    face: front
+    isFullDepth: true
+  - id: pdu-rear
+    slug: generic-pdu-1u
+    uStart: 1
+    uHeight: 1
+    face: rear
+hardware:
+  - id: pdu-0u-left
+    kind: pdu-0u
+    face: rear
+    side: left
+  - id: brush-7
+    kind: brush-passthrough
+    face: both
+    uStart: 7
+    uHeight: 1
+cables:
+  - id: c-pwr-left
+    type: power-ac
+    from: pdu-rear:out1
+    to: srv-1:psu1
+  - id: c-data-right
+    type: cat6
+    from: sw-1:eth1
+    to: srv-1:nic1
+    viaPassthroughId: brush-7
+`;
+    const leftRes = renderRack(yaml, { view: "left" });
+    const rightRes = renderRack(yaml, { view: "right" });
+    expect(leftRes.ok).toBe(true);
+    expect(rightRes.ok).toBe(true);
+
+    const leftIds = extractSideCablePaths(leftRes.svg ?? "").map((c) => c.cableId);
+    const rightIds = extractSideCablePaths(rightRes.svg ?? "").map((c) => c.cableId);
+
+    expect(leftIds).toEqual(["rd-c-pwr-left"]);
+    expect(rightIds).toEqual(["rd-c-data-right"]);
+  });
+
+  it("maps short direct patches without vertical channels by port X side on both front and rear faces", () => {
+    const yaml = `
+schemaVersion: "1.1.0"
+name: Direct Patch Side Test
+model: generic-open-cabinet
+uTotal: 6
+widthMm: 800
+depthMm: 1000
+usableDepthMm: 850
+devices:
+  - id: patch-1
+    slug: generic-patch-panel-24p
+    uStart: 6
+    uHeight: 1
+    face: front
+  - id: sw-1
+    slug: generic-switch-24p-poe
+    uStart: 5
+    uHeight: 1
+    face: front
+  - id: srv-a
+    uStart: 3
+    uHeight: 1
+    face: rear
+    depthMm: 200
+    ports:
+      - portId: r-left
+        face: rear
+        connector: rj45
+        dxMm: 40
+        dyMm: 22
+      - portId: r-right
+        face: rear
+        connector: rj45
+        dxMm: 420
+        dyMm: 22
+  - id: srv-b
+    uStart: 2
+    uHeight: 1
+    face: rear
+    depthMm: 200
+    ports:
+      - portId: r-left
+        face: rear
+        connector: rj45
+        dxMm: 40
+        dyMm: 22
+      - portId: r-right
+        face: rear
+        connector: rj45
+        dxMm: 420
+        dyMm: 22
+cables:
+  - id: c-front-left
+    type: cat6
+    from: patch-1:p1
+    to: sw-1:eth1
+  - id: c-front-right
+    type: cat6
+    from: patch-1:p24
+    to: sw-1:eth24
+  - id: c-rear-left
+    type: cat6
+    from: srv-a:r-left
+    to: srv-b:r-left
+  - id: c-rear-right
+    type: cat6
+    from: srv-a:r-right
+    to: srv-b:r-right
+`;
+    const leftRes = renderRack(yaml, { view: "left" });
+    const rightRes = renderRack(yaml, { view: "right" });
+    expect(leftRes.ok).toBe(true);
+    expect(rightRes.ok).toBe(true);
+
+    const leftIds = extractSideCablePaths(leftRes.svg ?? "")
+      .map((c) => c.cableId)
+      .sort();
+    const rightIds = extractSideCablePaths(rightRes.svg ?? "")
+      .map((c) => c.cableId)
+      .sort();
+
+    expect(leftIds).toEqual(["rd-c-front-left", "rd-c-rear-left"]);
+    expect(rightIds).toEqual(["rd-c-front-right", "rd-c-rear-right"]);
+  });
+
+  it("anchors shelf-item cables at the shelf item rear face rather than the shelf deck edge", () => {
+    const yaml = `
+schemaVersion: "1.1.0"
+name: Shelf Item Cable Anchor Test
+model: generic-open-cabinet
+uTotal: 6
+widthMm: 800
+depthMm: 1000
+usableDepthMm: 850
+devices:
+  - id: shelf-1
+    slug: generic-1u-shelf
+    uStart: 4
+    uHeight: 1
+    face: front
+    depthMm: 500
+    shelfItems:
+      - id: mini-1
+        slug: generic-mini-desktop
+        name: Mini Desktop
+        depthMm: 200
+  - id: pdu-rear
+    slug: generic-pdu-1u
+    uStart: 1
+    uHeight: 1
+    face: rear
+    depthMm: 150
+cables:
+  - id: c-mini-pwr
+    type: power-ac
+    from: pdu-rear:out1
+    to: shelf-1:mini-1/psu0
+`;
+    const rightRes = renderRack(yaml, { view: "right" });
+    expect(rightRes.ok).toBe(true);
+    const cables = extractSideCablePaths(rightRes.svg ?? "");
+    expect(cables.length).toBe(1);
+    const cable = cables[0];
+    expect(cable).toBeDefined();
+    // right view: frontRailX=60, mini-1 depth=200 -> rear face at 60+200=260 (NOT shelf deck 60+500=560)
+    expect(cable?.start[0]).toBeCloseTo(910, 1);
+    expect(cable?.end[0]).toBeCloseTo(260, 1);
+    expect(cable?.end[1]).toBeCloseTo(rightRes.ports?.get("shelf-1:mini-1/psu0")?.yMm ?? -1, 1);
+  });
+
+  it("renders disjoint left-side and right-side cables in 2x2 multi-view diagrams", () => {
+    const res = renderRack(
+      `
+schemaVersion: "1.1.0"
+name: 2x2 Side Cable Split
+model: generic-42u-solid-rack
+uTotal: 12
+widthMm: 800
+depthMm: 1000
+view: 2x2
+devices:
+  - id: sw-core
+    slug: generic-switch-24p-poe
+    uStart: 10
+    uHeight: 1
+    face: front
+  - id: srv-app
+    slug: generic-server-1u
+    uStart: 7
+    uHeight: 1
+    face: front
+    isFullDepth: true
+  - id: pdu-rear
+    slug: generic-pdu-1u
+    uStart: 3
+    uHeight: 1
+    face: rear
+hardware:
+  - id: brush-11
+    kind: brush-passthrough
+    face: both
+    uStart: 11
+    uHeight: 1
+cables:
+  - id: c-data
+    type: cat6a-utp
+    from: sw-core:eth2
+    to: srv-app:nic1
+    viaPassthroughId: brush-11
+  - id: c-pwr
+    type: power-ac
+    from: pdu-rear:out1
+    to: srv-app:psu1
+`,
+    );
+    expect(res.ok).toBe(true);
+    const allSideCables = extractSideCablePaths(res.svg ?? "");
+    const leftSide = allSideCables.filter((c) => c.sideFace === "left");
+    const rightSide = allSideCables.filter((c) => c.sideFace === "right");
+
+    expect(leftSide.map((c) => c.cableId)).toEqual(["rd-c-data"]);
+    expect(rightSide.map((c) => c.cableId)).toEqual(["rd-c-pwr"]);
   });
 });

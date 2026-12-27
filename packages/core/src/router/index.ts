@@ -65,6 +65,7 @@ interface PlannedLeg {
   readonly startCorridor?: HorizontalCorridor;
   readonly endCorridor?: HorizontalCorridor;
   readonly verticalCorridor?: VerticalCorridor;
+  readonly portalSide?: VerticalSide;
   readonly portalMarkers: readonly PortalMarker[];
 }
 
@@ -158,6 +159,7 @@ function planPlaneLeg(
     start: LegEndpoint;
     end: LegEndpoint;
     preferredSide: VerticalSide;
+    portalSide?: VerticalSide;
     portalMarkers: readonly PortalMarker[];
   },
   layout: RackLayout,
@@ -179,6 +181,7 @@ function planPlaneLeg(
       start: params.start,
       end: params.end,
       directSCurve: true,
+      ...(params.portalSide !== undefined ? { portalSide: params.portalSide } : {}),
       portalMarkers: params.portalMarkers,
     };
   }
@@ -274,6 +277,7 @@ function planPlaneLeg(
     startCorridor,
     endCorridor,
     ...(verticalCorridor !== undefined ? { verticalCorridor } : {}),
+    ...(params.portalSide !== undefined ? { portalSide: params.portalSide } : {}),
     portalMarkers: params.portalMarkers,
   };
 }
@@ -480,6 +484,9 @@ export function routeCables(input: RouteInput): RouteResult {
             isPortal: true,
           },
           preferredSide,
+          ...(chosenPortal.portal.side !== undefined
+            ? { portalSide: chosenPortal.portal.side }
+            : {}),
           portalMarkers: [fromMarker],
         },
         layout,
@@ -509,6 +516,9 @@ export function routeCables(input: RouteInput): RouteResult {
             isPortal: false,
           },
           preferredSide,
+          ...(chosenPortal.portal.side !== undefined
+            ? { portalSide: chosenPortal.portal.side }
+            : {}),
           portalMarkers: [toMarker],
         },
         layout,
@@ -551,11 +561,13 @@ export function routeCables(input: RouteInput): RouteResult {
 
   const segments: RoutedSegment[] = [];
   for (const leg of plannedLegs) {
+    const routedSide = leg.verticalCorridor?.side ?? leg.portalSide;
     if (leg.directSCurve) {
       segments.push({
         cableId: leg.cableId,
         category: leg.category,
         face: leg.face,
+        ...(routedSide !== undefined ? { side: routedSide } : {}),
         color: leg.color,
         odMm: leg.odMm,
         svgPathD: buildVerticalSCurvePath(leg.start.point, leg.end.point),
@@ -581,6 +593,7 @@ export function routeCables(input: RouteInput): RouteResult {
       cableId: leg.cableId,
       category: leg.category,
       face: leg.face,
+      ...(routedSide !== undefined ? { side: routedSide } : {}),
       color: leg.color,
       odMm: leg.odMm,
       svgPathD: filleted.svgPathD,

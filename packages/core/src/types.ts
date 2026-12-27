@@ -510,6 +510,7 @@ export interface RoutedSegment {
   readonly cableId: string;
   readonly category: CableCategory;
   readonly face: ViewFace;
+  readonly side?: SideFace;
   readonly color: string;
   readonly odMm: number;
   readonly svgPathD: string;

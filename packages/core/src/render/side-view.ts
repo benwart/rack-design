@@ -5,7 +5,10 @@ import {
   resolveDeviceShelf,
   resolveShelfItems,
 } from "../registry/shelf-layout.js";
-import { buildPortIndex, lookupPort } from "../router/corridors.js";
+import { buildPortIndex, lookupPort, preferredVerticalSide } from "../router/corridors.js";
+import { filletPolyline, type Point2D } from "../router/fillets.js";
+import { buildRackLayout, type RackLayout } from "../router/geometry.js";
+import { assignCorridorTracks, type TrackInterval } from "../router/tracks.js";
 import {
   CABLE_DEFAULTS,
   rackHeightMm,
@@ -14,16 +17,21 @@ import {
   uToTopYMm,
 } from "../standards.js";
 import type {
+  CableCategory,
   CableManagementItem,
+  CableSpec,
   DeviceMetadata,
   DevicePlacement,
   RackSpec,
   ResolvedPort,
+  RoutedSegment,
+  RouteResult,
   ShelfItemCatalogSpec,
   SideFace,
 } from "../types.js";
 import { resolveHardwareFill } from "./cable-management.js";
-import { escapeXml, fmtNum, sanitizeSvgId, svgEl } from "./svg-escape.js";
+import { formatAdapterSummary } from "./port-icons.js";
+import { escapeXml, fmtNum, isSafeSvgPathD, sanitizeSvgId, svgEl } from "./svg-escape.js";
 import { resolveCableColorCss } from "./theme.js";
 
 const SIDE_RAIL_THICKNESS_MM = 14;
@@ -418,88 +426,439 @@ function hardwareMatchesSide(item: CableManagementItem, face: SideFace): boolean
   return false;
 }
 
-function renderSideCableLoops(params: {
+interface SideHorizontalSpan {
+  readonly xStart: number;
+  readonly xEnd: number;
+}
+
+interface PlannedSideCable {
+  readonly cable: CableSpec;
+  readonly category: CableCategory;
+  readonly color: string;
+  readonly odMm: number;
+  readonly minBendRadiusMm: number;
+  readonly fromPort: ResolvedPort;
+  readonly toPort: ResolvedPort;
+  readonly fromAnchor: Point2D;
+  readonly toAnchor: Point2D;
+  readonly passthroughY?: number;
+  readonly passthroughKey?: string;
+}
+
+function resolvePortSideAnchor(
+  geom: SideViewGeometry,
+  port: ResolvedPort,
+  deviceSpans: ReadonlyMap<string, SideHorizontalSpan>,
+  shelfItemSpans: ReadonlyMap<string, SideHorizontalSpan>,
+): Point2D | undefined {
+  let span: SideHorizontalSpan | undefined;
+  const slashIdx = port.portId.indexOf("/");
+  if (slashIdx > 0) {
+    const itemId = port.portId.slice(0, slashIdx);
+    span = shelfItemSpans.get(`${port.deviceId}\0${itemId}`);
+  }
+  span ??= deviceSpans.get(port.deviceId);
+  if (!span) {
+    return undefined;
+  }
+
+  const isFrontPort = port.face === "front";
+  const x =
+    geom.face === "left"
+      ? isFrontPort
+        ? span.xEnd
+        : span.xStart
+      : isFrontPort
+        ? span.xStart
+        : span.xEnd;
+  return { x, y: port.yMm };
+}
+
+function resolveCableCabinetSide(params: {
+  readonly cable: CableSpec;
+  readonly fromPort: ResolvedPort;
+  readonly toPort: ResolvedPort;
+  readonly category: CableCategory;
+  readonly rack: RackSpec;
+  readonly layout: RackLayout;
+  readonly segments: readonly RoutedSegment[] | undefined;
+}): SideFace {
+  const { fromPort, toPort, category, rack, layout, segments } = params;
+
+  if (segments && segments.length > 0) {
+    for (const seg of segments) {
+      if (seg.side !== undefined) {
+        return seg.side;
+      }
+    }
+    const avgX = (fromPort.xMm + toPort.xMm) / 2;
+    return avgX < rack.widthMm / 2 ? "left" : "right";
+  }
+
+  // Fallback when composeRackSvg is called without routeResult:
+  // mirror the router's vertical-channel vs direct-patch side selection.
+  const crossesPlanes = fromPort.face !== toPort.face;
+  const dy = Math.abs(toPort.yMm - fromPort.yMm);
+  const dx = Math.abs(toPort.xMm - fromPort.xMm);
+  if (crossesPlanes || dy > 2.5 * U_HEIGHT_MM || dx > 60) {
+    return preferredVerticalSide(category, layout);
+  }
+  const avgX = (fromPort.xMm + toPort.xMm) / 2;
+  return avgX < rack.widthMm / 2 ? "left" : "right";
+}
+
+function resolvePassthroughCorridor(params: {
+  readonly cable: CableSpec;
+  readonly fromPort: ResolvedPort;
+  readonly toPort: ResolvedPort;
+  readonly rack: RackSpec;
+  readonly segments: readonly RoutedSegment[] | undefined;
+}): { readonly yMm: number; readonly key: string } {
+  const { cable, fromPort, toPort, rack, segments } = params;
+  if (segments) {
+    for (const seg of segments) {
+      const marker = seg.portalMarkers[0];
+      if (marker) {
+        return { yMm: marker.yMm, key: marker.portalId };
+      }
+    }
+  }
+
+  const midY = (fromPort.yMm + toPort.yMm) / 2;
+  const brushes = rack.hardware.filter(
+    (hw) => hw.kind === "brush-passthrough" && hw.uStart !== undefined,
+  );
+  const explicit = cable.viaPassthroughId
+    ? brushes.find((hw) => hw.id === cable.viaPassthroughId)
+    : undefined;
+  const chosen =
+    explicit ??
+    brushes.reduce<CableManagementItem | undefined>((best, hw) => {
+      const y =
+        uToTopYMm(rack.uTotal, hw.uStart ?? 1, hw.uHeight ?? 1) +
+        ((hw.uHeight ?? 1) * U_HEIGHT_MM) / 2;
+      if (!best) return hw;
+      const bestY =
+        uToTopYMm(rack.uTotal, best.uStart ?? 1, best.uHeight ?? 1) +
+        ((best.uHeight ?? 1) * U_HEIGHT_MM) / 2;
+      return Math.abs(y - midY) < Math.abs(bestY - midY) ? hw : best;
+    }, undefined);
+
+  if (chosen && chosen.uStart !== undefined) {
+    const h = chosen.uHeight ?? 1;
+    const yMm = uToTopYMm(rack.uTotal, chosen.uStart, h) + (h * U_HEIGHT_MM) / 2;
+    return { yMm, key: chosen.id };
+  }
+
+  return { yMm: midY, key: `mid-${Math.round(midY)}` };
+}
+
+function formatSideCableTooltip(cable: CableSpec): string {
+  const base = cable.label ?? cable.id;
+  const adapters: string[] = [];
+  if (cable.fromAdapter) {
+    adapters.push(`Adapter: ${formatAdapterSummary(cable.fromAdapter)}`);
+  }
+  if (cable.toAdapter) {
+    adapters.push(`Adapter: ${formatAdapterSummary(cable.toAdapter)}`);
+  }
+  return adapters.length > 0 ? `${base} \u2022 ${adapters.join(" \u2022 ")}` : base;
+}
+
+function buildSideCablePolyline(params: {
+  readonly planned: PlannedSideCable;
+  readonly frontTrunkX: number;
+  readonly rearTrunkX: number;
+  readonly passthroughY: number | undefined;
+}): readonly Point2D[] {
+  const { planned, frontTrunkX, rearTrunkX, passthroughY } = params;
+  const { fromPort, toPort, fromAnchor, toAnchor } = planned;
+
+  if (fromPort.face === "front" && toPort.face === "front") {
+    return [
+      fromAnchor,
+      { x: frontTrunkX, y: fromAnchor.y },
+      { x: frontTrunkX, y: toAnchor.y },
+      toAnchor,
+    ];
+  }
+
+  if (fromPort.face === "rear" && toPort.face === "rear") {
+    return [
+      fromAnchor,
+      { x: rearTrunkX, y: fromAnchor.y },
+      { x: rearTrunkX, y: toAnchor.y },
+      toAnchor,
+    ];
+  }
+
+  const passY = passthroughY ?? (fromAnchor.y + toAnchor.y) / 2;
+  if (fromPort.face === "front") {
+    return [
+      fromAnchor,
+      { x: frontTrunkX, y: fromAnchor.y },
+      { x: frontTrunkX, y: passY },
+      { x: rearTrunkX, y: passY },
+      { x: rearTrunkX, y: toAnchor.y },
+      toAnchor,
+    ];
+  }
+
+  return [
+    fromAnchor,
+    { x: rearTrunkX, y: fromAnchor.y },
+    { x: rearTrunkX, y: passY },
+    { x: frontTrunkX, y: passY },
+    { x: frontTrunkX, y: toAnchor.y },
+    toAnchor,
+  ];
+}
+
+function renderSideCables(params: {
   readonly rack: RackSpec;
   readonly geom: SideViewGeometry;
   readonly ports: ReadonlyMap<string, ResolvedPort>;
-  readonly deviceSpans: ReadonlyMap<
-    string,
-    {
-      readonly device: DevicePlacement;
-      readonly xStart: number;
-      readonly xEnd: number;
-      readonly yTop: number;
-      readonly heightMm: number;
-    }
-  >;
+  readonly routeResult?: RouteResult;
+  readonly deviceSpans: ReadonlyMap<string, SideHorizontalSpan>;
+  readonly shelfItemSpans: ReadonlyMap<string, SideHorizontalSpan>;
 }): { readonly data: string; readonly power: string; readonly av: string } {
-  const { rack, geom, ports, deviceSpans } = params;
+  const { rack, geom, ports, routeResult, deviceSpans, shelfItemSpans } = params;
   const portIndex = buildPortIndex(ports);
+  const layout = buildRackLayout(rack, rack.hardware);
+  const segmentsByCableId = new Map<string, RoutedSegment[]>();
+  if (routeResult) {
+    for (const seg of routeResult.segments) {
+      const list = segmentsByCableId.get(seg.cableId) ?? [];
+      list.push(seg);
+      segmentsByCableId.set(seg.cableId, list);
+    }
+  }
+
+  const frontDir = geom.face === "left" ? 1 : -1;
+  const rearDir = -frontDir;
+  const baseFrontOffset = Math.min(28, Math.max(14, geom.frontSetbackMm * 0.45));
+  const baseRearOffset = Math.min(36, Math.max(18, geom.rearSetbackMm * 0.45));
+  const baseFrontTrunkX = geom.frontRailX + frontDir * baseFrontOffset;
+  const baseRearTrunkX = geom.rearLimitX + rearDir * baseRearOffset;
+
+  const visibleCables: PlannedSideCable[] = [];
+  const frontIntervals: TrackInterval[] = [];
+  const rearIntervals: TrackInterval[] = [];
+  const passIntervalsByKey = new Map<string, TrackInterval[]>();
+
+  for (const cable of rack.cables) {
+    const fromPort = lookupPort(ports, portIndex, cable.from);
+    const toPort = lookupPort(ports, portIndex, cable.to);
+    if (!fromPort || !toPort) {
+      continue;
+    }
+
+    const defaults = CABLE_DEFAULTS[cable.type];
+    const category = cable.category ?? defaults.category;
+    const segments = segmentsByCableId.get(cable.id);
+    const cabinetSide = resolveCableCabinetSide({
+      cable,
+      fromPort,
+      toPort,
+      category,
+      rack,
+      layout,
+      segments,
+    });
+    if (cabinetSide !== geom.face) {
+      continue;
+    }
+
+    const fromAnchor = resolvePortSideAnchor(geom, fromPort, deviceSpans, shelfItemSpans);
+    const toAnchor = resolvePortSideAnchor(geom, toPort, deviceSpans, shelfItemSpans);
+    if (!fromAnchor || !toAnchor) {
+      continue;
+    }
+
+    const odMm =
+      cable.odMm !== undefined && Number.isFinite(cable.odMm) && cable.odMm > 0
+        ? cable.odMm
+        : defaults.odMm;
+    const minBendRadiusMm =
+      cable.minBendRadiusMm !== undefined &&
+      Number.isFinite(cable.minBendRadiusMm) &&
+      cable.minBendRadiusMm > 0
+        ? cable.minBendRadiusMm
+        : defaults.minBendRadiusMm;
+    const rawColor = cable.color && isValidColor(cable.color) ? cable.color : defaults.defaultColor;
+    const color = resolveCableColorCss(rawColor);
+
+    let passthroughY: number | undefined;
+    let passthroughKey: string | undefined;
+    if (fromPort.face !== toPort.face) {
+      const pass = resolvePassthroughCorridor({
+        cable,
+        fromPort,
+        toPort,
+        rack,
+        segments,
+      });
+      passthroughY = pass.yMm;
+      passthroughKey = pass.key;
+      const list = passIntervalsByKey.get(pass.key) ?? [];
+      list.push({
+        id: cable.id,
+        start: Math.min(baseFrontTrunkX, baseRearTrunkX),
+        end: Math.max(baseFrontTrunkX, baseRearTrunkX),
+        odMm,
+        destSortKey: toAnchor.y,
+      });
+      passIntervalsByKey.set(pass.key, list);
+    }
+
+    if (fromPort.face === "front" && toPort.face === "front") {
+      frontIntervals.push({
+        id: cable.id,
+        start: fromAnchor.y,
+        end: toAnchor.y,
+        odMm,
+        destSortKey: toAnchor.y,
+      });
+    } else if (fromPort.face === "rear" && toPort.face === "rear") {
+      rearIntervals.push({
+        id: cable.id,
+        start: fromAnchor.y,
+        end: toAnchor.y,
+        odMm,
+        destSortKey: toAnchor.y,
+      });
+    } else if (passthroughY !== undefined) {
+      const frontY = fromPort.face === "front" ? fromAnchor.y : toAnchor.y;
+      const rearY = fromPort.face === "rear" ? fromAnchor.y : toAnchor.y;
+      frontIntervals.push({
+        id: cable.id,
+        start: frontY,
+        end: passthroughY,
+        odMm,
+        destSortKey: passthroughY,
+      });
+      rearIntervals.push({
+        id: cable.id,
+        start: passthroughY,
+        end: rearY,
+        odMm,
+        destSortKey: rearY,
+      });
+    }
+
+    visibleCables.push({
+      cable,
+      category,
+      color,
+      odMm,
+      minBendRadiusMm,
+      fromPort,
+      toPort,
+      fromAnchor,
+      toAnchor,
+      ...(passthroughY !== undefined ? { passthroughY } : {}),
+      ...(passthroughKey !== undefined ? { passthroughKey } : {}),
+    });
+  }
+
+  const frontTracks = assignCorridorTracks(frontIntervals);
+  const rearTracks = assignCorridorTracks(rearIntervals);
+  const passTracksByKey = new Map<string, ReadonlyMap<string, { readonly offsetMm: number }>>();
+  for (const [key, intervals] of passIntervalsByKey.entries()) {
+    passTracksByKey.set(key, assignCorridorTracks(intervals));
+  }
+
   const buckets: Record<"data" | "power" | "av", string[]> = {
     data: [],
     power: [],
     av: [],
   };
 
-  for (const cable of rack.cables) {
-    const defaults = CABLE_DEFAULTS[cable.type];
-    const category = cable.category ?? defaults.category;
-    const rawColor = cable.color && isValidColor(cable.color) ? cable.color : defaults.defaultColor;
-    const color = resolveCableColorCss(rawColor);
-    const bootMm = Math.min(44, Math.max(14, defaults.bootClearanceMm));
-    const coreWidth = Math.max(1.5, Math.min(6, (cable.odMm ?? defaults.odMm) * 0.55));
+  for (const planned of visibleCables) {
+    const frontOffset = frontTracks.get(planned.cable.id)?.offsetMm ?? 0;
+    const rearOffset = rearTracks.get(planned.cable.id)?.offsetMm ?? 0;
+    const passOffset =
+      planned.passthroughKey !== undefined
+        ? (passTracksByKey.get(planned.passthroughKey)?.get(planned.cable.id)?.offsetMm ?? 0)
+        : 0;
 
-    const endpoints = [
-      { ref: cable.from, end: "from" as const },
-      { ref: cable.to, end: "to" as const },
-    ];
-    for (const ep of endpoints) {
-      const resolvedPort = lookupPort(ports, portIndex, ep.ref);
-      const devEntry = deviceSpans.get(ep.ref.deviceId);
-      if (!resolvedPort || !devEntry) {
-        continue;
-      }
-      // Show compact side-profile exit loops for rear ports or opposite-face ports
-      if (resolvedPort.face !== "rear" && resolvedPort.face === devEntry.device.face) {
-        continue;
-      }
-      const exitAtLeft =
-        (geom.face === "left" && resolvedPort.face === "rear") ||
-        (geom.face === "right" && resolvedPort.face === "front");
-      const anchorX = exitAtLeft ? devEntry.xStart : devEntry.xEnd;
-      const dir = exitAtLeft ? -1 : 1;
-      const cy = devEntry.yTop + devEntry.heightMm * 0.55;
-      const loopR = Math.min(10, Math.max(5, devEntry.heightMm * 0.22));
-      const d = `M ${fmtNum(anchorX)} ${fmtNum(cy - 2)} L ${fmtNum(anchorX + dir * (bootMm - loopR))} ${fmtNum(cy - 2)} Q ${fmtNum(anchorX + dir * bootMm)} ${fmtNum(cy - 2)} ${fmtNum(anchorX + dir * bootMm)} ${fmtNum(cy + loopR)} Q ${fmtNum(anchorX + dir * bootMm)} ${fmtNum(cy + loopR * 2)} ${fmtNum(anchorX + dir * (bootMm - loopR))} ${fmtNum(cy + loopR * 2)}`;
+    let frontTrunkX = baseFrontTrunkX + frontDir * frontOffset;
+    let rearTrunkX = baseRearTrunkX + rearDir * rearOffset;
 
-      buckets[category].push(
-        svgEl(
-          "g",
-          {
-            "data-side-cable-loop": "true",
-            "data-cable-id": sanitizeSvgId(cable.id),
-            "data-cable-end": ep.end,
-            "data-tooltip": cable.label ?? cable.id,
-          },
-          [
-            svgEl("path", {
-              d,
-              fill: "none",
-              stroke: "var(--rack-cable-halo)",
-              "stroke-width": fmtNum(coreWidth + 2),
-              "stroke-linecap": "round",
-            }),
-            svgEl("path", {
-              d,
-              fill: "none",
-              stroke: color,
-              "stroke-width": fmtNum(coreWidth),
-              "stroke-linecap": "round",
-            }),
-          ].join(""),
-        ),
-      );
+    // Guarantee trunk clears both port faces even for overflowing devices
+    const frontPortXs: number[] = [];
+    const rearPortXs: number[] = [];
+    if (planned.fromPort.face === "front") frontPortXs.push(planned.fromAnchor.x);
+    else rearPortXs.push(planned.fromAnchor.x);
+    if (planned.toPort.face === "front") frontPortXs.push(planned.toAnchor.x);
+    else rearPortXs.push(planned.toAnchor.x);
+
+    if (frontPortXs.length > 0) {
+      frontTrunkX =
+        frontDir > 0
+          ? Math.max(frontTrunkX, Math.max(...frontPortXs) + 12)
+          : Math.min(frontTrunkX, Math.min(...frontPortXs) - 12);
     }
+    if (rearPortXs.length > 0) {
+      rearTrunkX =
+        rearDir > 0
+          ? Math.max(rearTrunkX, Math.max(...rearPortXs) + 14)
+          : Math.min(rearTrunkX, Math.min(...rearPortXs) - 14);
+    }
+
+    const passthroughY =
+      planned.passthroughY !== undefined ? planned.passthroughY + passOffset : undefined;
+
+    const polyline = buildSideCablePolyline({
+      planned,
+      frontTrunkX,
+      rearTrunkX,
+      passthroughY,
+    });
+    const filleted = filletPolyline({
+      points: polyline,
+      minBendRadiusMm: planned.minBendRadiusMm,
+      cableId: planned.cable.id,
+      face: planned.fromPort.face,
+    });
+    if (!isSafeSvgPathD(filleted.svgPathD)) {
+      continue;
+    }
+
+    const coreWidth = Math.max(1.5, Math.min(10, planned.odMm * 0.65));
+    const haloWidth = coreWidth + 2.6;
+    const tooltipText = formatSideCableTooltip(planned.cable);
+
+    buckets[planned.category].push(
+      svgEl(
+        "g",
+        {
+          "data-side-cable": "true",
+          "data-side-face": geom.face,
+          "data-cable-id": sanitizeSvgId(planned.cable.id),
+          "data-cable-category": planned.category,
+          "data-tooltip": tooltipText,
+        },
+        [
+          svgEl("path", {
+            d: filleted.svgPathD,
+            fill: "none",
+            stroke: "var(--rack-cable-halo)",
+            "stroke-width": fmtNum(haloWidth),
+            "stroke-linecap": "round",
+            "stroke-linejoin": "round",
+          }),
+          svgEl("path", {
+            d: filleted.svgPathD,
+            fill: "none",
+            stroke: planned.color,
+            "stroke-width": fmtNum(coreWidth),
+            "stroke-linecap": "round",
+            "stroke-linejoin": "round",
+          }),
+        ].join(""),
+      ),
+    );
   }
 
   return {
@@ -514,11 +873,13 @@ export function renderSideViewContents(params: {
   readonly config: ResolvedRackConfiguration;
   readonly face: SideFace;
   readonly ports: ReadonlyMap<string, ResolvedPort>;
+  readonly routeResult?: RouteResult;
   readonly resolveMetadata: (slug: string) => DeviceMetadata | undefined;
   readonly resolveShelfItem: (slug: string) => ShelfItemCatalogSpec | undefined;
   readonly scopeId?: string;
 }): SideViewRenderBuckets {
-  const { rack, config, face, ports, resolveMetadata, resolveShelfItem, scopeId } = params;
+  const { rack, config, face, ports, routeResult, resolveMetadata, resolveShelfItem, scopeId } =
+    params;
   const scopedId = (raw: string): string =>
     scopeId ? sanitizeSvgId(`${scopeId}_${raw}`) : sanitizeSvgId(raw);
   const geom = computeSideViewGeometry(config.depthMm, config.usableDepthMm, face);
@@ -531,16 +892,8 @@ export function renderSideViewContents(params: {
   const railsCmaParts: string[] = [];
   const accessoriesParts: string[] = [];
 
-  const deviceSpans = new Map<
-    string,
-    {
-      readonly device: DevicePlacement;
-      readonly xStart: number;
-      readonly xEnd: number;
-      readonly yTop: number;
-      readonly heightMm: number;
-    }
-  >();
+  const deviceSpans = new Map<string, SideHorizontalSpan>();
+  const shelfItemSpans = new Map<string, SideHorizontalSpan>();
 
   const sortedDevices = rack.devices
     .slice()
@@ -555,11 +908,8 @@ export function renderSideViewContents(params: {
     const span = computeDeviceSideSpan(geom, device.face, depthMm);
 
     deviceSpans.set(device.id, {
-      device,
       xStart: span.xStart,
       xEnd: span.xEnd,
-      yTop,
-      heightMm,
     });
 
     const shelfSpec = resolveDeviceShelf(device, meta);
@@ -603,6 +953,10 @@ export function renderSideViewContents(params: {
       for (const item of shelfItems) {
         const itemDepth = item.depthMm ?? DEFAULT_SHELF_ITEM_DEPTH_MM;
         const itemSpan = computeDeviceSideSpan(geom, item.face, itemDepth);
+        shelfItemSpans.set(`${device.id}\0${item.item.id}`, {
+          xStart: itemSpan.xStart,
+          xEnd: itemSpan.xEnd,
+        });
         const itemParts: string[] = [
           svgEl("rect", {
             x: fmtNum(itemSpan.xStart),
@@ -840,7 +1194,14 @@ export function renderSideViewContents(params: {
     }
   }
 
-  const cableLoops = renderSideCableLoops({ rack, geom, ports, deviceSpans });
+  const sideCables = renderSideCables({
+    rack,
+    geom,
+    ports,
+    ...(routeResult ? { routeResult } : {}),
+    deviceSpans,
+    shelfItemSpans,
+  });
 
   return {
     devices: devicesParts.join(""),
@@ -848,8 +1209,8 @@ export function renderSideViewContents(params: {
     cableManagement: cableMgmtParts.join(""),
     railsCma: railsCmaParts.join(""),
     accessories: accessoriesParts.join(""),
-    cablesData: cableLoops.data,
-    cablesPower: cableLoops.power,
-    cablesAv: cableLoops.av,
+    cablesData: sideCables.data,
+    cablesPower: sideCables.power,
+    cablesAv: sideCables.av,
   };
 }
