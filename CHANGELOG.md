@@ -1,3 +1,10 @@
+## [1.14.0](https://github.com/benwart/rack-design/compare/v1.13.0...v1.14.0) (2026-12-27)
+
+### Features
+
+* **core:** add Pro-AV domain, cable length ladders, service loops, slack & external routing ([aab66bc](https://github.com/benwart/rack-design/commit/aab66bc38edb8a7b546b3f0a8817d8e841ee5294842dd3c3137377dd3c4e47c1))
+* **render,zensical:** add Pro-AV icons, velcro/slack/external visuals, and AV layer toggles ([4eb263b](https://github.com/benwart/rack-design/commit/4eb263b85787e55471cd031903fe0c8c4ab549f67aa9c0df5a83f0e56932c3bc))
+
 ## [1.13.0](https://github.com/benwart/rack-design/compare/v1.12.0...v1.13.0) (2026-12-27)
 
 ### Features
