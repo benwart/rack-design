@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { createDefaultRegistry, DeviceRegistry, resolvePorts } from "../../src/registry/index.js";
+import {
+  BUILTIN_DEVICES,
+  BUILTIN_RACK_MODELS,
+  createDefaultRegistry,
+  DeviceRegistry,
+  resolvePorts,
+  resolveRackConfiguration,
+} from "../../src/registry/index.js";
 import { PANEL_WIDTH_MM, sideChannelWidthMm, U_HEIGHT_MM, uToTopYMm } from "../../src/standards.js";
-import type { DeviceMetadata, PortOverlay, RackSpec } from "../../src/types.js";
+import type { DeviceMetadata, PortOverlay, RackModelSpec, RackSpec } from "../../src/types.js";
 
 describe("DeviceRegistry", () => {
   it("preloads at least 6 clean-room NetBox-compatible devices with port overlays", () => {
@@ -197,5 +204,136 @@ describe("resolvePorts()", () => {
     expect(ac1).toBeDefined();
     expect(p1?.xMm).toBeLessThan(p2?.xMm ?? 0);
     expect(ac1?.face).toBe("rear");
+  });
+});
+
+describe("Built-in rack models, resolveRackConfiguration(), and device depth defaults", () => {
+  it("preloads generic-42u-solid-rack and generic-open-cabinet in createDefaultRegistry()", () => {
+    const registry = createDefaultRegistry();
+    expect(registry.listRackModelSlugs()).toEqual([
+      "generic-42u-solid-rack",
+      "generic-open-cabinet",
+    ]);
+    expect(BUILTIN_RACK_MODELS).toHaveLength(2);
+
+    const solid = registry.getRackModel("generic-42u-solid-rack");
+    expect(solid).toMatchObject({
+      uHeight: 42,
+      widthMm: 600,
+      depthMm: 1000,
+      usableDepthMm: 850,
+      sideCableClearanceMm: 58.7,
+      finish: "matte-black",
+      enclosure: {
+        frontDoor: { material: "open" },
+        rearDoor: { material: "open" },
+        leftPanel: { material: "solid" },
+        rightPanel: { material: "solid" },
+        topPanel: { material: "solid" },
+      },
+    });
+
+    const openCab = registry.getRackModel("generic-open-cabinet");
+    expect(openCab).toMatchObject({
+      uHeight: 18,
+      widthMm: 600,
+      depthMm: 800,
+      usableDepthMm: 720,
+      sideCableClearanceMm: 58.7,
+      finish: "matte-black",
+      enclosure: {
+        frontDoor: { material: "open" },
+        rearDoor: { material: "open" },
+        leftPanel: { material: "open" },
+        rightPanel: { material: "open" },
+        topPanel: { material: "open" },
+      },
+    });
+  });
+
+  it("supports registering custom rack models in DeviceRegistry", () => {
+    const registry = new DeviceRegistry({ includeBuiltins: false });
+    expect(registry.listRackModelSlugs()).toEqual([]);
+
+    const customModel: RackModelSpec = {
+      slug: "custom-24u-mesh",
+      name: "Custom 24U Mesh Cabinet",
+      uHeight: 24,
+      widthMm: 800,
+      depthMm: 1200,
+      usableDepthMm: 1050,
+      finish: "white",
+      enclosure: {
+        frontDoor: { material: "mesh" },
+        rearDoor: { material: "perforated" },
+        leftPanel: { material: "solid" },
+        rightPanel: { material: "solid" },
+        topPanel: { material: "solid" },
+      },
+    };
+    registry.registerRackModel(customModel);
+    expect(registry.getRackModel("custom-24u-mesh")).toEqual(customModel);
+    expect(registry.listRackModelSlugs()).toEqual(["custom-24u-mesh"]);
+  });
+
+  it("layers inline rack overrides and per-face enclosure merges over rack models", () => {
+    const registry = createDefaultRegistry();
+    const rack: RackSpec = {
+      model: "generic-42u-solid-rack",
+      uTotal: 42,
+      widthMm: 600,
+      enclosure: {
+        frontDoor: { material: "glass", lockable: true },
+        leftPanel: { material: "open" },
+      },
+      devices: [],
+      hardware: [],
+      cables: [],
+    };
+
+    const resolved = resolveRackConfiguration(rack, (slug) => registry.getRackModel(slug));
+    expect(resolved.depthMm).toBe(1000);
+    expect(resolved.usableDepthMm).toBe(850);
+    expect(resolved.finish).toBe("matte-black");
+    expect(resolved.enclosure.frontDoor).toEqual({ material: "glass", lockable: true });
+    expect(resolved.enclosure.leftPanel).toEqual({ material: "open" });
+    // Unspecified faces inherit from model
+    expect(resolved.enclosure.rearDoor).toEqual({ material: "open" });
+    expect(resolved.enclosure.rightPanel).toEqual({ material: "solid" });
+    expect(resolved.enclosure.topPanel).toEqual({ material: "solid" });
+  });
+
+  it("falls back to 1000mm outer / 850mm usable depth when neither model nor depthMm is set", () => {
+    const resolved = resolveRackConfiguration({
+      uTotal: 12,
+      widthMm: 600,
+      devices: [],
+      hardware: [],
+      cables: [],
+    });
+    expect(resolved.depthMm).toBe(1000);
+    expect(resolved.usableDepthMm).toBe(850);
+    expect(resolved.leftCableClearanceMm).toBeCloseTo(sideChannelWidthMm(600), 4);
+    expect(resolved.rightCableClearanceMm).toBeCloseTo(sideChannelWidthMm(600), 4);
+
+    const customDepth = resolveRackConfiguration({
+      uTotal: 12,
+      widthMm: 800,
+      depthMm: 1200,
+      devices: [],
+      hardware: [],
+      cables: [],
+    });
+    expect(customDepth.depthMm).toBe(1200);
+    expect(customDepth.usableDepthMm).toBe(1050);
+  });
+
+  it("provides realistic depthMm <= 760mm on every built-in device", () => {
+    for (const entry of BUILTIN_DEVICES) {
+      expect(entry.metadata.depthMm, `missing depthMm on ${entry.metadata.slug}`).toBeGreaterThan(
+        0,
+      );
+      expect(entry.metadata.depthMm).toBeLessThanOrEqual(760);
+    }
   });
 });

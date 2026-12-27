@@ -1,6 +1,10 @@
 export type ViewFace = "front" | "rear";
 
-export type ViewMode = "front" | "rear" | "side-by-side";
+export type SideFace = "left" | "right";
+
+export type ElevationFace = ViewFace | SideFace;
+
+export type ViewMode = "front" | "rear" | "left" | "right" | "side-by-side" | "4-wide" | "2x2";
 
 export type RackWidthMm = 600 | 800;
 
@@ -277,6 +281,7 @@ export interface DeviceMetadata {
   readonly uHeight: number;
   readonly isFullDepth: boolean;
   readonly widthMm?: number;
+  readonly depthMm?: number;
   readonly mountKit?: DeviceMountKitSpec;
   readonly shelf?: RackShelfSpec;
   readonly interfaces: readonly DevicePortSpec[];
@@ -338,6 +343,7 @@ export interface DevicePlacement {
   readonly face: ViewFace;
   readonly isFullDepth?: boolean;
   readonly widthMm?: number;
+  readonly depthMm?: number;
   readonly align?: DeviceHorizontalAlign;
   readonly xOffsetMm?: number;
   readonly mountKit?: DeviceMountKitSpec;
@@ -418,12 +424,73 @@ export interface CableSpec {
   readonly column?: number;
 }
 
+export type EnclosureMaterial = "open" | "solid" | "mesh" | "perforated" | "glass" | "acrylic";
+
+export type EnclosureFanPlacement = "top" | "bottom" | "center" | "front" | "rear" | "distributed";
+
+export type EnclosureFanAirflow = "intake" | "exhaust";
+
+export interface EnclosureFanSpec {
+  readonly count: number;
+  readonly diameterMm?: number;
+  readonly placement?: EnclosureFanPlacement;
+  readonly airflow?: EnclosureFanAirflow;
+}
+
+export type EnclosureHingeSide = "left" | "right" | "split";
+
+export interface EnclosurePanelSpec {
+  readonly material: EnclosureMaterial;
+  readonly color?: string;
+  readonly opacity?: number;
+  readonly lockable?: boolean;
+  readonly hingeSide?: EnclosureHingeSide;
+  readonly fans?: EnclosureFanSpec;
+  readonly label?: string;
+}
+
+export interface RackEnclosureSpec {
+  readonly frontDoor?: EnclosurePanelSpec;
+  readonly rearDoor?: EnclosurePanelSpec;
+  readonly leftPanel?: EnclosurePanelSpec;
+  readonly rightPanel?: EnclosurePanelSpec;
+  readonly topPanel?: EnclosurePanelSpec;
+}
+
+export type RackFinish =
+  "matte-black" | "powder-coated" | "anodized-silver" | "brushed-aluminum" | "raw-steel" | "white";
+
+export interface RackModelSpec {
+  readonly slug: string;
+  readonly manufacturer?: string;
+  readonly name: string;
+  readonly uHeight: number;
+  readonly widthMm: RackWidthMm;
+  readonly depthMm: number;
+  readonly usableDepthMm: number;
+  readonly sideCableClearanceMm?: number;
+  readonly leftCableClearanceMm?: number;
+  readonly rightCableClearanceMm?: number;
+  readonly color?: string;
+  readonly finish?: RackFinish;
+  readonly enclosure: RackEnclosureSpec;
+}
+
 export interface RackSpec {
   readonly schemaVersion?: string;
   readonly name?: string;
+  readonly model?: string;
   readonly uTotal: number;
   readonly widthMm: RackWidthMm;
   readonly depthMm?: number;
+  readonly usableDepthMm?: number;
+  readonly sideCableClearanceMm?: number;
+  readonly leftCableClearanceMm?: number;
+  readonly rightCableClearanceMm?: number;
+  readonly color?: string;
+  readonly finish?: RackFinish;
+  readonly enclosure?: RackEnclosureSpec;
+  readonly view?: ViewMode;
   readonly devices: readonly DevicePlacement[];
   readonly hardware: readonly CableManagementItem[];
   readonly cables: readonly CableSpec[];
@@ -467,7 +534,7 @@ export type DiagnosticSeverity = "error" | "warning" | "info";
 export interface DiagnosticLocation {
   readonly xMm: number;
   readonly yMm: number;
-  readonly face?: ViewFace;
+  readonly face?: ElevationFace;
 }
 
 export interface Diagnostic {
@@ -485,6 +552,8 @@ export interface RouteInput {
   readonly ports: ReadonlyMap<string, ResolvedPort>;
   readonly hardware: readonly CableManagementItem[];
   readonly cables: readonly CableSpec[];
+  readonly resolveDeviceMetadata?: (slug: string) => DeviceMetadata | undefined;
+  readonly resolveRackModel?: (slug: string) => RackModelSpec | undefined;
 }
 
 export interface RouteResult {
@@ -498,6 +567,8 @@ export type RouterFn = (input: RouteInput) => RouteResult;
 export type SvgLayerName =
   | "front"
   | "rear"
+  | "left"
+  | "right"
   | "labels"
   | "cables-data"
   | "cables-power"
@@ -505,11 +576,15 @@ export type SvgLayerName =
   | "cable-management"
   | "rails-cma"
   | "accessories"
+  | "enclosure-panels"
+  | "enclosure-doors"
   | "diagnostics";
 
 export interface LayerVisibility {
   readonly front?: boolean;
   readonly rear?: boolean;
+  readonly left?: boolean;
+  readonly right?: boolean;
   readonly labels?: boolean;
   readonly "cables-data"?: boolean;
   readonly "cables-power"?: boolean;
@@ -517,6 +592,12 @@ export interface LayerVisibility {
   readonly "cable-management"?: boolean;
   readonly "rails-cma"?: boolean;
   readonly accessories?: boolean;
+  readonly "enclosure-panels"?: boolean;
+  readonly "enclosure-doors"?: boolean;
+  /** Shorthand alias for "enclosure-panels" (explicit key wins if both set). */
+  readonly panels?: boolean;
+  /** Shorthand alias for "enclosure-doors" (explicit key wins if both set). */
+  readonly doors?: boolean;
   readonly diagnostics?: boolean;
 }
 
@@ -532,5 +613,6 @@ export interface RenderOptions {
   readonly resolveStorageDrive?: (slug: string) => StorageDriveSpec | undefined;
   readonly resolveModule?: (slug: string) => ModuleSpec | undefined;
   readonly resolveShelfItem?: (slug: string) => ShelfItemCatalogSpec | undefined;
+  readonly resolveRackModel?: (slug: string) => RackModelSpec | undefined;
   readonly title?: string;
 }

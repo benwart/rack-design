@@ -12,6 +12,7 @@ import {
 } from "../../src/dsl/index.js";
 import {
   CURRENT_SCHEMA_VERSION,
+  LATEST_DSL_SCHEMA_VERSION,
   renderRack,
   SUPPORTED_DSL_VERSIONS,
   SUPPORTED_SCHEMA_MAJOR,
@@ -468,16 +469,24 @@ devices:
 
 describe("SemVer schemaVersion parsing, validation, and multi-version dispatch", () => {
   it("exports canonical schema version constants and SUPPORTED_DSL_VERSIONS", () => {
-    expect(CURRENT_SCHEMA_VERSION).toBe("1.0.0");
+    expect(CURRENT_SCHEMA_VERSION).toBe("1.1.0");
+    expect(LATEST_DSL_SCHEMA_VERSION).toBe("1.1.0");
     expect(SUPPORTED_SCHEMA_MAJOR).toBe(1);
-    expect(SUPPORTED_SCHEMA_MINOR).toBe(0);
-    expect(SUPPORTED_DSL_VERSIONS).toHaveLength(1);
+    expect(SUPPORTED_SCHEMA_MINOR).toBe(1);
+    expect(SUPPORTED_DSL_VERSIONS).toHaveLength(2);
     expect(SUPPORTED_DSL_VERSIONS[0]).toEqual({
       major: 1,
-      version: "1.0.0",
-      label: "v1.0.0 (latest)",
+      version: "1.1.0",
+      label: "v1.1.0 (latest)",
       latest: true,
       path: "/dsl-reference/",
+    });
+    expect(SUPPORTED_DSL_VERSIONS[1]).toEqual({
+      major: 1,
+      version: "1.0.0",
+      label: "v1.0.0",
+      latest: false,
+      path: "/dsl/v1.0/",
     });
     expect(SUPPORTED_DSL_SCHEMAS.has(1)).toBe(true);
   });
@@ -569,7 +578,7 @@ describe("SemVer schemaVersion parsing, validation, and multi-version dispatch",
     }
   });
 
-  it("defaults silently to 1.0.0 when schemaVersion is omitted", () => {
+  it("defaults silently to 1.1.0 when schemaVersion is omitted", () => {
     const res = parseRackYaml(`
 name: Legacy Rack
 uTotal: 6
@@ -582,7 +591,19 @@ devices:
 `);
     expect(res.ok).toBe(true);
     expect(res.diagnostics).toEqual([]);
-    expect(res.spec?.schemaVersion).toBe("1.0.0");
+    expect(res.spec?.schemaVersion).toBe("1.1.0");
+  });
+
+  it("keeps explicit 1.0.0 backwards-compatible with zero warnings alongside 1.1.0", () => {
+    const v10 = parseRackYaml(`schemaVersion: "1.0.0"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`);
+    expect(v10.ok).toBe(true);
+    expect(v10.diagnostics).toEqual([]);
+    expect(v10.spec?.schemaVersion).toBe("1.0.0");
+
+    const v11 = parseRackYaml(`schemaVersion: "1.1.0"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`);
+    expect(v11.ok).toBe(true);
+    expect(v11.diagnostics).toEqual([]);
+    expect(v11.spec?.schemaVersion).toBe("1.1.0");
   });
 
   it("accepts schemaVersion, schema_version, and version aliases with normalization", () => {
@@ -716,5 +737,166 @@ devices:
     expect(resV3.ok).toBe(false);
     expect(resV3.diagnostics[0]?.code).toBe("UNSUPPORTED_SCHEMA_MAJOR");
     expect(resV3.diagnostics[0]?.message).toContain("1.x, 2.x");
+  });
+});
+
+describe("v1.1.0 rack models, enclosure, view, and device depth parsing", () => {
+  it("resolves default uTotal from built-in rack models when uTotal/uHeight is omitted", () => {
+    const solid = parseRackYaml(`
+schemaVersion: "1.1.0"
+model: generic-42u-solid-rack
+devices: []
+`);
+    expect(solid.ok).toBe(true);
+    expect(solid.diagnostics).toEqual([]);
+    expect(solid.spec?.model).toBe("generic-42u-solid-rack");
+    expect(solid.spec?.uTotal).toBe(42);
+    expect(solid.spec?.widthMm).toBe(600);
+
+    const openCab = parseRackYaml(`
+schemaVersion: "1.1.0"
+model: generic-open-cabinet
+devices: []
+`);
+    expect(openCab.ok).toBe(true);
+    expect(openCab.spec?.model).toBe("generic-open-cabinet");
+    expect(openCab.spec?.uTotal).toBe(18);
+  });
+
+  it("parses uHeight alias, enclosure shorthands, 'none' -> 'open', full panel mappings, fans, and device depthMm", () => {
+    const yaml = `
+schemaVersion: "1.1.0"
+name: Studio Enclosure Rack
+model: generic-42u-solid-rack
+uHeight: 24
+widthMm: 800
+depthMm: 1200
+usableDepthMm: 1050
+sideCableClearanceMm: 120
+leftCableClearanceMm: 110
+rightCableClearanceMm: 130
+color: "#1e293b"
+finish: powder-coated
+view: 4-wide
+enclosure:
+  frontDoor: mesh
+  rearDoor:
+    material: perforated
+    color: "#334155"
+    opacity: 0.85
+    lockable: true
+    hingeSide: split
+    label: Rear Split Door
+    fans:
+      count: 4
+      diameterMm: 120
+      placement: distributed
+      airflow: exhaust
+  leftPanel: none
+  rightPanel:
+    material: glass
+    opacity: 0.4
+  topPanel: solid
+devices:
+  - id: srv-1
+    slug: generic-server-2u
+    uStart: 10
+    uHeight: 2
+    depthMm: 740
+  - id: sw-1
+    slug: generic-switch-24p-poe
+    uStart: 22
+    uHeight: 1
+    depth_mm: 280
+`;
+    const res = parseRackYaml(yaml);
+    expect(res.ok).toBe(true);
+    expect(res.diagnostics).toEqual([]);
+    expect(res.spec?.uTotal).toBe(24);
+    expect(res.spec?.widthMm).toBe(800);
+    expect(res.spec?.depthMm).toBe(1200);
+    expect(res.spec?.usableDepthMm).toBe(1050);
+    expect(res.spec?.sideCableClearanceMm).toBe(120);
+    expect(res.spec?.leftCableClearanceMm).toBe(110);
+    expect(res.spec?.rightCableClearanceMm).toBe(130);
+    expect(res.spec?.color).toBe("#1e293b");
+    expect(res.spec?.finish).toBe("powder-coated");
+    expect(res.spec?.view).toBe("4-wide");
+    expect(res.spec?.enclosure?.frontDoor).toEqual({ material: "mesh" });
+    expect(res.spec?.enclosure?.leftPanel).toEqual({ material: "open" });
+    expect(res.spec?.enclosure?.rightPanel).toEqual({ material: "glass", opacity: 0.4 });
+    expect(res.spec?.enclosure?.topPanel).toEqual({ material: "solid" });
+    expect(res.spec?.enclosure?.rearDoor).toEqual({
+      material: "perforated",
+      color: "#334155",
+      opacity: 0.85,
+      lockable: true,
+      hingeSide: "split",
+      label: "Rear Split Door",
+      fans: {
+        count: 4,
+        diameterMm: 120,
+        placement: "distributed",
+        airflow: "exhaust",
+      },
+    });
+    expect(res.spec?.devices[0]?.depthMm).toBe(740);
+    expect(res.spec?.devices[1]?.depthMm).toBe(280);
+  });
+
+  it("accepts all 7 ViewMode values including 4-wide and 2x2 and rejects invalid view modes", () => {
+    for (const mode of ["front", "rear", "left", "right", "side-by-side", "4-wide", "2x2"]) {
+      const res = parseRackYaml(`uTotal: 6\nview: ${mode}\ndevices: []\n`);
+      expect(res.ok, mode).toBe(true);
+      expect(res.spec?.view).toBe(mode);
+    }
+
+    const bad = parseRackYaml(`uTotal: 6\nview: isometric\ndevices: []\n`);
+    expect(bad.ok).toBe(false);
+    expect(bad.diagnostics.some((d) => d.code === "INVALID_VIEW_MODE")).toBe(true);
+  });
+
+  it("rejects usableDepthMm > depthMm with INVALID_USABLE_DEPTH", () => {
+    const res = parseRackYaml(`
+uTotal: 12
+depthMm: 800
+usableDepthMm: 900
+devices: []
+`);
+    expect(res.ok).toBe(false);
+    expect(res.diagnostics.some((d) => d.code === "INVALID_USABLE_DEPTH")).toBe(true);
+
+    const modelRes = parseRackYaml(`
+model: generic-open-cabinet
+usableDepthMm: 850
+devices: []
+`);
+    expect(modelRes.ok).toBe(false);
+    expect(modelRes.diagnostics.some((d) => d.code === "INVALID_USABLE_DEPTH")).toBe(true);
+  });
+
+  it("rejects out-of-bounds rack depth, device depth, fan count/diameter, and unsafe enclosure labels", () => {
+    const res = parseRackYaml(`
+uTotal: 12
+depthMm: 3000
+enclosure:
+  frontDoor:
+    material: mesh
+    label: "<script>bad</script>"
+    fans:
+      count: 20
+      diameterMm: 300
+devices:
+  - id: d1
+    uStart: 1
+    uHeight: 1
+    depthMm: 3000
+`);
+    expect(res.ok).toBe(false);
+    const codes = new Set(res.diagnostics.map((d) => d.code));
+    expect(codes.has("INVALID_RACK_DEPTH")).toBe(true);
+    expect(codes.has("INVALID_ENCLOSURE_LABEL")).toBe(true);
+    expect(codes.has("INVALID_ENCLOSURE_FANS")).toBe(true);
+    expect(codes.has("INVALID_DEVICE_DEPTH")).toBe(true);
   });
 });

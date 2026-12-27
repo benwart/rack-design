@@ -22,6 +22,16 @@ export {
   resolveDevicePcieSlots,
   resolveInstalledCards,
 } from "./pcie-layout.js";
+export type {
+  ResolvedRackConfiguration,
+  ResolvedRackEnclosure,
+} from "./rack-models.js";
+export {
+  BUILTIN_RACK_MODELS,
+  DEFAULT_RACK_DEPTH_MM,
+  DEFAULT_RACK_DEPTH_OVERHEAD_MM,
+  resolveRackConfiguration,
+} from "./rack-models.js";
 export type { DeviceRegistryOptions } from "./registry.js";
 export { createDefaultRegistry, DeviceRegistry } from "./registry.js";
 export { resolvePorts } from "./resolve-ports.js";

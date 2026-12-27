@@ -3,6 +3,7 @@ import type {
   DeviceMetadata,
   ModuleSpec,
   PortOverlay,
+  RackModelSpec,
   ShelfItemCatalogSpec,
   StorageDriveSpec,
 } from "../types.js";
@@ -13,6 +14,7 @@ import {
   BUILTIN_SHELF_ITEMS,
   BUILTIN_STORAGE_DRIVES,
 } from "./builtins.js";
+import { BUILTIN_RACK_MODELS } from "./rack-models.js";
 
 export interface DeviceRegistryOptions {
   readonly includeBuiltins?: boolean;
@@ -25,6 +27,7 @@ export class DeviceRegistry {
   private readonly storageDrivesBySlug = new Map<string, StorageDriveSpec>();
   private readonly modulesBySlug = new Map<string, ModuleSpec>();
   private readonly shelfItemsBySlug = new Map<string, ShelfItemCatalogSpec>();
+  private readonly rackModelsBySlug = new Map<string, RackModelSpec>();
 
   constructor(options: DeviceRegistryOptions = {}) {
     if (options.includeBuiltins ?? true) {
@@ -43,6 +46,9 @@ export class DeviceRegistry {
       }
       for (const item of BUILTIN_SHELF_ITEMS) {
         this.registerShelfItem(item);
+      }
+      for (const model of BUILTIN_RACK_MODELS) {
+        this.registerRackModel(model);
       }
     }
   }
@@ -71,6 +77,10 @@ export class DeviceRegistry {
     this.shelfItemsBySlug.set(item.slug, item);
   }
 
+  registerRackModel(model: RackModelSpec): void {
+    this.rackModelsBySlug.set(model.slug, model);
+  }
+
   getMetadata(slug: string): DeviceMetadata | undefined {
     return this.metadataBySlug.get(slug);
   }
@@ -95,6 +105,10 @@ export class DeviceRegistry {
     return this.shelfItemsBySlug.get(slug);
   }
 
+  getRackModel(slug: string): RackModelSpec | undefined {
+    return this.rackModelsBySlug.get(slug);
+  }
+
   listSlugs(): readonly string[] {
     const slugs = new Set<string>([...this.metadataBySlug.keys(), ...this.overlaysBySlug.keys()]);
     return [...slugs].sort();
@@ -114,6 +128,10 @@ export class DeviceRegistry {
 
   listShelfItemSlugs(): readonly string[] {
     return [...this.shelfItemsBySlug.keys()].sort();
+  }
+
+  listRackModelSlugs(): readonly string[] {
+    return [...this.rackModelsBySlug.keys()].sort();
   }
 }
 

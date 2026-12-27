@@ -33,6 +33,13 @@ export const MAX_PCIE_LANES = 16;
 export const MAX_SPEED_GBPS = 10_000;
 export const MAX_BANDWIDTH_GBPS = 10_000;
 export const MAX_POWER_WATTS = 100_000;
+export const MAX_RACK_DEPTH_MM = 2500;
+export const MAX_DEVICE_DEPTH_MM = 2500;
+export const MAX_SIDE_CLEARANCE_MM = 500;
+export const MAX_ENCLOSURE_FANS = 12;
+export const MAX_FAN_DIAMETER_MM = 250;
+export const MIN_FAN_DIAMETER_MM = 20;
+export const MAX_ENCLOSURE_LABEL_LEN = 64;
 
 export const ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
 export const PORT_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}(?:\/[a-zA-Z0-9_-]{1,64})?$/;

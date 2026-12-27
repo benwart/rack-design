@@ -10,6 +10,7 @@ import {
   parseDocument,
   type YAMLMap,
 } from "yaml";
+import { BUILTIN_RACK_MODELS } from "../registry/rack-models.js";
 import {
   CABLE_TYPES,
   CLEAR_OPENING_MM,
@@ -36,6 +37,12 @@ import type {
   DriveBaySlotSpec,
   DriveInterface,
   DriveMediaType,
+  EnclosureFanAirflow,
+  EnclosureFanPlacement,
+  EnclosureFanSpec,
+  EnclosureHingeSide,
+  EnclosureMaterial,
+  EnclosurePanelSpec,
   ExitDirection,
   InlineDriveSpec,
   InstalledCardSpec,
@@ -49,6 +56,8 @@ import type {
   PortConnector,
   PortCoord,
   PortRef,
+  RackEnclosureSpec,
+  RackFinish,
   RackShelfMountStyle,
   RackShelfSpec,
   RackShelfSupportDirection,
@@ -57,6 +66,7 @@ import type {
   RackWidthMm,
   ShelfItemSpec,
   ViewFace,
+  ViewMode,
 } from "../types.js";
 import {
   FORBIDDEN_KEYS,
@@ -71,8 +81,12 @@ import {
   MAX_BANDWIDTH_GBPS,
   MAX_CABLES,
   MAX_CARD_PORTS,
+  MAX_DEVICE_DEPTH_MM,
   MAX_DEVICES,
   MAX_DRIVE_BAYS,
+  MAX_ENCLOSURE_FANS,
+  MAX_ENCLOSURE_LABEL_LEN,
+  MAX_FAN_DIAMETER_MM,
   MAX_HARDWARE,
   MAX_INSTALLED_CARDS,
   MAX_INSTALLED_MODULES,
@@ -85,15 +99,18 @@ import {
   MAX_PCIE_LANES,
   MAX_PCIE_SLOTS,
   MAX_POWER_WATTS,
+  MAX_RACK_DEPTH_MM,
   MAX_SHELF_CLEARANCE_U,
   MAX_SHELF_DECK_THICKNESS_MM,
   MAX_SHELF_ITEM_DIMENSION_MM,
   MAX_SHELF_ITEM_PORTS,
   MAX_SHELF_ITEMS,
   MAX_SHELF_LOAD_KG,
+  MAX_SIDE_CLEARANCE_MM,
   MAX_SPEED_GBPS,
   MAX_YAML_ALIAS_COUNT,
   MAX_YAML_BYTES,
+  MIN_FAN_DIAMETER_MM,
   utf8ByteLength,
   validateImageHref,
   validateSchemaVersion,
@@ -124,6 +141,41 @@ export interface ParseRackResult {
 const VALID_CABLE_TYPES: ReadonlySet<string> = new Set(CABLE_TYPES);
 const VALID_CATEGORIES: ReadonlySet<string> = new Set(["data", "power", "av"]);
 const VALID_FACES: ReadonlySet<string> = new Set(["front", "rear"]);
+const VALID_VIEW_MODES: ReadonlySet<string> = new Set([
+  "front",
+  "rear",
+  "left",
+  "right",
+  "side-by-side",
+  "4-wide",
+  "2x2",
+]);
+const VALID_RACK_FINISHES: ReadonlySet<string> = new Set([
+  "matte-black",
+  "powder-coated",
+  "anodized-silver",
+  "brushed-aluminum",
+  "raw-steel",
+  "white",
+]);
+const VALID_ENCLOSURE_MATERIALS: ReadonlySet<string> = new Set([
+  "open",
+  "solid",
+  "mesh",
+  "perforated",
+  "glass",
+  "acrylic",
+]);
+const VALID_FAN_PLACEMENTS: ReadonlySet<string> = new Set([
+  "top",
+  "bottom",
+  "center",
+  "front",
+  "rear",
+  "distributed",
+]);
+const VALID_FAN_AIRFLOWS: ReadonlySet<string> = new Set(["intake", "exhaust"]);
+const VALID_HINGE_SIDES: ReadonlySet<string> = new Set(["left", "right", "split"]);
 const VALID_HW_FACES: ReadonlySet<string> = new Set(["front", "rear", "both"]);
 const VALID_SIDES: ReadonlySet<string> = new Set(["left", "right", "both", "top", "bottom"]);
 const VALID_EXIT_DIRS: ReadonlySet<string> = new Set(["up", "down", "left", "right", "out"]);
@@ -2406,6 +2458,14 @@ function parseDevices(
       }
     }
 
+    const depthMm = readBoundedPositiveNumber(
+      ctx,
+      item,
+      ["depthMm", "depth_mm"],
+      MAX_DEVICE_DEPTH_MM,
+      "INVALID_DEVICE_DEPTH",
+    );
+
     const alignField = readString(ctx, item, ["align"]);
     let align: DeviceHorizontalAlign | undefined;
     if (alignField.value !== undefined) {
@@ -2463,6 +2523,7 @@ function parseDevices(
         face,
         ...(isFullDepth !== undefined ? { isFullDepth } : {}),
         ...(widthMm !== undefined ? { widthMm } : {}),
+        ...(depthMm !== undefined ? { depthMm } : {}),
         ...(align !== undefined ? { align } : {}),
         ...(xOffsetMm !== undefined ? { xOffsetMm } : {}),
         ...(mountKit !== undefined ? { mountKit } : {}),
@@ -2800,6 +2861,284 @@ function parseCables(ctx: ParseContext, seqNode: Node | undefined): CableSpec[] 
   return cables;
 }
 
+function normalizeEnclosureMaterial(raw: string): EnclosureMaterial | undefined {
+  if (raw === "none") {
+    return "open";
+  }
+  if (VALID_ENCLOSURE_MATERIALS.has(raw)) {
+    return raw as EnclosureMaterial;
+  }
+  return undefined;
+}
+
+function parseEnclosureFans(
+  ctx: ParseContext,
+  node: Node | undefined,
+): EnclosureFanSpec | undefined {
+  if (!node) {
+    return undefined;
+  }
+  if (!isMap(node)) {
+    addError(ctx, "INVALID_TYPE", "Field 'fans' must be a mapping", node);
+    return undefined;
+  }
+
+  const countField = readNumber(ctx, node, ["count"], true);
+  let count: number | undefined;
+  if (countField.value !== undefined) {
+    if (
+      Number.isInteger(countField.value) &&
+      countField.value >= 1 &&
+      countField.value <= MAX_ENCLOSURE_FANS
+    ) {
+      count = countField.value;
+    } else {
+      addError(
+        ctx,
+        "INVALID_ENCLOSURE_FANS",
+        `Field 'fans.count' must be an integer between 1 and ${MAX_ENCLOSURE_FANS}, got ${countField.value}`,
+        countField.node,
+      );
+    }
+  }
+
+  const diameterField = readNumber(ctx, node, ["diameterMm", "diameter_mm"]);
+  let diameterMm: number | undefined;
+  if (diameterField.value !== undefined) {
+    if (
+      Number.isFinite(diameterField.value) &&
+      diameterField.value > MIN_FAN_DIAMETER_MM &&
+      diameterField.value <= MAX_FAN_DIAMETER_MM
+    ) {
+      diameterMm = diameterField.value;
+    } else {
+      addError(
+        ctx,
+        "INVALID_ENCLOSURE_FANS",
+        `Field 'fans.diameterMm' must be in (${MIN_FAN_DIAMETER_MM}, ${MAX_FAN_DIAMETER_MM}], got ${diameterField.value}`,
+        diameterField.node,
+      );
+    }
+  }
+
+  const placementField = readString(ctx, node, ["placement"]);
+  let placement: EnclosureFanPlacement | undefined;
+  if (placementField.value !== undefined) {
+    if (VALID_FAN_PLACEMENTS.has(placementField.value)) {
+      placement = placementField.value as EnclosureFanPlacement;
+    } else {
+      addError(
+        ctx,
+        "INVALID_ENCLOSURE_FAN_PLACEMENT",
+        `Invalid fan placement '${placementField.value}'`,
+        placementField.node,
+      );
+    }
+  }
+
+  const airflowField = readString(ctx, node, ["airflow"]);
+  let airflow: EnclosureFanAirflow | undefined;
+  if (airflowField.value !== undefined) {
+    if (VALID_FAN_AIRFLOWS.has(airflowField.value)) {
+      airflow = airflowField.value as EnclosureFanAirflow;
+    } else {
+      addError(
+        ctx,
+        "INVALID_ENCLOSURE_FAN_AIRFLOW",
+        `Invalid fan airflow '${airflowField.value}'`,
+        airflowField.node,
+      );
+    }
+  }
+
+  if (count === undefined) {
+    return undefined;
+  }
+
+  return {
+    count,
+    ...(diameterMm !== undefined ? { diameterMm } : {}),
+    ...(placement !== undefined ? { placement } : {}),
+    ...(airflow !== undefined ? { airflow } : {}),
+  };
+}
+
+function parseEnclosurePanel(
+  ctx: ParseContext,
+  node: Node | undefined,
+  fieldName: string,
+): EnclosurePanelSpec | undefined {
+  if (!node) {
+    return undefined;
+  }
+  if (isScalar(node) && typeof node.value === "string") {
+    const material = normalizeEnclosureMaterial(node.value);
+    if (!material) {
+      addError(
+        ctx,
+        "INVALID_ENCLOSURE_MATERIAL",
+        `Invalid enclosure material '${node.value}' for '${fieldName}'`,
+        node,
+      );
+      return undefined;
+    }
+    return { material };
+  }
+  if (!isMap(node)) {
+    addError(
+      ctx,
+      "INVALID_TYPE",
+      `Field '${fieldName}' must be an enclosure material string or mapping`,
+      node,
+    );
+    return undefined;
+  }
+
+  const materialField = readString(ctx, node, ["material"], true);
+  let material: EnclosureMaterial | undefined;
+  if (materialField.value !== undefined) {
+    material = normalizeEnclosureMaterial(materialField.value);
+    if (!material) {
+      addError(
+        ctx,
+        "INVALID_ENCLOSURE_MATERIAL",
+        `Invalid enclosure material '${materialField.value}' for '${fieldName}'`,
+        materialField.node,
+      );
+    }
+  }
+
+  const color = validateOptionalColor(ctx, node, ["color"]);
+
+  const opacityField = readNumber(ctx, node, ["opacity"]);
+  let opacity: number | undefined;
+  if (opacityField.value !== undefined) {
+    if (Number.isFinite(opacityField.value) && opacityField.value > 0 && opacityField.value <= 1) {
+      opacity = opacityField.value;
+    } else {
+      addError(
+        ctx,
+        "INVALID_ENCLOSURE_OPACITY",
+        `Field '${fieldName}.opacity' must be in (0, 1], got ${opacityField.value}`,
+        opacityField.node,
+      );
+    }
+  }
+
+  const lockable = readBoolean(ctx, node, ["lockable"]).value;
+
+  const hingeField = readString(ctx, node, ["hingeSide", "hinge_side"]);
+  let hingeSide: EnclosureHingeSide | undefined;
+  if (hingeField.value !== undefined) {
+    if (VALID_HINGE_SIDES.has(hingeField.value)) {
+      hingeSide = hingeField.value as EnclosureHingeSide;
+    } else {
+      addError(
+        ctx,
+        "INVALID_ENCLOSURE_HINGE_SIDE",
+        `Invalid hingeSide '${hingeField.value}' for '${fieldName}'`,
+        hingeField.node,
+      );
+    }
+  }
+
+  const fans = parseEnclosureFans(ctx, getFieldNode(node, ["fans"]));
+
+  const labelField = readString(ctx, node, ["label"]);
+  let label: string | undefined;
+  if (labelField.value !== undefined) {
+    if (isValidSafeLabel(labelField.value, MAX_ENCLOSURE_LABEL_LEN)) {
+      label = labelField.value.trim();
+    } else {
+      addError(
+        ctx,
+        "INVALID_ENCLOSURE_LABEL",
+        `Enclosure label must be 1..${MAX_ENCLOSURE_LABEL_LEN} XML-safe characters without '<', '>', or control characters`,
+        labelField.node,
+      );
+    }
+  }
+
+  if (material === undefined) {
+    return undefined;
+  }
+
+  return {
+    material,
+    ...(color !== undefined ? { color } : {}),
+    ...(opacity !== undefined ? { opacity } : {}),
+    ...(lockable !== undefined ? { lockable } : {}),
+    ...(hingeSide !== undefined ? { hingeSide } : {}),
+    ...(fans !== undefined ? { fans } : {}),
+    ...(label !== undefined ? { label } : {}),
+  };
+}
+
+function parseEnclosure(ctx: ParseContext, node: Node | undefined): RackEnclosureSpec | undefined {
+  if (!node) {
+    return undefined;
+  }
+  if (!isMap(node)) {
+    addError(ctx, "INVALID_TYPE", "Field 'enclosure' must be a mapping", node);
+    return undefined;
+  }
+
+  const frontDoor = parseEnclosurePanel(
+    ctx,
+    getFieldNode(node, ["frontDoor", "front_door"]),
+    "frontDoor",
+  );
+  const rearDoor = parseEnclosurePanel(
+    ctx,
+    getFieldNode(node, ["rearDoor", "rear_door"]),
+    "rearDoor",
+  );
+  const leftPanel = parseEnclosurePanel(
+    ctx,
+    getFieldNode(node, ["leftPanel", "left_panel"]),
+    "leftPanel",
+  );
+  const rightPanel = parseEnclosurePanel(
+    ctx,
+    getFieldNode(node, ["rightPanel", "right_panel"]),
+    "rightPanel",
+  );
+  const topPanel = parseEnclosurePanel(
+    ctx,
+    getFieldNode(node, ["topPanel", "top_panel"]),
+    "topPanel",
+  );
+
+  return {
+    ...(frontDoor !== undefined ? { frontDoor } : {}),
+    ...(rearDoor !== undefined ? { rearDoor } : {}),
+    ...(leftPanel !== undefined ? { leftPanel } : {}),
+    ...(rightPanel !== undefined ? { rightPanel } : {}),
+    ...(topPanel !== undefined ? { topPanel } : {}),
+  };
+}
+
+function readSideClearanceMm(
+  ctx: ParseContext,
+  map: YAMLMap,
+  keys: readonly string[],
+): number | undefined {
+  const field = readNumber(ctx, map, keys);
+  if (field.value === undefined) {
+    return undefined;
+  }
+  if (field.value < 0 || field.value > MAX_SIDE_CLEARANCE_MM) {
+    addError(
+      ctx,
+      "INVALID_SIDE_CLEARANCE",
+      `Field '${keys[0]}' must be in [0, ${MAX_SIDE_CLEARANCE_MM}], got ${field.value}`,
+      field.node,
+    );
+    return undefined;
+  }
+  return field.value;
+}
+
 function parseRackV1(
   ctx: ParseContext,
   rootMap: YAMLMap,
@@ -2809,8 +3148,29 @@ function parseRackV1(
   const headerMap = isMap(rackSubNode) ? rackSubNode : rootMap;
 
   const name = readString(ctx, headerMap, ["name"]).value;
-  const uTotalField = readNumber(ctx, headerMap, ["uTotal", "u_total", "units"], true);
-  const uTotal = uTotalField.value ?? 42;
+  const modelField = readString(ctx, headerMap, ["model"]);
+  let model: string | undefined;
+  if (modelField.value !== undefined) {
+    if (isValidSlug(modelField.value)) {
+      model = modelField.value;
+    } else {
+      addError(
+        ctx,
+        "INVALID_SLUG",
+        `Invalid rack model slug '${modelField.value}'`,
+        modelField.node,
+      );
+    }
+  }
+  const builtinModel = model ? BUILTIN_RACK_MODELS.find((m) => m.slug === model) : undefined;
+
+  const uTotalField = readNumber(
+    ctx,
+    headerMap,
+    ["uTotal", "u_total", "uHeight", "u_height", "units"],
+    model === undefined,
+  );
+  const uTotal = uTotalField.value ?? builtinModel?.uHeight ?? 42;
   if (!Number.isInteger(uTotal) || uTotal < 1 || uTotal > 60) {
     addError(
       ctx,
@@ -2821,7 +3181,7 @@ function parseRackV1(
   }
 
   const widthField = readNumber(ctx, headerMap, ["widthMm", "width_mm", "width"]);
-  let widthMm: RackWidthMm = 600;
+  let widthMm: RackWidthMm = builtinModel?.widthMm ?? 600;
   if (widthField.value !== undefined) {
     if (widthField.value === 600 || widthField.value === 800) {
       widthMm = widthField.value;
@@ -2835,7 +3195,84 @@ function parseRackV1(
     }
   }
 
-  const depthMm = readNumber(ctx, headerMap, ["depthMm", "depth_mm", "depth"]).value;
+  const depthMm = readBoundedPositiveNumber(
+    ctx,
+    headerMap,
+    ["depthMm", "depth_mm", "depth"],
+    MAX_RACK_DEPTH_MM,
+    "INVALID_RACK_DEPTH",
+  );
+  const usableDepthNode = getFieldNode(headerMap, ["usableDepthMm", "usable_depth_mm"]);
+  const usableDepthMm = readBoundedPositiveNumber(
+    ctx,
+    headerMap,
+    ["usableDepthMm", "usable_depth_mm"],
+    MAX_RACK_DEPTH_MM,
+    "INVALID_USABLE_DEPTH",
+  );
+  const effectiveDepthMm = depthMm ?? builtinModel?.depthMm;
+  if (
+    usableDepthMm !== undefined &&
+    effectiveDepthMm !== undefined &&
+    usableDepthMm > effectiveDepthMm
+  ) {
+    addError(
+      ctx,
+      "INVALID_USABLE_DEPTH",
+      `usableDepthMm (${usableDepthMm}) cannot exceed outer depthMm (${effectiveDepthMm})`,
+      usableDepthNode ?? headerMap,
+    );
+  }
+
+  const sideCableClearanceMm = readSideClearanceMm(ctx, headerMap, [
+    "sideCableClearanceMm",
+    "side_cable_clearance_mm",
+  ]);
+  const leftCableClearanceMm = readSideClearanceMm(ctx, headerMap, [
+    "leftCableClearanceMm",
+    "left_cable_clearance_mm",
+  ]);
+  const rightCableClearanceMm = readSideClearanceMm(ctx, headerMap, [
+    "rightCableClearanceMm",
+    "right_cable_clearance_mm",
+  ]);
+
+  const color = validateOptionalColor(ctx, headerMap, ["color"]);
+
+  const finishField = readString(ctx, headerMap, ["finish"]);
+  let finish: RackFinish | undefined;
+  if (finishField.value !== undefined) {
+    if (VALID_RACK_FINISHES.has(finishField.value)) {
+      finish = finishField.value as RackFinish;
+    } else {
+      addError(
+        ctx,
+        "INVALID_RACK_FINISH",
+        `Invalid rack finish '${finishField.value}'`,
+        finishField.node,
+      );
+    }
+  }
+
+  const enclosureNode =
+    getFieldNode(headerMap, ["enclosure"]) ??
+    (headerMap !== rootMap ? getFieldNode(rootMap, ["enclosure"]) : undefined);
+  const enclosure = parseEnclosure(ctx, enclosureNode);
+
+  const viewField =
+    getFieldNode(headerMap, ["view"]) !== undefined
+      ? readString(ctx, headerMap, ["view"])
+      : headerMap !== rootMap
+        ? readString(ctx, rootMap, ["view"])
+        : {};
+  let view: ViewMode | undefined;
+  if (viewField.value !== undefined) {
+    if (VALID_VIEW_MODES.has(viewField.value)) {
+      view = viewField.value as ViewMode;
+    } else {
+      addError(ctx, "INVALID_VIEW_MODE", `Invalid view mode '${viewField.value}'`, viewField.node);
+    }
+  }
 
   const devices = parseDevices(ctx, getFieldNode(rootMap, ["devices"]), uTotal);
   const hardware = parseHardware(
@@ -2853,9 +3290,18 @@ function parseRackV1(
   return {
     schemaVersion,
     ...(name !== undefined ? { name } : {}),
+    ...(model !== undefined ? { model } : {}),
     uTotal,
     widthMm,
     ...(depthMm !== undefined ? { depthMm } : {}),
+    ...(usableDepthMm !== undefined ? { usableDepthMm } : {}),
+    ...(sideCableClearanceMm !== undefined ? { sideCableClearanceMm } : {}),
+    ...(leftCableClearanceMm !== undefined ? { leftCableClearanceMm } : {}),
+    ...(rightCableClearanceMm !== undefined ? { rightCableClearanceMm } : {}),
+    ...(color !== undefined ? { color } : {}),
+    ...(finish !== undefined ? { finish } : {}),
+    ...(enclosure !== undefined ? { enclosure } : {}),
+    ...(view !== undefined ? { view } : {}),
     devices,
     hardware,
     cables,

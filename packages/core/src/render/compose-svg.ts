@@ -1199,7 +1199,13 @@ export function composeRackSvg(
             offsetY: HEADER_HEIGHT_MM,
           },
         ]
-      : [{ face: view, offsetX: MARGIN_X_MM, offsetY: HEADER_HEIGHT_MM }];
+      : [
+          {
+            face: view === "rear" ? "rear" : "front",
+            offsetX: MARGIN_X_MM,
+            offsetY: HEADER_HEIGHT_MM,
+          },
+        ];
 
   const totalWidth =
     view === "side-by-side"
