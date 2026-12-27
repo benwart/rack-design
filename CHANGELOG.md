@@ -1,3 +1,16 @@
+## [1.7.0](https://github.com/benwart/rack-design/compare/v1.6.0...v1.7.0) (2026-12-27)
+
+### Features
+
+* **core:** add rack and component depth validation diagnostics ([61c527c](https://github.com/benwart/rack-design/commit/61c527ca98411f3260f4ee2023bb11c4c322e063c106c6bc47ce1e5bbbbc5989))
+* **core:** add side-elevation views, 4-wide/2x2 layouts, and top-z enclosure renderer ([643acf4](https://github.com/benwart/rack-design/commit/643acf4a9e3d7f79c36b6a962eb81a92e9cfcfac42927d4b822dc4edba571b3f))
+* **core:** add v1.1.0 rack enclosure schema, generic rack models, and device depth ([9c842bf](https://github.com/benwart/rack-design/commit/9c842bf816198eb0d9dbbe2fd2294874b2d5884421d3df39622bb95836dd7a9e))
+* **zensical:** add 4-wide/2x2 view modes and togglable panels/doors toolbar controls ([cc291e7](https://github.com/benwart/rack-design/commit/cc291e7b28ccd6bab62643da6183730ba796a1ed99dc6d3d6b3bb439b5b75c8f))
+
+### Bug Fixes
+
+* **core:** scope SVG element IDs per diagram to avoid multi-SVG duplicates ([c0b1edd](https://github.com/benwart/rack-design/commit/c0b1edd92d544260240e1ca17ef013e9d17fbdbf69c0dfe92791bc0639dce956))
+
 ## [1.6.0](https://github.com/benwart/rack-design/compare/v1.5.0...v1.6.0) (2026-12-27)
 
 ### Features
