@@ -11,6 +11,7 @@ import type {
   PcieSlotSpec,
   ViewFace,
 } from "../types.js";
+import { renderClippedFaceplateImage } from "./faceplate-image.js";
 import { fmtNum, sanitizeSvgId, svgEl } from "./svg-escape.js";
 
 function formatHeightLabel(height: PcieBracketHeight): string {
@@ -131,8 +132,23 @@ function renderInstalledCardBracket(
   deviceId: string,
   deviceLabel: string,
   installed: ResolvedInstalledCard,
+  face: ViewFace,
+  allowHttpsImages: boolean,
+  scopeId: string,
 ): string {
   const tooltip = formatInstalledCardTooltip(deviceLabel, installed);
+  const faceplateSvg = renderClippedFaceplateImage({
+    face,
+    ...(installed.imageHref !== undefined ? { imageHref: installed.imageHref } : {}),
+    ...(installed.rearImageHref !== undefined ? { rearImageHref: installed.rearImageHref } : {}),
+    allowHttpsImages,
+    clipIdSeed: `${scopeId}_cp_${deviceId}_${installed.card.slot}_${face}`,
+    xMm: installed.xMm,
+    yMm: installed.yMm,
+    widthMm: installed.widthMm,
+    heightMm: installed.heightMm,
+    rx: 1.6,
+  });
   const parts: string[] = [
     svgEl("rect", {
       x: fmtNum(installed.xMm),
@@ -146,8 +162,10 @@ function renderInstalledCardBracket(
     }),
   ];
 
-  // Accent mounting tab on one end of the PCIe bracket
-  if (installed.slotGeometry.orientation === "horizontal") {
+  if (faceplateSvg !== undefined) {
+    parts.push(faceplateSvg);
+  } else if (installed.slotGeometry.orientation === "horizontal") {
+    // Accent mounting tab on one end of the PCIe bracket
     parts.push(
       svgEl("rect", {
         x: fmtNum(installed.xMm + 1.2),
@@ -239,6 +257,8 @@ export interface RenderPcieSlotsParams {
   readonly deviceHeightMm: number;
   readonly pcieSlots: readonly PcieSlotSpec[];
   readonly resolveAddInCard: (slug: string) => AddInCardSpec | undefined;
+  readonly allowHttpsImages?: boolean;
+  readonly scopeId?: string;
 }
 
 export function renderPcieSlots(params: RenderPcieSlotsParams): string {
@@ -277,8 +297,19 @@ export function renderPcieSlots(params: RenderPcieSlotsParams): string {
       parts.push(renderEmptySlotBracket(params.device.id, params.deviceLabel, slotGeom));
     }
   }
+  const allowHttpsImages = params.allowHttpsImages ?? false;
+  const scopeId = params.scopeId ?? "rack";
   for (const card of installedCards) {
-    parts.push(renderInstalledCardBracket(params.device.id, params.deviceLabel, card));
+    parts.push(
+      renderInstalledCardBracket(
+        params.device.id,
+        params.deviceLabel,
+        card,
+        params.face,
+        allowHttpsImages,
+        scopeId,
+      ),
+    );
   }
 
   return svgEl(

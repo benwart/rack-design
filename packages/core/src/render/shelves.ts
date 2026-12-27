@@ -6,6 +6,7 @@ import {
 import { RAIL_WIDTH_MM } from "../registry/subwidth-layout.js";
 import { CLEAR_OPENING_MM, PANEL_WIDTH_MM, U_HEIGHT_MM } from "../standards.js";
 import type { DevicePlacement, ShelfItemCatalogSpec, ViewFace } from "../types.js";
+import { renderClippedFaceplateImage, resolveValidatedFaceplateHref } from "./faceplate-image.js";
 import { escapeXml, fmtNum, sanitizeSvgId, svgEl } from "./svg-escape.js";
 
 export function formatShelfTooltip(params: {
@@ -145,9 +146,23 @@ function renderShelfItem(
   deviceLabel: string,
   item: ResolvedShelfItem,
   face: ViewFace,
+  allowHttpsImages: boolean,
+  scopeId: string,
 ): string {
   const tooltip = formatShelfItemTooltip(deviceLabel, item);
   const hasPortsOnFace = item.ports.some((p) => p.face === face);
+  const faceplateSvg = renderClippedFaceplateImage({
+    face,
+    ...(item.imageHref !== undefined ? { imageHref: item.imageHref } : {}),
+    ...(item.rearImageHref !== undefined ? { rearImageHref: item.rearImageHref } : {}),
+    allowHttpsImages,
+    clipIdSeed: `${scopeId}_cs_${deviceId}_${item.item.id}_${face}`,
+    xMm: item.xMm,
+    yMm: item.yMm,
+    widthMm: item.widthMm,
+    heightMm: item.heightMm,
+    rx: 2.5,
+  });
   const parts: string[] = [
     svgEl("rect", {
       x: fmtNum(item.xMm),
@@ -159,39 +174,46 @@ function renderShelfItem(
       stroke: "var(--rack-shelf-item-stroke)",
       "stroke-width": 1.15,
     }),
-    // Crisp top bezel accent stripe
-    svgEl("rect", {
-      x: fmtNum(item.xMm + 2),
-      y: fmtNum(item.yMm + 1.5),
-      width: fmtNum(Math.max(2, item.widthMm - 4)),
-      height: 2,
-      rx: 0.8,
-      fill: "var(--rack-shelf-item-accent)",
-    }),
   ];
 
-  // Item label positioned clear of lower-half port icons
-  if (item.widthMm >= 32 && item.heightMm >= 16) {
-    const fontSize = Math.min(7.5, Math.max(5.8, item.heightMm * 0.19));
-    const labelY = hasPortsOnFace
-      ? item.yMm + Math.min(10.5, Math.max(7.5, item.heightMm * 0.25))
-      : item.yMm + item.heightMm / 2 + 0.8;
+  if (faceplateSvg !== undefined) {
+    parts.push(faceplateSvg);
+  } else {
+    // Crisp top bezel accent stripe
     parts.push(
-      svgEl(
-        "text",
-        {
-          x: fmtNum(item.xMm + item.widthMm / 2),
-          y: fmtNum(labelY),
-          "text-anchor": "middle",
-          "dominant-baseline": "central",
-          "font-size": fmtNum(fontSize),
-          "font-weight": "600",
-          fill: "var(--rack-shelf-item-text)",
-          "pointer-events": "none",
-        },
-        escapeXml(truncateLabel(item.name, item.widthMm - 10, fontSize)),
-      ),
+      svgEl("rect", {
+        x: fmtNum(item.xMm + 2),
+        y: fmtNum(item.yMm + 1.5),
+        width: fmtNum(Math.max(2, item.widthMm - 4)),
+        height: 2,
+        rx: 0.8,
+        fill: "var(--rack-shelf-item-accent)",
+      }),
     );
+
+    // Item label positioned clear of lower-half port icons
+    if (item.widthMm >= 32 && item.heightMm >= 16) {
+      const fontSize = Math.min(7.5, Math.max(5.8, item.heightMm * 0.19));
+      const labelY = hasPortsOnFace
+        ? item.yMm + Math.min(10.5, Math.max(7.5, item.heightMm * 0.25))
+        : item.yMm + item.heightMm / 2 + 0.8;
+      parts.push(
+        svgEl(
+          "text",
+          {
+            x: fmtNum(item.xMm + item.widthMm / 2),
+            y: fmtNum(labelY),
+            "text-anchor": "middle",
+            "dominant-baseline": "central",
+            "font-size": fmtNum(fontSize),
+            "font-weight": "600",
+            fill: "var(--rack-shelf-item-text)",
+            "pointer-events": "none",
+          },
+          escapeXml(truncateLabel(item.name, item.widthMm - 10, fontSize)),
+        ),
+      );
+    }
   }
 
   return svgEl(
@@ -217,10 +239,14 @@ export interface RenderRackShelfParams {
   readonly face: ViewFace;
   readonly shelfGeom: ShelfGeometry;
   readonly resolveShelfItem: (slug: string) => ShelfItemCatalogSpec | undefined;
+  readonly allowHttpsImages?: boolean;
+  readonly scopeId?: string;
 }
 
 export function renderRackShelf(params: RenderRackShelfParams): string {
   const { device, deviceLabel, face, shelfGeom, resolveShelfItem } = params;
+  const allowHttpsImages = params.allowHttpsImages ?? false;
+  const scopeId = params.scopeId ?? "rack";
   const items = resolveShelfItems({
     device,
     shelfGeom,
@@ -352,11 +378,19 @@ export function renderRackShelf(params: RenderRackShelfParams): string {
 
   // 4. Shelf items resting flush on top of the deck
   for (const item of items) {
-    const visibleOnFace = item.face === face || item.ports.some((p) => p.face === face);
+    const hasFaceImage =
+      resolveValidatedFaceplateHref({
+        face,
+        ...(item.imageHref !== undefined ? { imageHref: item.imageHref } : {}),
+        ...(item.rearImageHref !== undefined ? { rearImageHref: item.rearImageHref } : {}),
+        allowHttpsImages,
+      }) !== undefined;
+    const visibleOnFace =
+      item.face === face || hasFaceImage || item.ports.some((p) => p.face === face);
     if (!visibleOnFace) {
       continue;
     }
-    parts.push(renderShelfItem(device.id, deviceLabel, item, face));
+    parts.push(renderShelfItem(device.id, deviceLabel, item, face, allowHttpsImages, scopeId));
   }
 
   return svgEl(

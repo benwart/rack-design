@@ -44,6 +44,8 @@ export interface ResolvedShelfItem {
   readonly heightMm: number;
   readonly depthMm?: number;
   readonly weightKg?: number;
+  readonly imageHref?: string;
+  readonly rearImageHref?: string;
   /** Offset of item left edge inside [0, usableWidthMm]. */
   readonly xStartMm: number;
   /** Offset of item right edge inside [0, usableWidthMm]. */
@@ -138,6 +140,8 @@ export function resolveShelfItems(params: {
     readonly heightMm: number;
     readonly depthMm?: number;
     readonly weightKg?: number;
+    readonly imageHref?: string;
+    readonly rearImageHref?: string;
     readonly ports: readonly PortCoord[];
     readonly isAutoX: boolean;
   }
@@ -150,6 +154,8 @@ export function resolveShelfItems(params: {
     const heightMm = item.heightMm ?? catalog?.heightMm ?? 36;
     const depthMm = item.depthMm ?? catalog?.depthMm;
     const weightKg = item.weightKg ?? catalog?.weightKg;
+    const imageHref = item.imageHref ?? catalog?.imageHref;
+    const rearImageHref = item.rearImageHref ?? catalog?.rearImageHref;
     const ports = item.ports ?? catalog?.ports ?? [];
     const isAutoX = item.xOffsetMm === undefined && item.align === undefined;
     return {
@@ -161,6 +167,8 @@ export function resolveShelfItems(params: {
       heightMm,
       ...(depthMm !== undefined ? { depthMm } : {}),
       ...(weightKg !== undefined ? { weightKg } : {}),
+      ...(imageHref !== undefined ? { imageHref } : {}),
+      ...(rearImageHref !== undefined ? { rearImageHref } : {}),
       ports,
       isAutoX,
     };
@@ -231,6 +239,8 @@ export function resolveShelfItems(params: {
       heightMm: Number(entry.heightMm.toFixed(3)),
       ...(entry.depthMm !== undefined ? { depthMm: entry.depthMm } : {}),
       ...(entry.weightKg !== undefined ? { weightKg: entry.weightKg } : {}),
+      ...(entry.imageHref !== undefined ? { imageHref: entry.imageHref } : {}),
+      ...(entry.rearImageHref !== undefined ? { rearImageHref: entry.rearImageHref } : {}),
       xStartMm: Number(xStartMm.toFixed(3)),
       xEndMm: Number(xEndMm.toFixed(3)),
       xMm: Number(xMm.toFixed(3)),
@@ -256,6 +266,8 @@ export function resolveShelfItemPorts(
     byFace.set(coord.face, list);
   }
 
+  const padX = Math.min(4, resolvedItem.widthMm / 2);
+  const padY = Math.min(4, resolvedItem.heightMm / 2);
   const resolved: ResolvedPort[] = [];
   for (const [face, coords] of byFace.entries()) {
     const count = coords.length;
@@ -270,7 +282,8 @@ export function resolveShelfItemPorts(
         const localX =
           coord.dxMm !== undefined ? coord.dxMm : (coord.nx ?? 0.5) * resolvedItem.widthMm;
         xMm =
-          resolvedItem.xMm + Math.min(Math.max(localX, 6), Math.max(6, resolvedItem.widthMm - 6));
+          resolvedItem.xMm +
+          Math.min(Math.max(localX, padX), Math.max(padX, resolvedItem.widthMm - padX));
       } else {
         const margin = Math.min(20, resolvedItem.widthMm / (count + 1));
         const usable = Math.max(0, resolvedItem.widthMm - 2 * margin);
@@ -285,7 +298,8 @@ export function resolveShelfItemPorts(
         const localY =
           coord.dyMm !== undefined ? coord.dyMm : (coord.ny ?? 0.62) * resolvedItem.heightMm;
         yMm =
-          resolvedItem.yMm + Math.min(Math.max(localY, 6), Math.max(6, resolvedItem.heightMm - 6));
+          resolvedItem.yMm +
+          Math.min(Math.max(localY, padY), Math.max(padY, resolvedItem.heightMm - padY));
       } else {
         yMm = resolvedItem.yMm + Math.min(resolvedItem.heightMm - 7, resolvedItem.heightMm * 0.62);
       }

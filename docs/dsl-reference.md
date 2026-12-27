@@ -186,6 +186,9 @@ Devices can declare rear (or front) PCIe expansion slots via `pcieSlots` (or inh
 
 Installed card ports resolve automatically inside the card bracket and can be cabled via `deviceId:slotId/portId` (e.g. `srv-gpu:slot-3/sfp1`) or unqualified `deviceId:portId` when unambiguous, running through full connector, performance, and adapter validation.
 
+- **Custom faceplate images (`imageHref`, `rearImageHref`)**: Each `cards[]` entry (and catalog `AddInCardSpec`) accepts optional `imageHref` (`image_href`, `image`) and `rearImageHref` (`rear_image_href`, `rearImage`) raster paths (`.png`, `.jpg`, `.jpeg`, `.webp`; `https:` requires `allowHttpsImages`). Per-instance values override catalog defaults. When a validated image matches the rendered face, the renderer clips it to the card bracket bounds, suppresses the generic bracket accent/vent overlay, and draws ports on top.
+- **Per-port alignment (`dxMm` / `dyMm`, `nx` / `ny`)**: Card `ports[]` entries accept optional millimeter offsets (`dxMm`, `dyMm`) or normalized `[0..1]` coordinates (`nx`, `ny`) relative to the card bracket so ports align over custom faceplates; omitted coordinates fall back to auto-grid placement.
+
 Example (1U 10x 2.5" NVMe + 2U 12x 3.5" storage):
 
 ```yaml
@@ -454,6 +457,7 @@ Carrier trays and modular keystone patch panels declare up to **48** `moduleBays
 - **Dual-face module bays (`face: "both"`)**: A module bay can set `face: "front"`, `face: "rear"`, or `face: "both"`. Dual-face bays (such as keystone patch panels) render on both front and rear views and expose both front and rear module ports (for example, `pp-1:ks-1/front` and `pp-1:ks-1/rear`) without requiring a separate brush passthrough.
 - **Bay role & hot-swap metadata (`bayKind`, `hotSwappable`)**: Each entry in `moduleBays[]` accepts optional `bayKind` (`bay_kind`: `"interface"` \| `"psu"` \| `"fan"` \| `"storage"`, visual default `"interface"`) and `hotSwappable` (`hot_swappable`: `boolean`) to model rear hot-swap PSU bays, fan trays, storage canisters, or interface line-card slots with role-specific visuals and hover tooltips.
 - **Bay range shorthand (`bay` / `bays`)**: Installed module entries accept either a single bay ID (`bay: ks-1`) or an inclusive range string on `bay` or `bays` using full-prefix (`"ks-1..ks-12"`) or short-end (`"ks-1..12"`) syntax, including zero-padded IDs (`"bay-01..bay-04"`). `bay` and `bays` are mutually exclusive on the same entry, and ranges cannot be combined with `baySpan > 1`.
+- **Custom faceplate images & port alignment**: Each `modules[]` entry (and catalog `ModuleSpec`) accepts optional `imageHref` (`image_href`, `image`) and `rearImageHref` (`rear_image_href`, `rearImage`) raster paths (per-instance values override catalog defaults; `https:` gated by `allowHttpsImages`). When present for the active face, the clipped image replaces the generic accent stripe and text label while ports render on top using optional per-port `dxMm`/`dyMm` or normalized `nx`/`ny` coordinates (falling back to auto-layout when omitted).
 
 ```yaml
 devices:
@@ -523,7 +527,7 @@ Rack shelves model open 19" cantilever, four-post, or sliding shelves with botto
 - `shelf.usableWidthMm` — Usable interior deck width inside the `450.85 mm` 19" clear opening (default `440` mm).
 - `shelf.clearanceU` — Optional total headroom U above the shelf deck (defaults to `uHeight`). When set taller than `uHeight`, reserves those upper U-slots so other rack devices cannot collide into the shelf headroom.
 - `shelf.maxLoadKg` — Optional weight rating in kilograms.
-- `shelfItems[]` — Desktop devices resting flush on top of the shelf deck (`id`, `slug`, `name`, `widthMm`, `heightMm`, `depthMm`, `weightKg`, `align` or `xOffsetMm`, `face`, `ports`). When `align` and `xOffsetMm` are omitted, items auto-lay out side-by-side.
+- `shelfItems[]` — Desktop devices resting flush on top of the shelf deck (`id`, `slug`, `name`, `widthMm`, `heightMm`, `depthMm`, `weightKg`, `align` or `xOffsetMm`, `face`, `imageHref`, `rearImageHref`, `ports`). When `align` and `xOffsetMm` are omitted, items auto-lay out side-by-side. Catalog `ShelfItemCatalogSpec` entries may also provide `imageHref`/`rearImageHref`, with per-instance overrides; validated face-matched images render clipped to the item bounds with ports drawn on top at optional `dxMm`/`dyMm` or `nx`/`ny` coordinates (auto-laid out when omitted).
 - **Cableable Shelf Item Ports** — Ports on shelf items are addressed as `<shelfId>:<itemId>/<portId>` (for example, `shelf-2u:mini-tall/eth0`) and participate in full connector/performance/adapter validation and 2.5D routing.
 
 ```yaml

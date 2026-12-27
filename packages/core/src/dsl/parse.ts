@@ -1080,6 +1080,12 @@ function parseInstalledCards(
       MAX_POWER_WATTS,
       "INVALID_PERF_SPEC",
     );
+    const imageHref = validateOptionalImageHref(ctx, item, ["imageHref", "image_href", "image"]);
+    const rearImageHref = validateOptionalImageHref(ctx, item, [
+      "rearImageHref",
+      "rear_image_href",
+      "rearImage",
+    ]);
 
     const portsNode = getFieldNode(item, ["ports"]);
     let ports: PortCoord[] | undefined;
@@ -1106,6 +1112,8 @@ function parseInstalledCards(
         ...(lanes !== undefined ? { lanes } : {}),
         ...(pcieGen !== undefined ? { pcieGen } : {}),
         ...(powerWatts !== undefined ? { powerWatts } : {}),
+        ...(imageHref !== undefined ? { imageHref } : {}),
+        ...(rearImageHref !== undefined ? { rearImageHref } : {}),
         ...(ports !== undefined ? { ports } : {}),
         line: pos.line,
         column: pos.column,
@@ -2071,6 +2079,13 @@ function parseInstalledModules(
       }
     }
 
+    const imageHref = validateOptionalImageHref(ctx, item, ["imageHref", "image_href", "image"]);
+    const rearImageHref = validateOptionalImageHref(ctx, item, [
+      "rearImageHref",
+      "rear_image_href",
+      "rearImage",
+    ]);
+
     const portsNode = getFieldNode(item, ["ports"]);
     let ports: PortCoord[] | undefined;
     if (portsNode) {
@@ -2093,6 +2108,8 @@ function parseInstalledModules(
       ...(heightMm !== undefined ? { heightMm } : {}),
       ...(baySpan !== undefined ? { baySpan } : {}),
       ...(formFactor !== undefined ? { formFactor } : {}),
+      ...(imageHref !== undefined ? { imageHref } : {}),
+      ...(rearImageHref !== undefined ? { rearImageHref } : {}),
       ...(ports !== undefined ? { ports } : {}),
       line: pos.line,
       column: pos.column,
@@ -2414,6 +2431,13 @@ function parseShelfItems(
       }
     }
 
+    const imageHref = validateOptionalImageHref(ctx, item, ["imageHref", "image_href", "image"]);
+    const rearImageHref = validateOptionalImageHref(ctx, item, [
+      "rearImageHref",
+      "rear_image_href",
+      "rearImage",
+    ]);
+
     const portsNode = getFieldNode(item, ["ports"]);
     let ports: PortCoord[] | undefined;
     if (portsNode) {
@@ -2441,6 +2465,8 @@ function parseShelfItems(
         ...(align !== undefined ? { align } : {}),
         ...(xOffsetMm !== undefined ? { xOffsetMm } : {}),
         ...(face !== undefined ? { face } : {}),
+        ...(imageHref !== undefined ? { imageHref } : {}),
+        ...(rearImageHref !== undefined ? { rearImageHref } : {}),
         ...(ports !== undefined ? { ports } : {}),
         line: pos.line,
         column: pos.column,

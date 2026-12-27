@@ -49,6 +49,8 @@ export interface ResolvedInstalledCard {
   readonly lanes?: number;
   readonly pcieGen?: number;
   readonly powerWatts?: number;
+  readonly imageHref?: string;
+  readonly rearImageHref?: string;
   readonly xMm: number;
   readonly yMm: number;
   readonly widthMm: number;
@@ -167,6 +169,8 @@ export function resolveInstalledCards(params: {
     const lanes = card.lanes ?? catalog?.lanes;
     const pcieGen = card.pcieGen ?? catalog?.pcieGen;
     const powerWatts = card.powerWatts ?? catalog?.powerWatts;
+    const imageHref = card.imageHref ?? catalog?.imageHref;
+    const rearImageHref = card.rearImageHref ?? catalog?.rearImageHref;
     const ports = card.ports ?? catalog?.ports ?? [];
 
     const occupiedSlotIds: string[] = [slotGeom.slot.id];
@@ -199,6 +203,8 @@ export function resolveInstalledCards(params: {
       ...(lanes !== undefined ? { lanes } : {}),
       ...(pcieGen !== undefined ? { pcieGen } : {}),
       ...(powerWatts !== undefined ? { powerWatts } : {}),
+      ...(imageHref !== undefined ? { imageHref } : {}),
+      ...(rearImageHref !== undefined ? { rearImageHref } : {}),
       xMm: Number(xMm.toFixed(3)),
       yMm: Number(yMm.toFixed(3)),
       widthMm: Number(widthMm.toFixed(3)),
@@ -220,6 +226,8 @@ export function resolveCardPorts(
   }
 
   const slotGeom = installedCard.slotGeometry;
+  const padX = Math.min(4, installedCard.widthMm / 2);
+  const padY = Math.min(4, installedCard.heightMm / 2);
   const resolved: ResolvedPort[] = [];
 
   for (let i = 0; i < count; i++) {
@@ -234,7 +242,9 @@ export function resolveCardPorts(
     if (coord.dxMm !== undefined || coord.nx !== undefined) {
       const localX =
         coord.dxMm !== undefined ? coord.dxMm : (coord.nx ?? 0.5) * installedCard.widthMm;
-      xMm = installedCard.xMm + Math.min(Math.max(localX, 4), installedCard.widthMm - 4);
+      xMm =
+        installedCard.xMm +
+        Math.min(Math.max(localX, padX), Math.max(padX, installedCard.widthMm - padX));
     } else if (slotGeom.orientation === "horizontal") {
       const margin = Math.min(14, installedCard.widthMm / (count + 1));
       const usable = Math.max(0, installedCard.widthMm - 2 * margin);
@@ -249,7 +259,9 @@ export function resolveCardPorts(
     if (coord.dyMm !== undefined || coord.ny !== undefined) {
       const localY =
         coord.dyMm !== undefined ? coord.dyMm : (coord.ny ?? 0.5) * installedCard.heightMm;
-      yMm = installedCard.yMm + Math.min(Math.max(localY, 4), installedCard.heightMm - 4);
+      yMm =
+        installedCard.yMm +
+        Math.min(Math.max(localY, padY), Math.max(padY, installedCard.heightMm - padY));
     } else if (slotGeom.orientation === "vertical") {
       const margin = Math.min(18, installedCard.heightMm / (count + 1));
       const usable = Math.max(0, installedCard.heightMm - 2 * margin);

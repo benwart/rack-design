@@ -35,6 +35,8 @@ export interface ResolvedInstalledModule {
   readonly widthMm: number;
   readonly heightMm: number;
   readonly formFactor?: string;
+  readonly imageHref?: string;
+  readonly rearImageHref?: string;
   /** Rendered box coordinates inside the carrier tray. */
   readonly xMm: number;
   readonly yMm: number;
@@ -146,6 +148,8 @@ export function resolveInstalledModules(params: {
     const name = mod.name ?? catalog?.name ?? mod.slug ?? mod.bay;
     const baySpan = mod.baySpan ?? catalog?.baySpan ?? 1;
     const formFactor = mod.formFactor ?? catalog?.formFactor;
+    const imageHref = mod.imageHref ?? catalog?.imageHref;
+    const rearImageHref = mod.rearImageHref ?? catalog?.rearImageHref;
     const ports = mod.ports ?? catalog?.ports ?? [];
 
     const contiguous: ModuleBayGeometry[] = [bayGeom];
@@ -178,6 +182,8 @@ export function resolveInstalledModules(params: {
       widthMm: Number(widthMm.toFixed(3)),
       heightMm: Number(heightMm.toFixed(3)),
       ...(formFactor !== undefined ? { formFactor } : {}),
+      ...(imageHref !== undefined ? { imageHref } : {}),
+      ...(rearImageHref !== undefined ? { rearImageHref } : {}),
       xMm: Number(xMm.toFixed(3)),
       yMm: Number(yMm.toFixed(3)),
       renderWidthMm: Number(renderWidthMm.toFixed(3)),

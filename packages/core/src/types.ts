@@ -195,6 +195,8 @@ export interface AddInCardSpec {
   readonly lanes?: number;
   readonly pcieGen?: number;
   readonly powerWatts?: number;
+  readonly imageHref?: string;
+  readonly rearImageHref?: string;
   readonly ports: readonly PortCoord[];
 }
 
@@ -207,6 +209,8 @@ export interface InstalledCardSpec {
   readonly lanes?: number;
   readonly pcieGen?: number;
   readonly powerWatts?: number;
+  readonly imageHref?: string;
+  readonly rearImageHref?: string;
   readonly ports?: readonly PortCoord[];
   readonly line?: number;
   readonly column?: number;
@@ -248,6 +252,8 @@ export interface ModuleSpec {
   readonly heightMm?: number;
   readonly baySpan?: number;
   readonly formFactor?: string;
+  readonly imageHref?: string;
+  readonly rearImageHref?: string;
   readonly ports: readonly PortCoord[];
 }
 
@@ -259,6 +265,8 @@ export interface InstalledModuleSpec {
   readonly heightMm?: number;
   readonly baySpan?: number;
   readonly formFactor?: string;
+  readonly imageHref?: string;
+  readonly rearImageHref?: string;
   readonly ports?: readonly PortCoord[];
   readonly line?: number;
   readonly column?: number;
@@ -285,6 +293,8 @@ export interface ShelfItemCatalogSpec {
   readonly heightMm: number;
   readonly depthMm?: number;
   readonly weightKg?: number;
+  readonly imageHref?: string;
+  readonly rearImageHref?: string;
   readonly ports: readonly PortCoord[];
 }
 
@@ -299,6 +309,8 @@ export interface ShelfItemSpec {
   readonly align?: DeviceHorizontalAlign;
   readonly xOffsetMm?: number;
   readonly face?: ViewFace;
+  readonly imageHref?: string;
+  readonly rearImageHref?: string;
   readonly ports?: readonly PortCoord[];
   readonly line?: number;
   readonly column?: number;

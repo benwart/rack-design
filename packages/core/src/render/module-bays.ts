@@ -12,6 +12,7 @@ import type {
   ModuleSpec,
   ViewFace,
 } from "../types.js";
+import { renderClippedFaceplateImage } from "./faceplate-image.js";
 import { escapeXml, fmtNum, sanitizeSvgId, svgEl } from "./svg-escape.js";
 
 const BAY_KIND_LABELS: Readonly<Record<ModuleBayKind, string>> = {
@@ -303,11 +304,27 @@ function renderInstalledModule(
   deviceId: string,
   deviceLabel: string,
   installed: ResolvedInstalledModule,
+  face: ViewFace,
+  allowHttpsImages: boolean,
+  scopeId: string,
 ): string {
   const bay = installed.bayGeometry.bay;
   const bayKind = resolveBayKind(bay);
   const tooltip = formatInstalledModuleTooltip(deviceLabel, installed);
   const accentFill = bayKind === "psu" ? "var(--rack-port-power)" : "var(--rack-module-accent)";
+  const faceplateSvg = renderClippedFaceplateImage({
+    face,
+    ...(installed.imageHref !== undefined ? { imageHref: installed.imageHref } : {}),
+    ...(installed.rearImageHref !== undefined ? { rearImageHref: installed.rearImageHref } : {}),
+    allowHttpsImages,
+    clipIdSeed: `${scopeId}_cm_${deviceId}_${installed.module.bay}_${face}`,
+    xMm: installed.xMm,
+    yMm: installed.yMm,
+    widthMm: installed.renderWidthMm,
+    heightMm: installed.renderHeightMm,
+    rx: 2,
+  });
+
   const parts: string[] = [
     svgEl("rect", {
       x: fmtNum(installed.xMm),
@@ -319,63 +336,70 @@ function renderInstalledModule(
       stroke: "var(--rack-module-stroke)",
       "stroke-width": 1.1,
     }),
-    svgEl("rect", {
-      x: fmtNum(installed.xMm + 1.5),
-      y: fmtNum(installed.yMm + 1.5),
-      width: fmtNum(Math.max(2, installed.renderWidthMm - 3)),
-      height: 2.2,
-      rx: 0.8,
-      fill: accentFill,
-    }),
   ];
 
-  const roleSvg = renderBayRoleVisuals({
-    bayKind,
-    xMm: installed.xMm,
-    yMm: installed.yMm,
-    widthMm: installed.renderWidthMm,
-    heightMm: installed.renderHeightMm,
-    populated: true,
-  });
-  if (roleSvg.length > 0) {
-    parts.push(roleSvg);
-  }
+  if (faceplateSvg !== undefined) {
+    parts.push(faceplateSvg);
+  } else {
+    parts.push(
+      svgEl("rect", {
+        x: fmtNum(installed.xMm + 1.5),
+        y: fmtNum(installed.yMm + 1.5),
+        width: fmtNum(Math.max(2, installed.renderWidthMm - 3)),
+        height: 2.2,
+        rx: 0.8,
+        fill: accentFill,
+      }),
+    );
 
-  if (bay.hotSwappable) {
-    const hsBadge = renderHotSwapBadge({
+    const roleSvg = renderBayRoleVisuals({
+      bayKind,
       xMm: installed.xMm,
       yMm: installed.yMm,
       widthMm: installed.renderWidthMm,
       heightMm: installed.renderHeightMm,
       populated: true,
     });
-    if (hsBadge.length > 0) {
-      parts.push(hsBadge);
+    if (roleSvg.length > 0) {
+      parts.push(roleSvg);
     }
-  }
 
-  if (installed.renderWidthMm >= 28 && installed.renderHeightMm >= 16) {
-    const fontSize = 6.2;
-    const labelY =
-      installed.ports.length > 0
-        ? installed.yMm + Math.min(9.5, installed.renderHeightMm * 0.28)
-        : installed.yMm + installed.renderHeightMm / 2 + 1;
-    parts.push(
-      svgEl(
-        "text",
-        {
-          x: fmtNum(installed.xMm + installed.renderWidthMm / 2),
-          y: fmtNum(labelY),
-          "text-anchor": "middle",
-          "dominant-baseline": "central",
-          "font-size": fmtNum(fontSize),
-          "font-weight": "600",
-          fill: "var(--rack-module-text)",
-          "pointer-events": "none",
-        },
-        escapeXml(truncateLabel(installed.name, installed.renderWidthMm - 8, fontSize)),
-      ),
-    );
+    if (bay.hotSwappable) {
+      const hsBadge = renderHotSwapBadge({
+        xMm: installed.xMm,
+        yMm: installed.yMm,
+        widthMm: installed.renderWidthMm,
+        heightMm: installed.renderHeightMm,
+        populated: true,
+      });
+      if (hsBadge.length > 0) {
+        parts.push(hsBadge);
+      }
+    }
+
+    if (installed.renderWidthMm >= 28 && installed.renderHeightMm >= 16) {
+      const fontSize = 6.2;
+      const labelY =
+        installed.ports.length > 0
+          ? installed.yMm + Math.min(9.5, installed.renderHeightMm * 0.28)
+          : installed.yMm + installed.renderHeightMm / 2 + 1;
+      parts.push(
+        svgEl(
+          "text",
+          {
+            x: fmtNum(installed.xMm + installed.renderWidthMm / 2),
+            y: fmtNum(labelY),
+            "text-anchor": "middle",
+            "dominant-baseline": "central",
+            "font-size": fmtNum(fontSize),
+            "font-weight": "600",
+            fill: "var(--rack-module-text)",
+            "pointer-events": "none",
+          },
+          escapeXml(truncateLabel(installed.name, installed.renderWidthMm - 8, fontSize)),
+        ),
+      );
+    }
   }
 
   return svgEl(
@@ -407,6 +431,8 @@ export interface RenderModuleBaysParams {
   readonly deviceHeightMm: number;
   readonly moduleBays: readonly ModuleBaySpec[];
   readonly resolveModule: (slug: string) => ModuleSpec | undefined;
+  readonly allowHttpsImages?: boolean;
+  readonly scopeId?: string;
 }
 
 export function renderModuleBays(params: RenderModuleBaysParams): string {
@@ -447,8 +473,19 @@ export function renderModuleBays(params: RenderModuleBaysParams): string {
       parts.push(renderEmptyModuleBay(params.device.id, params.deviceLabel, bayGeom));
     }
   }
+  const allowHttpsImages = params.allowHttpsImages ?? false;
+  const scopeId = params.scopeId ?? "rack";
   for (const mod of installedModules) {
-    parts.push(renderInstalledModule(params.device.id, params.deviceLabel, mod));
+    parts.push(
+      renderInstalledModule(
+        params.device.id,
+        params.deviceLabel,
+        mod,
+        params.face,
+        allowHttpsImages,
+        scopeId,
+      ),
+    );
   }
 
   return svgEl(

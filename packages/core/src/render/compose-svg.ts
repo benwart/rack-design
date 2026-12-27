@@ -642,6 +642,8 @@ function renderDeviceOnFace(
         face,
         shelfGeom: resolvedShelfGeom,
         resolveShelfItem,
+        allowHttpsImages,
+        scopeId,
       }),
     );
 
@@ -751,6 +753,8 @@ function renderDeviceOnFace(
       deviceHeightMm: heightMm,
       pcieSlots: resolvedPcieSlots,
       resolveAddInCard,
+      allowHttpsImages,
+      scopeId,
     });
     if (pcieSvg.length > 0) {
       parts.push(pcieSvg);
@@ -769,6 +773,8 @@ function renderDeviceOnFace(
       deviceHeightMm: heightMm,
       moduleBays: resolvedModuleBays,
       resolveModule,
+      allowHttpsImages,
+      scopeId,
     });
     if (modSvg.length > 0) {
       parts.push(modSvg);
