@@ -13,6 +13,7 @@ import {
 import { formatPortTooltip, portHitBox } from "../../src/render/port-icons.js";
 import { CABLE_DEFAULTS, CABLE_TYPES } from "../../src/standards.js";
 import type {
+  CableCatalogSpec,
   DeviceMetadata,
   RackSpec,
   RouteResult,
@@ -669,7 +670,7 @@ function rgbToHueDeg(hex: string): number {
 }
 
 describe("even-Lab theme palette contrast & hue distinctness", () => {
-  it("achieves >= 4.5:1 WCAG 2.1 contrast for all 14 cable types in both dark and light themes", () => {
+  it("achieves >= 4.5:1 WCAG 2.1 contrast for all 15 cable types in both dark and light themes", () => {
     for (const mode of ["light", "dark"] as const) {
       const theme = THEME_PALETTE[mode];
       for (const cableType of CABLE_TYPES) {
@@ -731,7 +732,7 @@ describe("even-Lab theme palette contrast & hue distinctness", () => {
     }
   });
 
-  it("assigns distinct evenly distributed hues across all 14 cable types", () => {
+  it("assigns distinct evenly distributed hues across all 15 cable types", () => {
     for (const mode of ["light", "dark"] as const) {
       const hues = CABLE_TYPES.map((t) => rgbToHueDeg(THEME_PALETTE[mode].cables[t])).sort(
         (a, b) => a - b,
@@ -1801,5 +1802,280 @@ describe("Wave 2A: 25G-400G, DC, coax glyphs, direction tooltips, bay roles & de
       svg.match(/<g[^>]*data-device-id="rd-sw-plain"[^>]*>([\s\S]*?)<\/g>/)?.[1] ?? "";
     const plainChassis = plainGroup.match(/<rect[^>]*>/)?.[0] ?? "";
     expect(plainChassis).not.toContain("data-tooltip=");
+  });
+});
+
+describe("Wave 2A (#5 & #6): DB9 glyph, serial-rs232 CSS vars, catalog & unidirectional tooltips", () => {
+  it("renders a distinct DE-9 DB9 SVG glyph with 9 pins + thumbscrews and 18x10 hit box", () => {
+    expect(portHitBox("db9")).toEqual({ width: 18, height: 10 });
+
+    const rack: RackSpec = {
+      name: "Serial Console Rack",
+      uTotal: 2,
+      widthMm: 600,
+      devices: [
+        {
+          id: "ups-1",
+          name: "Rack UPS",
+          uStart: 1,
+          uHeight: 2,
+          face: "front",
+          ports: [
+            { portId: "serial-1", face: "front", connector: "db9", dxMm: 60, dyMm: 44 },
+            { portId: "vga-1", face: "front", connector: "vga", dxMm: 120, dyMm: 44 },
+          ],
+        },
+      ],
+      hardware: [],
+      cables: [],
+    };
+
+    const ports = resolvePorts(rack);
+    const svg = composeRackSvg(rack, ports, { view: "front" });
+
+    const db9Group = svg.match(/<g[^>]*data-connector="db9"[^>]*>([\s\S]*?)<\/g>/)?.[1] ?? "";
+    const vgaGroup = svg.match(/<g[^>]*data-connector="vga"[^>]*>([\s\S]*?)<\/g>/)?.[1] ?? "";
+
+    // DE-9 trapezoid polygon + 2 thumbscrew circles + 9 pin circles (5 top + 4 bottom)
+    expect(db9Group).toContain("<polygon ");
+    expect((db9Group.match(/<circle /g) ?? []).length).toBe(11);
+    expect(db9Group).toContain('width="18" height="10"');
+    expect(db9Group).not.toEqual(vgaGroup);
+    expect(svg).toContain("Rack UPS \u2014 serial-1 (DB9, front)");
+  });
+
+  it("emits serial-rs232 light/dark CSS variables and uses var(--rack-cable-serial-rs232)", () => {
+    const rack: RackSpec = {
+      name: "RS-232 Theme Rack",
+      uTotal: 2,
+      widthMm: 600,
+      devices: [
+        {
+          id: "host-1",
+          name: "Console Host",
+          uStart: 2,
+          uHeight: 1,
+          face: "front",
+          ports: [{ portId: "usbc-1", face: "front", connector: "usb-c", dxMm: 60, dyMm: 22 }],
+        },
+        {
+          id: "ups-1",
+          name: "Rack UPS",
+          uStart: 1,
+          uHeight: 1,
+          face: "front",
+          ports: [{ portId: "db9-1", face: "front", connector: "db9", dxMm: 60, dyMm: 22 }],
+        },
+      ],
+      hardware: [],
+      cables: [
+        {
+          id: "c-serial",
+          slug: "generic-usb-c-to-db9-serial-1.8m",
+          from: { deviceId: "host-1", portId: "usbc-1" },
+          to: { deviceId: "ups-1", portId: "db9-1" },
+          label: "UPS Serial",
+        },
+      ],
+    };
+
+    const ports = resolvePorts(rack);
+    const routeResult: RouteResult = {
+      segments: [
+        {
+          cableId: "c-serial",
+          face: "front",
+          category: "data",
+          color: CABLE_DEFAULTS["serial-rs232"].defaultColor,
+          odMm: 4.5,
+          svgPathD: "M 100 30 L 100 70",
+          portalMarkers: [],
+          label: "UPS Serial",
+        },
+      ],
+      diagnostics: [],
+      channelFills: [],
+    };
+
+    const svg = composeRackSvg(rack, ports, { view: "front", routeResult });
+
+    expect(svg).toContain(
+      `--rack-cable-serial-rs232: ${THEME_PALETTE.light.cables["serial-rs232"]};`,
+    );
+    expect(svg).toContain(
+      `--rack-cable-serial-rs232: ${THEME_PALETTE.dark.cables["serial-rs232"]};`,
+    );
+    expect(svg).toContain('stroke="var(--rack-cable-serial-rs232, #006735)"');
+    // Built-in catalog fallback (without explicit options.resolveCable)
+    expect(svg).toContain('data-cable-slug="generic-usb-c-to-db9-serial-1.8m"');
+    expect(svg).toContain(
+      'data-tooltip="UPS Serial \u2022 USB-C to DB9 RS-232 Serial Cable (1.8m) \u2022 1.8m"',
+    );
+  });
+
+  it("renders catalog cable name, length, data-cable-slug, and unidirectional tooltip/attribute", () => {
+    const customCatalog: CableCatalogSpec = {
+      slug: "custom-dac-10g-2m",
+      name: "Custom 10G Twinax DAC",
+      manufacturer: "Acme",
+      type: "dac-twinax",
+      lengthM: 2,
+      fromConnector: "sfp+",
+      toConnector: "sfp+",
+      odMm: 6.0,
+      minBendRadiusMm: 30,
+      unidirectional: false,
+    };
+
+    const rack: RackSpec = {
+      name: "Catalog & Unidirectional Rack",
+      uTotal: 3,
+      widthMm: 600,
+      devices: [
+        {
+          id: "src-1",
+          name: "Source Node",
+          uStart: 3,
+          uHeight: 1,
+          face: "front",
+          ports: [
+            {
+              portId: "hdmi-out",
+              face: "front",
+              connector: "hdmi",
+              category: "av",
+              direction: "output",
+              dxMm: 60,
+              dyMm: 22,
+            },
+            {
+              portId: "sfp-1",
+              face: "front",
+              connector: "sfp+",
+              category: "data",
+              dxMm: 100,
+              dyMm: 22,
+            },
+          ],
+        },
+        {
+          id: "dst-1",
+          name: "Sink Node",
+          uStart: 1,
+          uHeight: 1,
+          face: "front",
+          ports: [
+            {
+              portId: "hdmi-in",
+              face: "front",
+              connector: "hdmi",
+              category: "av",
+              direction: "input",
+              dxMm: 60,
+              dyMm: 22,
+            },
+            {
+              portId: "sfp-1",
+              face: "front",
+              connector: "sfp+",
+              category: "data",
+              dxMm: 100,
+              dyMm: 22,
+            },
+          ],
+        },
+      ],
+      hardware: [],
+      cables: [
+        {
+          id: "c-hdmi-aoc",
+          slug: "generic-hdmi-aoc-5m",
+          from: { deviceId: "src-1", portId: "hdmi-out" },
+          to: { deviceId: "dst-1", portId: "hdmi-in" },
+          label: "KVM Video",
+        },
+        {
+          id: "c-custom-dac",
+          slug: "custom-dac-10g-2m",
+          from: { deviceId: "src-1", portId: "sfp-1" },
+          to: { deviceId: "dst-1", portId: "sfp-1" },
+          label: "Uplink DAC",
+        },
+      ],
+    };
+
+    const ports = resolvePorts(rack);
+    const routeResult: RouteResult = {
+      segments: [
+        {
+          cableId: "c-hdmi-aoc",
+          face: "front",
+          category: "av",
+          color: CABLE_DEFAULTS.hdmi.defaultColor,
+          odMm: 4.5,
+          svgPathD: "M 100 30 L 100 110",
+          portalMarkers: [],
+          label: "KVM Video",
+        },
+        {
+          cableId: "c-custom-dac",
+          face: "front",
+          category: "data",
+          color: CABLE_DEFAULTS["dac-twinax"].defaultColor,
+          odMm: 6.0,
+          svgPathD: "M 140 30 L 140 110",
+          portalMarkers: [],
+          label: "Uplink DAC",
+        },
+      ],
+      diagnostics: [],
+      channelFills: [],
+    };
+
+    const resolveCable = (slug: string): CableCatalogSpec | undefined =>
+      slug === customCatalog.slug
+        ? customCatalog
+        : slug === "generic-hdmi-aoc-5m"
+          ? {
+              slug: "generic-hdmi-aoc-5m",
+              name: "HDMI 2.1 Active Optical Cable (5m)",
+              manufacturer: "Generic",
+              type: "hdmi",
+              lengthM: 5,
+              fromConnector: "hdmi",
+              toConnector: "hdmi",
+              odMm: 4.5,
+              minBendRadiusMm: 45,
+              unidirectional: true,
+              maxBandwidthGbps: 48,
+            }
+          : undefined;
+
+    const svg = composeRackSvg(rack, ports, {
+      view: "4-wide",
+      routeResult,
+      resolveCable,
+    });
+
+    // Built-in/resolved unidirectional catalog cable: tooltip + data attributes
+    expect(svg).toContain('data-cable-slug="generic-hdmi-aoc-5m"');
+    expect(svg).toContain('data-unidirectional="true"');
+    expect(svg).toContain(
+      'data-tooltip="KVM Video \u2022 HDMI 2.1 Active Optical Cable (5m) \u2022 5m \u2022 Unidirectional (source \u2192 sink)"',
+    );
+
+    // Custom catalog bidirectional cable: tooltip + data-cable-slug, no data-unidirectional
+    const dacGroup = svg.match(/<g[^>]*data-cable-id="rd-c-custom-dac"[^>]*>/)?.[0] ?? "";
+    expect(dacGroup).toContain('data-cable-slug="custom-dac-10g-2m"');
+    expect(dacGroup).not.toContain("data-unidirectional=");
+    expect(dacGroup).toContain('data-tooltip="Uplink DAC \u2022 Custom 10G Twinax DAC \u2022 2m"');
+
+    // Side-view consistency: custom catalog odMm (6.0 * 0.65 = 3.9) and attributes propagated
+    const sideDacGroup =
+      svg.match(
+        /<g[^>]*data-side-cable="true"[^>]*data-cable-id="rd-c-custom-dac"[^>]*>([\s\S]*?)<\/g>/,
+      )?.[0] ?? "";
+    expect(sideDacGroup).toContain('data-cable-slug="custom-dac-10g-2m"');
+    expect(sideDacGroup).toContain('stroke-width="3.9"');
   });
 });

@@ -1,5 +1,5 @@
 import { isValidColor, validateImageHref } from "../dsl/validators.js";
-import { resolveCableSpec } from "../registry/cables.js";
+import { type ResolvedCableSpec, resolveCableSpec } from "../registry/cables.js";
 import { moduleBayMatchesFace, resolveDeviceModuleBays } from "../registry/module-layout.js";
 import { resolveDevicePcieSlots } from "../registry/pcie-layout.js";
 import { resolveRackConfiguration } from "../registry/rack-models.js";
@@ -260,6 +260,7 @@ function resolveRouteResult(
         ? { resolveDeviceMetadata: options.resolveDeviceMetadata }
         : {}),
       ...(options.resolveRackModel ? { resolveRackModel: options.resolveRackModel } : {}),
+      ...(options.resolveCable ? { resolveCable: options.resolveCable } : {}),
     });
   }
   return undefined;
@@ -1094,19 +1095,25 @@ function renderPortalMarker(marker: PortalMarker, cableStroke: string): string {
   );
 }
 
-function formatCableTooltip(segment: RoutedSegment, cable?: CableSpec): string {
-  const base = segment.label ?? segment.cableId;
-  if (!cable) {
-    return base;
+function formatCableTooltip(
+  segment: RoutedSegment,
+  cable?: CableSpec,
+  resolved?: ResolvedCableSpec,
+): string {
+  const parts: string[] = [segment.label ?? segment.cableId];
+  if (resolved?.catalog) {
+    parts.push(`${resolved.catalog.name} \u2022 ${fmtNum(resolved.catalog.lengthM)}m`);
   }
-  const adapters: string[] = [];
-  if (cable.fromAdapter) {
-    adapters.push(`Adapter: ${formatAdapterSummary(cable.fromAdapter)}`);
+  if (resolved?.unidirectional) {
+    parts.push("Unidirectional (source \u2192 sink)");
   }
-  if (cable.toAdapter) {
-    adapters.push(`Adapter: ${formatAdapterSummary(cable.toAdapter)}`);
+  if (cable?.fromAdapter) {
+    parts.push(`Adapter: ${formatAdapterSummary(cable.fromAdapter)}`);
   }
-  return adapters.length > 0 ? `${base} \u2022 ${adapters.join(" \u2022 ")}` : base;
+  if (cable?.toAdapter) {
+    parts.push(`Adapter: ${formatAdapterSummary(cable.toAdapter)}`);
+  }
+  return parts.join(" \u2022 ");
 }
 
 function renderAdapterBadge(params: {
@@ -1183,6 +1190,7 @@ function renderCableSegment(
   segment: RoutedSegment,
   cable?: CableSpec,
   crossedLabelKeys: readonly string[] = [],
+  resolved?: ResolvedCableSpec,
 ): string {
   if (!isSafeSvgPathD(segment.svgPathD)) {
     return "";
@@ -1212,7 +1220,7 @@ function renderCableSegment(
     }),
   ];
 
-  const tooltipText = formatCableTooltip(segment, cable);
+  const tooltipText = formatCableTooltip(segment, cable, resolved);
   if (segment.label) {
     parts.push(svgEl("title", {}, escapeXml(tooltipText)));
   }
@@ -1226,6 +1234,8 @@ function renderCableSegment(
     {
       "data-cable-id": sanitizeSvgId(segment.cableId),
       "data-cable-category": segment.category,
+      ...(cable?.slug ? { "data-cable-slug": cable.slug } : {}),
+      ...(resolved?.unidirectional ? { "data-unidirectional": "true" } : {}),
       ...(crossedLabelKeys.length > 0 ? { "data-crossed-labels": crossedLabelKeys.join(" ") } : {}),
       "data-tooltip": tooltipText,
     },
@@ -1483,6 +1493,7 @@ export function composeRackSvg(
         ...(routeResult ? { routeResult } : {}),
         resolveMetadata,
         resolveShelfItem,
+        ...(options.resolveCable ? { resolveCable: options.resolveCable } : {}),
         scopeId,
       });
       if (sideBuckets.devices.length > 0) {
@@ -1708,7 +1719,9 @@ export function composeRackSvg(
         const targetLayer = layerForCableCategory(seg.category);
         const bucket = segByLayer.get(targetLayer) ?? [];
         const crossedLabels = findCrossedPassthroughLabelKeys(rack, offset.face, seg);
-        bucket.push(renderCableSegment(seg, cablesById.get(seg.cableId), crossedLabels));
+        const cable = cablesById.get(seg.cableId);
+        const resolved = cable ? resolveCableSpec(cable, options.resolveCable) : undefined;
+        bucket.push(renderCableSegment(seg, cable, crossedLabels, resolved));
         segByLayer.set(targetLayer, bucket);
       }
     }

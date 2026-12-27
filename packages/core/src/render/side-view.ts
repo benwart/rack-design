@@ -1,5 +1,5 @@
 import { isValidColor } from "../dsl/validators.js";
-import { resolveCableSpec } from "../registry/cables.js";
+import { type ResolvedCableSpec, resolveCableSpec } from "../registry/cables.js";
 import type { ResolvedRackConfiguration } from "../registry/rack-models.js";
 import {
   computeShelfGeometry,
@@ -18,6 +18,7 @@ import {
   uToTopYMm,
 } from "../standards.js";
 import type {
+  CableCatalogSpec,
   CableCategory,
   CableManagementItem,
   CableSpec,
@@ -478,6 +479,7 @@ interface SideHorizontalSpan {
 
 interface PlannedSideCable {
   readonly cable: CableSpec;
+  readonly resolved: ResolvedCableSpec;
   readonly category: CableCategory;
   readonly color: string;
   readonly odMm: number;
@@ -598,16 +600,21 @@ function resolvePassthroughCorridor(params: {
   return { yMm: midY, key: `mid-${Math.round(midY)}` };
 }
 
-function formatSideCableTooltip(cable: CableSpec): string {
-  const base = cable.label ?? cable.id;
-  const adapters: string[] = [];
+function formatSideCableTooltip(cable: CableSpec, resolved?: ResolvedCableSpec): string {
+  const parts: string[] = [cable.label ?? cable.id];
+  if (resolved?.catalog) {
+    parts.push(`${resolved.catalog.name} \u2022 ${fmtNum(resolved.catalog.lengthM)}m`);
+  }
+  if (resolved?.unidirectional) {
+    parts.push("Unidirectional (source \u2192 sink)");
+  }
   if (cable.fromAdapter) {
-    adapters.push(`Adapter: ${formatAdapterSummary(cable.fromAdapter)}`);
+    parts.push(`Adapter: ${formatAdapterSummary(cable.fromAdapter)}`);
   }
   if (cable.toAdapter) {
-    adapters.push(`Adapter: ${formatAdapterSummary(cable.toAdapter)}`);
+    parts.push(`Adapter: ${formatAdapterSummary(cable.toAdapter)}`);
   }
-  return adapters.length > 0 ? `${base} \u2022 ${adapters.join(" \u2022 ")}` : base;
+  return parts.join(" \u2022 ");
 }
 
 function buildSideCablePolyline(params: {
@@ -666,8 +673,9 @@ function renderSideCables(params: {
   readonly routeResult?: RouteResult;
   readonly deviceSpans: ReadonlyMap<string, SideHorizontalSpan>;
   readonly shelfItemSpans: ReadonlyMap<string, SideHorizontalSpan>;
+  readonly resolveCable?: (slug: string) => CableCatalogSpec | undefined;
 }): { readonly data: string; readonly power: string; readonly av: string } {
-  const { rack, geom, ports, routeResult, deviceSpans, shelfItemSpans } = params;
+  const { rack, geom, ports, routeResult, deviceSpans, shelfItemSpans, resolveCable } = params;
   const portIndex = buildPortIndex(ports);
   const layout = buildRackLayout(rack, rack.hardware);
   const segmentsByCableId = new Map<string, RoutedSegment[]>();
@@ -698,7 +706,7 @@ function renderSideCables(params: {
       continue;
     }
 
-    const resolvedCable = resolveCableSpec(cable);
+    const resolvedCable = resolveCableSpec(cable, resolveCable);
     if (!resolvedCable) {
       continue;
     }
@@ -724,17 +732,11 @@ function renderSideCables(params: {
       continue;
     }
 
-    const odMm =
-      cable.odMm !== undefined && Number.isFinite(cable.odMm) && cable.odMm > 0
-        ? cable.odMm
-        : defaults.odMm;
-    const minBendRadiusMm =
-      cable.minBendRadiusMm !== undefined &&
-      Number.isFinite(cable.minBendRadiusMm) &&
-      cable.minBendRadiusMm > 0
-        ? cable.minBendRadiusMm
-        : defaults.minBendRadiusMm;
-    const rawColor = cable.color && isValidColor(cable.color) ? cable.color : defaults.defaultColor;
+    const odMm = resolvedCable.odMm;
+    const minBendRadiusMm = resolvedCable.minBendRadiusMm;
+    const rawColor = isValidColor(resolvedCable.color)
+      ? resolvedCable.color
+      : defaults.defaultColor;
     const color = resolveCableColorCss(rawColor);
 
     let passthroughY: number | undefined;
@@ -797,6 +799,7 @@ function renderSideCables(params: {
 
     visibleCables.push({
       cable,
+      resolved: resolvedCable,
       category,
       color,
       odMm,
@@ -876,7 +879,7 @@ function renderSideCables(params: {
 
     const coreWidth = Math.max(1.5, Math.min(10, planned.odMm * 0.65));
     const haloWidth = coreWidth + 2.6;
-    const tooltipText = formatSideCableTooltip(planned.cable);
+    const tooltipText = formatSideCableTooltip(planned.cable, planned.resolved);
 
     buckets[planned.category].push(
       svgEl(
@@ -886,6 +889,8 @@ function renderSideCables(params: {
           "data-side-face": geom.face,
           "data-cable-id": sanitizeSvgId(planned.cable.id),
           "data-cable-category": planned.category,
+          ...(planned.cable.slug ? { "data-cable-slug": planned.cable.slug } : {}),
+          ...(planned.resolved.unidirectional ? { "data-unidirectional": "true" } : {}),
           "data-tooltip": tooltipText,
         },
         [
@@ -925,10 +930,20 @@ export function renderSideViewContents(params: {
   readonly routeResult?: RouteResult;
   readonly resolveMetadata: (slug: string) => DeviceMetadata | undefined;
   readonly resolveShelfItem: (slug: string) => ShelfItemCatalogSpec | undefined;
+  readonly resolveCable?: (slug: string) => CableCatalogSpec | undefined;
   readonly scopeId?: string;
 }): SideViewRenderBuckets {
-  const { rack, config, face, ports, routeResult, resolveMetadata, resolveShelfItem, scopeId } =
-    params;
+  const {
+    rack,
+    config,
+    face,
+    ports,
+    routeResult,
+    resolveMetadata,
+    resolveShelfItem,
+    resolveCable,
+    scopeId,
+  } = params;
   const scopedId = (raw: string): string =>
     scopeId ? sanitizeSvgId(`${scopeId}_${raw}`) : sanitizeSvgId(raw);
   const geom = computeSideViewGeometry(config.depthMm, config.usableDepthMm, face);
@@ -1257,6 +1272,7 @@ export function renderSideViewContents(params: {
     ...(routeResult ? { routeResult } : {}),
     deviceSpans,
     shelfItemSpans,
+    ...(resolveCable ? { resolveCable } : {}),
   });
 
   return {

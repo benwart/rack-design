@@ -111,6 +111,8 @@ export function portHitBox(connector: PortConnector): { width: number; height: n
     case "vga":
     case "qsfp-dd":
       return { width: 20, height: 10 };
+    case "db9":
+      return { width: 18, height: 10 };
     case "qsfp":
     case "qsfp+":
     case "qsfp28":
@@ -345,6 +347,59 @@ function renderVgaShape(cx: number, cy: number, stroke: string): string {
       "stroke-width": 0.9,
       "stroke-dasharray": "0.9 1.1",
     }),
+  ].join("");
+}
+
+function renderDb9Shape(cx: number, cy: number, stroke: string): string {
+  // DE-9 2-row 9-pin D-sub trapezoid shell (5 top + 4 bottom pins) + mounting thumbscrews
+  const points = [
+    `${fmtNum(cx - 5.6)},${fmtNum(cy - 3.3)}`,
+    `${fmtNum(cx + 5.6)},${fmtNum(cy - 3.3)}`,
+    `${fmtNum(cx + 4.5)},${fmtNum(cy + 3.3)}`,
+    `${fmtNum(cx - 4.5)},${fmtNum(cy + 3.3)}`,
+  ].join(" ");
+  const topRowOffsets = [-3.2, -1.6, 0, 1.6, 3.2];
+  const bottomRowOffsets = [-2.4, -0.8, 0.8, 2.4];
+  return [
+    svgEl("circle", {
+      cx: fmtNum(cx - 7.4),
+      cy: fmtNum(cy),
+      r: 1.15,
+      fill: "var(--rack-port-fill)",
+      stroke,
+      "stroke-width": 0.8,
+    }),
+    svgEl("circle", {
+      cx: fmtNum(cx + 7.4),
+      cy: fmtNum(cy),
+      r: 1.15,
+      fill: "var(--rack-port-fill)",
+      stroke,
+      "stroke-width": 0.8,
+    }),
+    svgEl("polygon", {
+      points,
+      fill: "var(--rack-port-fill)",
+      stroke,
+      "stroke-width": 1.1,
+      "stroke-linejoin": "round",
+    }),
+    ...topRowOffsets.map((dx) =>
+      svgEl("circle", {
+        cx: fmtNum(cx + dx),
+        cy: fmtNum(cy - 1.1),
+        r: 0.48,
+        fill: stroke,
+      }),
+    ),
+    ...bottomRowOffsets.map((dx) =>
+      svgEl("circle", {
+        cx: fmtNum(cx + dx),
+        cy: fmtNum(cy + 1.1),
+        r: 0.48,
+        fill: stroke,
+      }),
+    ),
   ].join("");
 }
 
@@ -974,6 +1029,8 @@ function renderConnectorGeometry(
       return renderHdmiShape(cx, cy, stroke);
     case "vga":
       return renderVgaShape(cx, cy, stroke);
+    case "db9":
+      return renderDb9Shape(cx, cy, stroke);
     case "usb-a":
       return renderUsbAShape(cx, cy, stroke);
     case "usb-c":
