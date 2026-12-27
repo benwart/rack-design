@@ -1369,3 +1369,323 @@ cables:
     to: srv-tight:psu1
     label: Tight Rear Power
 ```
+
+## High-Speed 400G, Redundant DC Power & PTP Timing Rack
+
+This example combines high-speed optical and twinax uplinks (`sfp28`, `qsfp28`, `qsfp-dd` over `fiber-om3-om4` and `dac-twinax`), redundant DC power (`usp-rps` and `dc-barrel` over `power-dc`), PTPv2 GNSS timing (`sma` and `bnc` over `coax`), device-level `power` and thermal metadata, port `direction` (`input` / `output`), and rear hot-swap `psu` and `fan` module bays — rendering cleanly with **0 errors and 0 warnings**.
+
+```rack
+schemaVersion: "1.1.0"
+name: Enterprise Core & PTP Timing Rack (800mm)
+model: generic-open-cabinet
+uTotal: 10
+widthMm: 800
+depthMm: 1000
+devices:
+  - id: sw-spine
+    name: 400G Spine Aggregation Switch
+    uStart: 10
+    uHeight: 1
+    face: front
+    isFullDepth: true
+    depthMm: 450
+    power:
+      maxPowerWatts: 650
+      poeBudgetWatts: 0
+      psuCount: 2
+      psuRedundant: true
+      psuHotSwap: true
+      heatDissipationBtuHr: 2218
+      upsBatteryBackup: false
+    ports:
+      - portId: qsfpdd1
+        face: front
+        connector: qsfp-dd
+        category: data
+        direction: bidirectional
+        maxSpeedGbps: 400
+        dxMm: 360
+        dyMm: 22
+      - portId: qsfp28-1
+        face: front
+        connector: qsfp28
+        category: data
+        direction: bidirectional
+        maxSpeedGbps: 100
+        dxMm: 390
+        dyMm: 22
+      - portId: sfp28-1
+        face: front
+        connector: sfp28
+        category: data
+        direction: bidirectional
+        maxSpeedGbps: 25
+        dxMm: 420
+        dyMm: 22
+      - portId: rps-in
+        face: rear
+        connector: usp-rps
+        category: power
+        direction: input
+        maxPowerWatts: 950
+        dxMm: 380
+        dyMm: 22
+    moduleBays:
+      - id: psu-1
+        face: rear
+        bayKind: psu
+        hotSwappable: true
+        xOffsetMm: 18
+        yOffsetMm: 6
+        widthMm: 82
+        heightMm: 32
+        acceptedFormFactors: [psu-1u]
+      - id: psu-2
+        face: rear
+        bayKind: psu
+        hotSwappable: true
+        xOffsetMm: 108
+        yOffsetMm: 6
+        widthMm: 82
+        heightMm: 32
+        acceptedFormFactors: [psu-1u]
+      - id: fan-1
+        face: rear
+        bayKind: fan
+        hotSwappable: true
+        xOffsetMm: 204
+        yOffsetMm: 6
+        widthMm: 52
+        heightMm: 32
+        acceptedFormFactors: [fan-1u]
+      - id: fan-2
+        face: rear
+        bayKind: fan
+        hotSwappable: true
+        xOffsetMm: 262
+        yOffsetMm: 6
+        widthMm: 52
+        heightMm: 32
+        acceptedFormFactors: [fan-1u]
+  - id: sw-leaf
+    name: 25G/100G PoE Leaf Switch
+    uStart: 8
+    uHeight: 1
+    face: front
+    isFullDepth: true
+    depthMm: 400
+    power:
+      maxPowerWatts: 820
+      poeBudgetWatts: 720
+      psuCount: 2
+      psuRedundant: true
+      psuHotSwap: true
+      heatDissipationBtuHr: 2798
+      upsBatteryBackup: false
+    ports:
+      - portId: qsfp28-1
+        face: front
+        connector: qsfp28
+        category: data
+        direction: bidirectional
+        maxSpeedGbps: 100
+        dxMm: 390
+        dyMm: 22
+      - portId: sfp28-1
+        face: front
+        connector: sfp28
+        category: data
+        direction: bidirectional
+        maxSpeedGbps: 25
+        dxMm: 420
+        dyMm: 22
+      - portId: rps-in
+        face: rear
+        connector: usp-rps
+        category: power
+        direction: input
+        maxPowerWatts: 950
+        dxMm: 380
+        dyMm: 22
+  - id: ptp-gm
+    name: PTPv2 GNSS Grandmaster Clock
+    uStart: 6
+    uHeight: 1
+    face: front
+    isFullDepth: true
+    depthMm: 320
+    power:
+      maxPowerWatts: 45
+      psuCount: 2
+      psuRedundant: true
+      psuHotSwap: false
+      heatDissipationBtuHr: 154
+    ports:
+      - portId: gnss-in
+        face: front
+        connector: sma
+        category: data
+        direction: input
+        dxMm: 110
+        dyMm: 22
+      - portId: pps-out
+        face: front
+        connector: bnc
+        category: data
+        direction: output
+        dxMm: 145
+        dyMm: 22
+      - portId: sfp28-ptp
+        face: front
+        connector: sfp28
+        category: data
+        direction: bidirectional
+        maxSpeedGbps: 25
+        dxMm: 420
+        dyMm: 22
+      - portId: dc-in
+        face: rear
+        connector: dc-barrel
+        category: power
+        direction: input
+        maxPowerWatts: 60
+        dxMm: 390
+        dyMm: 22
+  - id: av-sync
+    name: Broadcast Sync & 400G Media Bridge
+    uStart: 4
+    uHeight: 1
+    face: front
+    isFullDepth: true
+    depthMm: 300
+    ports:
+      - portId: pps-in
+        face: front
+        connector: bnc
+        category: data
+        direction: input
+        dxMm: 145
+        dyMm: 22
+      - portId: qsfpdd-up
+        face: front
+        connector: qsfp-dd
+        category: data
+        direction: bidirectional
+        maxSpeedGbps: 400
+        dxMm: 360
+        dyMm: 22
+      - portId: dc-in
+        face: rear
+        connector: dc-barrel
+        category: power
+        direction: input
+        maxPowerWatts: 90
+        dxMm: 390
+        dyMm: 22
+  - id: rps-dc
+    name: Redundant DC Power Shelf (USP-RPS / 48V)
+    uStart: 2
+    uHeight: 1
+    face: rear
+    depthMm: 320
+    power:
+      maxPowerWatts: 1200
+      psuCount: 2
+      psuRedundant: true
+      psuHotSwap: true
+      heatDissipationBtuHr: 410
+      upsBatteryBackup: true
+    ports:
+      - portId: rps-out1
+        face: rear
+        connector: usp-rps
+        category: power
+        direction: output
+        maxPowerWatts: 950
+        dxMm: 120
+        dyMm: 22
+      - portId: rps-out2
+        face: rear
+        connector: usp-rps
+        category: power
+        direction: output
+        maxPowerWatts: 950
+        dxMm: 165
+        dyMm: 22
+      - portId: dc-out1
+        face: rear
+        connector: dc-barrel
+        category: power
+        direction: output
+        maxPowerWatts: 120
+        dxMm: 220
+        dyMm: 22
+      - portId: dc-out2
+        face: rear
+        connector: dc-barrel
+        category: power
+        direction: output
+        maxPowerWatts: 120
+        dxMm: 260
+        dyMm: 22
+hardware:
+  - id: vduct-front-l
+    kind: vertical-duct
+    face: front
+    side: left
+    areaMm2: 3600
+    label: Timing & Coax Duct
+  - id: vduct-front-r
+    kind: vertical-duct
+    face: front
+    side: right
+    areaMm2: 3600
+    label: High-Speed Fiber/DAC Duct
+  - id: vduct-rear-r
+    kind: vertical-duct
+    face: rear
+    side: right
+    areaMm2: 3600
+    label: DC Power Duct
+cables:
+  - id: c-400g-fiber
+    type: fiber-om3-om4
+    from: sw-spine:qsfpdd1
+    to: av-sync:qsfpdd-up
+    label: 400G QSFP-DD OM4
+  - id: c-100g-dac
+    type: dac-twinax
+    from: sw-spine:qsfp28-1
+    to: sw-leaf:qsfp28-1
+    label: 100G QSFP28 DAC
+  - id: c-25g-dac
+    type: dac-twinax
+    from: sw-leaf:sfp28-1
+    to: ptp-gm:sfp28-ptp
+    label: 25G SFP28 PTP
+  - id: c-1pps-coax
+    type: coax
+    from: ptp-gm:pps-out
+    to: av-sync:pps-in
+    label: 1PPS / 10MHz Coax
+  - id: c-rps-spine
+    type: power-dc
+    from: rps-dc:rps-out1
+    to: sw-spine:rps-in
+    label: Spine USP-RPS
+  - id: c-rps-leaf
+    type: power-dc
+    from: rps-dc:rps-out2
+    to: sw-leaf:rps-in
+    label: Leaf USP-RPS
+  - id: c-dc-ptp
+    type: power-dc
+    from: rps-dc:dc-out1
+    to: ptp-gm:dc-in
+    label: Grandmaster DC
+  - id: c-dc-av
+    type: power-dc
+    from: rps-dc:dc-out2
+    to: av-sync:dc-in
+    label: Media Bridge DC
+```

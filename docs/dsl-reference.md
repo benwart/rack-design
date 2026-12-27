@@ -45,7 +45,7 @@ depthMm: 1000
 | `finish` | `RackFinish` | No | Cabinet surface finish (`matte-black`, `powder-coated`, `anodized-silver`, `brushed-aluminum`, `raw-steel`, `white`) |
 | `enclosure` | `RackEnclosureSpec` | No | Per-face door and panel overrides (`frontDoor`, `rearDoor`, `leftPanel`, `rightPanel`, `topPanel`) |
 | `view` | `ViewMode` | No | Default initial view mode (`front`, `rear`, `left`, `right`, `side-by-side`, `4-wide`, `2x2`) |
-| `devices` | `DevicePlacement[]` | Yes | Front/rear mounted devices (each supports optional `depthMm`, `<= 2500`) |
+| `devices` | `DevicePlacement[]` | Yes | Front/rear mounted devices (each supports optional `depthMm` `<= 2500`, `power` metadata, `driveBays`, `pcieSlots`, `moduleBays`, `shelf`) |
 | `hardware` | `CableManagementItem[]` | No | Brush passthroughs, ducts, PDUs, velcro, CMA, lighting |
 | `cables` | `CableSpec[]` | No | Typed cable runs between `deviceId:portId` endpoints |
 
@@ -223,17 +223,66 @@ devices:
       media: hdd
 ```
 
+## Device Power & Thermal Metadata (`power`)
+
+Devices can declare optional chassis-level power, PoE, redundancy, thermal, and battery-backup metadata via `power`. Both `camelCase` and `snake_case` field names are accepted. When set on a device, the renderer displays a compact power/thermal summary in device hover tooltips on front, rear, and side views.
+
+| Field | YAML Alias | Type | Bounds | Description |
+| :--- | :--- | :--- | :---: | :--- |
+| `maxPowerWatts` | `max_power_watts` | `number` | `(0, 100000]` | Maximum device power draw in Watts |
+| `poeBudgetWatts` | `poe_budget_watts` | `number` | `[0, 100000]` | Total PoE output power budget in Watts (`0` for non-PoE) |
+| `psuCount` | `psu_count` | `integer` | `[1, 16]` | Number of power supply units |
+| `psuRedundant` | `psu_redundant` | `boolean` | — | Whether power supplies are N+1 / redundant |
+| `psuHotSwap` | `psu_hot_swap` | `boolean` | — | Whether power supplies are hot-swappable |
+| `heatDissipationBtuHr` | `heat_dissipation_btu_hr` | `number` | `[0, 500000]` | Maximum heat dissipation in BTU/hr |
+| `upsBatteryBackup` | `ups_battery_backup` | `boolean` | — | Whether the device provides internal UPS battery backup |
+
+```yaml
+devices:
+  - id: sw-spine
+    name: 400G Spine Switch
+    uStart: 10
+    uHeight: 1
+    face: front
+    isFullDepth: true
+    power:
+      maxPowerWatts: 650
+      poeBudgetWatts: 0
+      psuCount: 2
+      psuRedundant: true
+      psuHotSwap: true
+      heatDissipationBtuHr: 2218
+      upsBatteryBackup: false
+```
+
+Out-of-range numeric values emit `INVALID_POWER_SPEC`; non-mapping `power` blocks or non-boolean flags emit `INVALID_TYPE`.
+
 ## Port Performance & Cable Specs
 
-Custom device ports (`devices[].ports[]`) and built-in device templates support optional cable-compatibility and performance fields:
+Custom device ports (`devices[].ports[]`) and built-in device templates support optional connector, direction, cable-compatibility, and performance fields:
 
 | Field | YAML Alias | Type | Description |
 | :--- | :--- | :--- | :--- |
+| `connector` | — | `PortConnector` | Physical port connector type (see table below) |
+| `direction` | — | `"input" \| "output" \| "bidirectional"` | Optional signal or power flow direction (shown in port tooltips; invalid values emit `INVALID_PORT_DIRECTION`) |
 | `supportedCables` | `supported_cables` | `CableType[]` | Explicit allow-list of compatible cable types for this port |
-| `maxSpeedGbps` | `max_speed_gbps` | `number` | Maximum data link speed in Gbps (e.g. `1`, `10`, `100`) |
+| `maxSpeedGbps` | `max_speed_gbps` | `number` | Maximum data link speed in Gbps (e.g. `1`, `10`, `25`, `100`, `400`) |
 | `maxPowerWatts` | `max_power_watts` | `number` | Maximum electrical power rating in Watts (e.g. `750`, `1800`) |
 | `poeWatts` | `poe_watts` | `number` | PoE power budget in Watts (e.g. `30` for PoE+, `90` for PoE++) |
 | `maxBandwidthGbps` | `max_bandwidth_gbps` | `number` | Maximum AV signal bandwidth in Gbps (e.g. `18`, `48` for HDMI) |
+
+### Supported Port Connectors (`connector`)
+
+| Group | `PortConnector` Values | Compatible Cable Types |
+| :--- | :--- | :--- |
+| Copper Ethernet & Management | `rj45`, `console` | `cat6`, `cat6a-utp`, `cat6a-shielded`, `cat6-slim` (`console` also accepts `usb`) |
+| Optical & High-Speed DAC (1G–400G) | `sfp`, `sfp+`, `sfp28`, `qsfp`, `qsfp+`, `qsfp28`, `qsfp-dd`, `lc`, `sc` | `fiber-om3-om4`, `fiber-os2`, `dac-twinax` (`lc`/`sc`: fiber only; up to `400 Gbps`) |
+| RF / Coax Timing | `sma`, `bnc` | `coax` |
+| Storage | `sata`, `mini-sas` | `sata-sas` |
+| Audio / Video & USB | `hdmi`, `vga`, `usb-a`, `usb-c` | `hdmi`, `vga`, `usb` |
+| AC Power | `c13`, `c14`, `c19`, `c20`, `nema-5-15` | `power-ac` |
+| DC Power | `usp-rps`, `dc-barrel`, `dc-terminal` | `power-dc` |
+| Generic / Custom | `other` | Any cable type |
 
 Cables (`cables[]`) also accept optional per-run performance overrides (`speedGbps`, `powerWatts`, `bandwidthGbps`, `poeWatts` and their `snake_case` equivalents).
 
@@ -303,6 +352,9 @@ The router validates every cable automatically and surfaces diagnostics in both 
 | `MODULE_FORM_FACTOR_INCOMPATIBLE` | `error` | Module `formFactor` is not listed in the bay's `acceptedFormFactors` |
 | `MODULE_SIZE_OVERFLOW` | `error` | Module `widthMm`/`heightMm` exceeds bay capacity, or `baySpan` exceeds `maxBaySpan` or contiguous bays |
 | `MODULE_BAY_COLLISION` | `error` | Two modules occupy the same bay or overlapping bay spans |
+| `INVALID_POWER_SPEC` | `error` | Device `power` numeric field is out of bounds (`maxPowerWatts`, `poeBudgetWatts`, `psuCount`, `heatDissipationBtuHr`) |
+| `INVALID_PORT_DIRECTION` | `error` | Port `direction` is not one of `input`, `output`, or `bidirectional` |
+| `INVALID_MODULE_BAY_KIND` | `error` | Module bay `bayKind` is not one of `interface`, `psu`, `fan`, or `storage` |
 | `INVALID_MODULE_BAY_RANGE` | `error` | Malformed bay range syntax, reversed bounds, both `bay` and `bays` specified, or range combined with `baySpan > 1` |
 | `MAX_INSTALLED_MODULES_EXCEEDED` | `error` | Total installed modules (after range expansion) exceeds the per-device cap (`48`) |
 
@@ -350,6 +402,7 @@ devices:
 Carrier trays and modular keystone patch panels declare up to **48** `moduleBays` per device and populate up to **48** installed `modules[]`. Installed module ports are addressable as `<deviceId>:<bayId>/<portId>` (for example, `kvm-tray:bay-1/hdmi0` or `pp-1:ks-1/front`) and participate in full cable compatibility checks and 2.5D routing.
 
 - **Dual-face module bays (`face: "both"`)**: A module bay can set `face: "front"`, `face: "rear"`, or `face: "both"`. Dual-face bays (such as keystone patch panels) render on both front and rear views and expose both front and rear module ports (for example, `pp-1:ks-1/front` and `pp-1:ks-1/rear`) without requiring a separate brush passthrough.
+- **Bay role & hot-swap metadata (`bayKind`, `hotSwappable`)**: Each entry in `moduleBays[]` accepts optional `bayKind` (`bay_kind`: `"interface"` \| `"psu"` \| `"fan"` \| `"storage"`, visual default `"interface"`) and `hotSwappable` (`hot_swappable`: `boolean`) to model rear hot-swap PSU bays, fan trays, storage canisters, or interface line-card slots with role-specific visuals and hover tooltips.
 - **Bay range shorthand (`bay` / `bays`)**: Installed module entries accept either a single bay ID (`bay: ks-1`) or an inclusive range string on `bay` or `bays` using full-prefix (`"ks-1..ks-12"`) or short-end (`"ks-1..12"`) syntax, including zero-padded IDs (`"bay-01..bay-04"`). `bay` and `bays` are mutually exclusive on the same entry, and ranges cannot be combined with `baySpan > 1`.
 
 ```yaml
@@ -493,17 +546,19 @@ In the interactive Zensical viewer, device titles render in a dedicated `labels`
 
 ## Cable Types & Bend-Radius Defaults
 
-| Cable Type | Category | Nominal OD (mm) | Static Bend Multiplier | Min Bend Radius (mm) | Standard |
-| :--- | :--- | :---: | :---: | :---: | :--- |
-| `cat6` | `data` | 6.0 | 4x | 24.0 | ANSI/TIA-568 |
-| `cat6a-utp` | `data` | 7.5 | 4x | 30.0 | ANSI/TIA-568 |
-| `cat6a-shielded` | `data` | 8.5 | 8x | 68.0 | ANSI/TIA-568 |
-| `cat6-slim` | `data` | 3.8 | 4x | 15.2 | ANSI/TIA-568 (28 AWG) |
-| `fiber-om3-om4` | `data` | 2.0 | 10x | 20.0 | TIA-568 / ITU-T G.651 |
-| `fiber-os2` | `data` | 2.0 | 10x | 20.0 | ITU-T G.657.A1 |
-| `dac-twinax` | `data` | 5.5 | 5x | 27.5 | SFF-8431 / IEEE 802.3 |
-| `sata-sas` | `data` | 5.0 | 5x | 25.0 | SAS-3 / SFF-8643 |
-| `hdmi` | `av` | 7.3 | 5x | 36.5 | HDMI 2.1 |
-| `vga` | `av` | 8.5 | 6x | 51.0 | VESA |
-| `usb` | `av` | 4.8 | 5x | 24.0 | USB-IF |
-| `power-ac` | `power` | 9.5 | 6x | 57.0 | IEC 60320 / UL 62 |
+| Cable Type | Category | Nominal OD (mm) | Static Bend Multiplier | Min Bend Radius (mm) | Max Rating | Light Color | Dark Color | Standard |
+| :--- | :--- | :---: | :---: | :---: | :--- | :--- | :--- | :--- |
+| `cat6` | `data` | 6.0 | 4x | 24.0 | 1 Gbps / 90W PoE | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#2e4fa2;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#2e4fa2` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#95b6ff;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#95b6ff` | ANSI/TIA-568.2-D |
+| `cat6a-utp` | `data` | 8.0 | 4x | 32.0 | 10 Gbps / 90W PoE | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#005d82;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#005d82` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#54c4ff;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#54c4ff` | ANSI/TIA-568.2-D |
+| `cat6a-shielded` | `data` | 8.0 | 8x | 64.0 | 10 Gbps / 90W PoE | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#006453;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#006453` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#28d4b2;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#28d4b2` | ANSI/TIA-568.2-D |
+| `cat6-slim` | `data` | 4.2 | 4x | 17.0 | 1 Gbps / 30W PoE | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#545b00;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#545b00` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#b5c24e;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#b5c24e` | ANSI/TIA-568.2-D |
+| `fiber-om3-om4` | `data` | 2.5 | 10x | 30.0 | 400 Gbps | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#006169;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#006169` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#00cfe0;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#00cfe0` | ANSI/TIA-568.3-D / ISO/IEC 11801 |
+| `fiber-os2` | `data` | 2.5 | 10x | 30.0 | 400 Gbps | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#6d5000;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#6d5000` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#e0af3b;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#e0af3b` | ANSI/TIA-568.3-D / ITU-T G.652.D |
+| `dac-twinax` | `data` | 6.0 | 5x | 30.0 | 400 Gbps | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#036819;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#036819` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#7acf7e;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#7acf7e` | TIA-942 / SFF-8431 |
+| `sata-sas` | `data` | 5.5 | 6x | 33.0 | 12 Gbps | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#834100;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#834100` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#fb9d59;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#fb9d59` | SFF / Vendor specs |
+| `coax` | `data` | 5.0 | 5x | 25.0 | RF / Timing | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#3b6200;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#3b6200` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#93cc63;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#93cc63` | MIL-C-17 / RG-58 / LMR-195 |
+| `hdmi` | `av` | 6.5 | 8x | 50.0 | 48 Gbps | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#7a337f;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#7a337f` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#e497e8;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#e497e8` | Vendor specs (Belden / Extron / Kramer) |
+| `vga` | `av` | 9.0 | 8x | 75.0 | 1.5 Gbps | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#5d4099;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#5d4099` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#bda7ff;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#bda7ff` | Vendor specs (multi-coax) |
+| `usb` | `av` | 4.5 | 6x | 27.0 | 10 Gbps / 100W | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#8d2a59;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#8d2a59` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#fc90bc;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#fc90bc` | Vendor specs |
+| `power-ac` | `power` | 8.0 | 6x | 48.0 | 2400W | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#932b2a;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#932b2a` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#ff958d;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#ff958d` | UL 62 / NEC Art. 400 |
+| `power-dc` | `power` | 7.5 | 6x | 45.0 | 1500W | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#952540;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#952540` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#ff92a8;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#ff92a8` | UL 62 / Vendor DC specs |

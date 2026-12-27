@@ -460,7 +460,7 @@ cables:
     expect(adaptersDemo.svg).toContain('data-adapter-from="sfp+"');
 
     // Verify all docs/examples.md blocks are on schemaVersion 1.1.0 and have zero duplicate SVG IDs across the page
-    expect(blocks.length).toBe(14);
+    expect(blocks.length).toBe(15);
     const seenSvgIds = new Set<string>();
     const duplicateSvgIds: string[] = [];
     for (const block of blocks) {
@@ -478,7 +478,7 @@ cables:
     }
     expect(duplicateSvgIds).toEqual([]);
 
-    const cleanIndices = [1, 3, 4, 6, 8, 9, 11, 12];
+    const cleanIndices = [1, 3, 4, 6, 8, 9, 11, 12, 14];
     for (const idx of cleanIndices) {
       const yaml = blocks[idx];
       expect(yaml).toBeDefined();
