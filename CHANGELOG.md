@@ -1,3 +1,9 @@
+## [1.13.0](https://github.com/benwart/rack-design/compare/v1.12.0...v1.13.0) (2026-12-27)
+
+### Features
+
+* **docs,zensical:** split examples/diagnostics pages and render GitHub-style diagnostic admonitions ([f348446](https://github.com/benwart/rack-design/commit/f3484466e21952320cf09df78dc7714f394cbc3e4ce5f37dbea1c198e8907f38))
+
 ## [1.12.0](https://github.com/benwart/rack-design/compare/v1.11.0...v1.12.0) (2026-12-27)
 
 ### Features
