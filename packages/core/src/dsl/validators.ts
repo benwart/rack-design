@@ -33,6 +33,8 @@ export const MAX_PCIE_LANES = 16;
 export const MAX_SPEED_GBPS = 10_000;
 export const MAX_BANDWIDTH_GBPS = 10_000;
 export const MAX_POWER_WATTS = 100_000;
+export const MAX_PSU_COUNT = 16;
+export const MAX_HEAT_DISSIPATION_BTU_HR = 500_000;
 export const MAX_RACK_DEPTH_MM = 2500;
 export const MAX_DEVICE_DEPTH_MM = 2500;
 export const MAX_SIDE_CLEARANCE_MM = 500;
@@ -188,6 +190,10 @@ export function isValidSafeLabel(value: string, maxLen = MAX_ADAPTER_LABEL_LEN):
 
 export function isPositiveFiniteInRange(value: number, max: number): boolean {
   return Number.isFinite(value) && value > 0 && value <= max;
+}
+
+export function isNonNegativeFiniteInRange(value: number, max: number): boolean {
+  return Number.isFinite(value) && value >= 0 && value <= max;
 }
 
 export function isValidColor(value: string): boolean {

@@ -30,6 +30,7 @@ import type {
   DeviceMountKitSpec,
   DeviceMountKitStyle,
   DevicePlacement,
+  DevicePowerSpec,
   Diagnostic,
   DriveBayArraySpec,
   DriveBayFormFactor,
@@ -48,6 +49,7 @@ import type {
   InstalledCardSpec,
   InstalledModuleSpec,
   ModuleBayFace,
+  ModuleBayKind,
   ModuleBaySpec,
   PcieBracketHeight,
   PcieSlotOrientation,
@@ -55,6 +57,7 @@ import type {
   PcieSlotWidth,
   PortConnector,
   PortCoord,
+  PortDirection,
   PortRef,
   RackEnclosureSpec,
   RackFinish,
@@ -70,6 +73,7 @@ import type {
 } from "../types.js";
 import {
   FORBIDDEN_KEYS,
+  isNonNegativeFiniteInRange,
   isPositiveFiniteInRange,
   isValidColor,
   isValidDriveBayText,
@@ -88,6 +92,7 @@ import {
   MAX_ENCLOSURE_LABEL_LEN,
   MAX_FAN_DIAMETER_MM,
   MAX_HARDWARE,
+  MAX_HEAT_DISSIPATION_BTU_HR,
   MAX_INSTALLED_CARDS,
   MAX_INSTALLED_MODULES,
   MAX_MODULE_BAY_SPAN,
@@ -99,6 +104,7 @@ import {
   MAX_PCIE_LANES,
   MAX_PCIE_SLOTS,
   MAX_POWER_WATTS,
+  MAX_PSU_COUNT,
   MAX_RACK_DEPTH_MM,
   MAX_SHELF_CLEARANCE_U,
   MAX_SHELF_DECK_THICKNESS_MM,
@@ -216,7 +222,11 @@ const VALID_CONNECTORS: ReadonlySet<string> = new Set([
   "rj45",
   "sfp",
   "sfp+",
+  "sfp28",
   "qsfp",
+  "qsfp+",
+  "qsfp28",
+  "qsfp-dd",
   "lc",
   "sc",
   "hdmi",
@@ -230,9 +240,16 @@ const VALID_CONNECTORS: ReadonlySet<string> = new Set([
   "c19",
   "c20",
   "nema-5-15",
+  "usp-rps",
+  "dc-barrel",
+  "dc-terminal",
+  "sma",
+  "bnc",
   "console",
   "other",
 ]);
+const VALID_PORT_DIRECTIONS: ReadonlySet<string> = new Set(["input", "output", "bidirectional"]);
+const VALID_MODULE_BAY_KINDS: ReadonlySet<string> = new Set(["interface", "psu", "fan", "storage"]);
 
 interface SourcePos {
   readonly line: number;
@@ -447,6 +464,29 @@ function readBoundedPositiveNumber(
       ctx,
       errorCode,
       `Field '${keys[0]}' must be a finite number in (0, ${max}], got ${field.value}`,
+      field.node,
+    );
+    return undefined;
+  }
+  return field.value;
+}
+
+function readBoundedNonNegativeNumber(
+  ctx: ParseContext,
+  map: YAMLMap,
+  keys: readonly string[],
+  max: number,
+  errorCode: string,
+): number | undefined {
+  const field = readNumber(ctx, map, keys);
+  if (field.value === undefined) {
+    return undefined;
+  }
+  if (!isNonNegativeFiniteInRange(field.value, max)) {
+    addError(
+      ctx,
+      errorCode,
+      `Field '${keys[0]}' must be a finite number in [0, ${max}], got ${field.value}`,
       field.node,
     );
     return undefined;
@@ -672,6 +712,21 @@ function parsePortCoords(ctx: ParseContext, seqNode: Node | undefined): PortCoor
       }
     }
 
+    const dirField = readString(ctx, item, ["direction"]);
+    let direction: PortDirection | undefined;
+    if (dirField.value !== undefined) {
+      if (VALID_PORT_DIRECTIONS.has(dirField.value)) {
+        direction = dirField.value as PortDirection;
+      } else {
+        addError(
+          ctx,
+          "INVALID_PORT_DIRECTION",
+          `Invalid port direction '${dirField.value}'; expected 'input', 'output', or 'bidirectional'`,
+          dirField.node,
+        );
+      }
+    }
+
     const exitField = readString(ctx, item, ["exitDir", "exit_dir"]);
     let exitDir: ExitDirection | undefined;
     if (exitField.value !== undefined) {
@@ -725,6 +780,7 @@ function parsePortCoords(ctx: ParseContext, seqNode: Node | undefined): PortCoor
         face,
         ...(connector !== undefined ? { connector } : {}),
         ...(category !== undefined ? { category } : {}),
+        ...(direction !== undefined ? { direction } : {}),
         ...(supportedCables !== undefined ? { supportedCables } : {}),
         ...(maxSpeedGbps !== undefined ? { maxSpeedGbps } : {}),
         ...(maxPowerWatts !== undefined ? { maxPowerWatts } : {}),
@@ -1751,6 +1807,23 @@ function parseModuleBays(
       }
     }
 
+    const bayKindField = readString(ctx, item, ["bayKind", "bay_kind"]);
+    let bayKind: ModuleBayKind | undefined;
+    if (bayKindField.value !== undefined) {
+      if (VALID_MODULE_BAY_KINDS.has(bayKindField.value)) {
+        bayKind = bayKindField.value as ModuleBayKind;
+      } else {
+        addError(
+          ctx,
+          "INVALID_MODULE_BAY_KIND",
+          `Invalid module bay kind '${bayKindField.value}'; expected 'interface', 'psu', 'fan', or 'storage'`,
+          bayKindField.node,
+        );
+      }
+    }
+
+    const hotSwappable = readBoolean(ctx, item, ["hotSwappable", "hot_swappable"]).value;
+
     const dxField = readNumber(ctx, item, ["dxMm", "dx_mm"]);
     let dxMm: number | undefined;
     if (dxField.value !== undefined) {
@@ -1789,6 +1862,8 @@ function parseModuleBays(
         ...(maxBaySpan !== undefined ? { maxBaySpan } : {}),
         ...(acceptedFormFactors !== undefined ? { acceptedFormFactors } : {}),
         ...(face !== undefined ? { face } : {}),
+        ...(bayKind !== undefined ? { bayKind } : {}),
+        ...(hotSwappable !== undefined ? { hotSwappable } : {}),
         ...(dxMm !== undefined ? { dxMm } : {}),
         ...(dyMm !== undefined ? { dyMm } : {}),
       });
@@ -2375,6 +2450,71 @@ function parseShelfItems(
   return items;
 }
 
+function parseDevicePower(ctx: ParseContext, node: Node | undefined): DevicePowerSpec | undefined {
+  if (!node) {
+    return undefined;
+  }
+  if (!isMap(node)) {
+    addError(ctx, "INVALID_TYPE", "Field 'power' must be a mapping", node);
+    return undefined;
+  }
+
+  const maxPowerWatts = readBoundedPositiveNumber(
+    ctx,
+    node,
+    ["maxPowerWatts", "max_power_watts"],
+    MAX_POWER_WATTS,
+    "INVALID_POWER_SPEC",
+  );
+  const poeBudgetWatts = readBoundedNonNegativeNumber(
+    ctx,
+    node,
+    ["poeBudgetWatts", "poe_budget_watts"],
+    MAX_POWER_WATTS,
+    "INVALID_POWER_SPEC",
+  );
+
+  const psuCountField = readNumber(ctx, node, ["psuCount", "psu_count"]);
+  let psuCount: number | undefined;
+  if (psuCountField.value !== undefined) {
+    if (
+      Number.isInteger(psuCountField.value) &&
+      psuCountField.value >= 1 &&
+      psuCountField.value <= MAX_PSU_COUNT
+    ) {
+      psuCount = psuCountField.value;
+    } else {
+      addError(
+        ctx,
+        "INVALID_POWER_SPEC",
+        `Field 'psuCount' must be an integer in 1..${MAX_PSU_COUNT}, got ${psuCountField.value}`,
+        psuCountField.node,
+      );
+    }
+  }
+
+  const psuRedundant = readBoolean(ctx, node, ["psuRedundant", "psu_redundant"]).value;
+  const psuHotSwap = readBoolean(ctx, node, ["psuHotSwap", "psu_hot_swap"]).value;
+  const heatDissipationBtuHr = readBoundedNonNegativeNumber(
+    ctx,
+    node,
+    ["heatDissipationBtuHr", "heat_dissipation_btu_hr"],
+    MAX_HEAT_DISSIPATION_BTU_HR,
+    "INVALID_POWER_SPEC",
+  );
+  const upsBatteryBackup = readBoolean(ctx, node, ["upsBatteryBackup", "ups_battery_backup"]).value;
+
+  return {
+    ...(maxPowerWatts !== undefined ? { maxPowerWatts } : {}),
+    ...(poeBudgetWatts !== undefined ? { poeBudgetWatts } : {}),
+    ...(psuCount !== undefined ? { psuCount } : {}),
+    ...(psuRedundant !== undefined ? { psuRedundant } : {}),
+    ...(psuHotSwap !== undefined ? { psuHotSwap } : {}),
+    ...(heatDissipationBtuHr !== undefined ? { heatDissipationBtuHr } : {}),
+    ...(upsBatteryBackup !== undefined ? { upsBatteryBackup } : {}),
+  };
+}
+
 function parseDevices(
   ctx: ParseContext,
   seqNode: Node | undefined,
@@ -2512,6 +2652,7 @@ function parseDevices(
     const modules = parseInstalledModules(ctx, getFieldNode(item, ["modules"]));
     const shelf = parseShelf(ctx, getFieldNode(item, ["shelf"]));
     const shelfItems = parseShelfItems(ctx, getFieldNode(item, ["shelfItems", "shelf_items"]));
+    const power = parseDevicePower(ctx, getFieldNode(item, ["power"]));
 
     if (idField.value !== undefined) {
       devices.push({
@@ -2538,6 +2679,7 @@ function parseDevices(
         ...(modules !== undefined ? { modules } : {}),
         ...(shelf !== undefined ? { shelf } : {}),
         ...(shelfItems !== undefined ? { shelfItems } : {}),
+        ...(power !== undefined ? { power } : {}),
         line: pos.line,
         column: pos.column,
       });

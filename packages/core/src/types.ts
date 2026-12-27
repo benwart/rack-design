@@ -26,7 +26,9 @@ export type CableType =
   | "usb"
   | "sata-sas"
   | "dac-twinax"
-  | "power-ac";
+  | "power-ac"
+  | "power-dc"
+  | "coax";
 
 export interface CablePhysicalDefaults {
   readonly type: CableType;
@@ -51,7 +53,11 @@ export type PortConnector =
   | "rj45"
   | "sfp"
   | "sfp+"
+  | "sfp28"
   | "qsfp"
+  | "qsfp+"
+  | "qsfp28"
+  | "qsfp-dd"
   | "lc"
   | "sc"
   | "hdmi"
@@ -65,14 +71,34 @@ export type PortConnector =
   | "c19"
   | "c20"
   | "nema-5-15"
+  | "usp-rps"
+  | "dc-barrel"
+  | "dc-terminal"
+  | "sma"
+  | "bnc"
   | "console"
   | "other";
+
+export type PortDirection = "input" | "output" | "bidirectional";
+
+export type ModuleBayKind = "interface" | "psu" | "fan" | "storage";
+
+export interface DevicePowerSpec {
+  readonly maxPowerWatts?: number;
+  readonly poeBudgetWatts?: number;
+  readonly psuCount?: number;
+  readonly psuRedundant?: boolean;
+  readonly psuHotSwap?: boolean;
+  readonly heatDissipationBtuHr?: number;
+  readonly upsBatteryBackup?: boolean;
+}
 
 export interface DevicePortSpec {
   readonly name: string;
   readonly connector?: PortConnector;
   readonly category?: CableCategory;
   readonly face?: ViewFace;
+  readonly direction?: PortDirection;
   readonly supportedCables?: readonly CableType[];
   readonly maxSpeedGbps?: number;
   readonly maxPowerWatts?: number;
@@ -207,6 +233,8 @@ export interface ModuleBaySpec {
   readonly maxBaySpan?: number;
   readonly acceptedFormFactors?: readonly string[];
   readonly face?: ModuleBayFace;
+  readonly bayKind?: ModuleBayKind;
+  readonly hotSwappable?: boolean;
   readonly dxMm?: number;
   readonly dyMm?: number;
 }
@@ -292,6 +320,7 @@ export interface DeviceMetadata {
   readonly driveBays?: DriveBayArraySpec;
   readonly pcieSlots?: readonly PcieSlotSpec[];
   readonly moduleBays?: readonly ModuleBaySpec[];
+  readonly power?: DevicePowerSpec;
 }
 
 export interface PortCoord {
@@ -299,6 +328,7 @@ export interface PortCoord {
   readonly face: ViewFace;
   readonly connector?: PortConnector;
   readonly category?: CableCategory;
+  readonly direction?: PortDirection;
   readonly supportedCables?: readonly CableType[];
   readonly maxSpeedGbps?: number;
   readonly maxPowerWatts?: number;
@@ -327,6 +357,7 @@ export interface ResolvedPort {
   readonly exitDir: ExitDirection;
   readonly connector?: PortConnector;
   readonly category?: CableCategory;
+  readonly direction?: PortDirection;
   readonly supportedCables?: readonly CableType[];
   readonly maxSpeedGbps?: number;
   readonly maxPowerWatts?: number;
@@ -358,6 +389,7 @@ export interface DevicePlacement {
   readonly modules?: readonly InstalledModuleSpec[];
   readonly shelf?: RackShelfSpec;
   readonly shelfItems?: readonly ShelfItemSpec[];
+  readonly power?: DevicePowerSpec;
   readonly line?: number;
   readonly column?: number;
 }

@@ -452,6 +452,88 @@ describe("validateCableCompatibility()", () => {
       expect(diag.message).toContain("\u2192");
     }
   });
+
+  it("validates 25G-400G optical/DAC, DC power, and coax connectors and rejects cross-mismatches", () => {
+    const highSpeedConnectors = ["sfp28", "qsfp+", "qsfp28", "qsfp-dd"] as const;
+    for (const conn of highSpeedConnectors) {
+      const pA = makePort({ deviceId: "sw-a", portId: "p1", connector: conn, category: "data" });
+      const pB = makePort({ deviceId: "sw-b", portId: "p1", connector: conn, category: "data" });
+      for (const cableType of ["fiber-om3-om4", "fiber-os2", "dac-twinax"] as const) {
+        const cable: CableSpec = {
+          id: `c-${conn}-${cableType}`,
+          type: cableType,
+          from: { deviceId: "sw-a", portId: "p1" },
+          to: { deviceId: "sw-b", portId: "p1" },
+          speedGbps: 400,
+        };
+        expect(validateCableCompatibility(cable, pA, pB)).toEqual([]);
+      }
+      const badCat6: CableSpec = {
+        id: `c-bad-${conn}`,
+        type: "cat6",
+        from: { deviceId: "sw-a", portId: "p1" },
+        to: { deviceId: "sw-b", portId: "p1" },
+      };
+      expect(
+        validateCableCompatibility(badCat6, pA, pB).some(
+          (d) => d.code === "PORT_CABLE_INCOMPATIBLE",
+        ),
+      ).toBe(true);
+    }
+
+    for (const dcConn of ["usp-rps", "dc-barrel", "dc-terminal"] as const) {
+      const src = makePort({
+        deviceId: "rps",
+        portId: "out1",
+        connector: dcConn,
+        category: "power",
+      });
+      const dst = makePort({ deviceId: "sw", portId: "in1", connector: dcConn, category: "power" });
+      const dcCable: CableSpec = {
+        id: `c-dc-${dcConn}`,
+        type: "power-dc",
+        from: { deviceId: "rps", portId: "out1" },
+        to: { deviceId: "sw", portId: "in1" },
+      };
+      expect(validateCableCompatibility(dcCable, src, dst)).toEqual([]);
+
+      const acIntoDc: CableSpec = { ...dcCable, id: `c-ac-into-${dcConn}`, type: "power-ac" };
+      expect(
+        validateCableCompatibility(acIntoDc, src, dst).some(
+          (d) => d.code === "PORT_CABLE_INCOMPATIBLE",
+        ),
+      ).toBe(true);
+    }
+
+    for (const coaxConn of ["sma", "bnc"] as const) {
+      const src = makePort({
+        deviceId: "gps",
+        portId: "rf1",
+        connector: coaxConn,
+        category: "data",
+      });
+      const dst = makePort({
+        deviceId: "ntp",
+        portId: "rf1",
+        connector: coaxConn,
+        category: "data",
+      });
+      const coaxCable: CableSpec = {
+        id: `c-coax-${coaxConn}`,
+        type: "coax",
+        from: { deviceId: "gps", portId: "rf1" },
+        to: { deviceId: "ntp", portId: "rf1" },
+      };
+      expect(validateCableCompatibility(coaxCable, src, dst)).toEqual([]);
+
+      const dcIntoCoax: CableSpec = { ...coaxCable, id: `c-dc-into-${coaxConn}`, type: "power-dc" };
+      expect(
+        validateCableCompatibility(dcIntoCoax, src, dst).some(
+          (d) => d.code === "PORT_CABLE_INCOMPATIBLE",
+        ),
+      ).toBe(true);
+    }
+  });
 });
 
 describe("renderRack() compatibility & adapter integration", () => {

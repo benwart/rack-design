@@ -334,7 +334,7 @@ describe("routeCables (2.5D rack cable channel router)", () => {
     expect(pinchedDelta).toBeLessThan(unpinchedDelta);
   });
 
-  it("handles all 12 CableType defaults and applies dynamic bend radius when onCma or rails-cma is active", () => {
+  it("handles all 14 CableType defaults and applies dynamic bend radius when onCma or rails-cma is active", () => {
     const rack = makeBaseRack({ uTotal: 42, widthMm: 800 });
     const portsList: ResolvedPort[] = [];
     const cables: CableSpec[] = [];

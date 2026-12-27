@@ -165,7 +165,7 @@ describe("parseRackYaml()", () => {
     expect(result.spec?.cables[0]?.onCma).toBe(true);
   });
 
-  it("supports all 9 cable-management kinds and all 12 cable types", () => {
+  it("supports all 9 cable-management kinds and all 14 cable types", () => {
     const yaml = `
 uTotal: 42
 widthMm: 600
@@ -201,11 +201,13 @@ cables:
   - { id: c10, type: sata-sas, from: "d1:p10", to: "d2:p10" }
   - { id: c11, type: dac-twinax, from: "d1:p11", to: "d2:p11" }
   - { id: c12, type: power-ac, from: "d1:p12", to: "d2:p12" }
+  - { id: c13, type: power-dc, from: "d1:p13", to: "d2:p13" }
+  - { id: c14, type: coax, from: "d1:p14", to: "d2:p14" }
 `;
     const result = parseRackYaml(yaml);
     expect(result.ok).toBe(true);
     expect(result.spec?.hardware).toHaveLength(9);
-    expect(result.spec?.cables).toHaveLength(12);
+    expect(result.spec?.cables).toHaveLength(14);
   });
 
   it("emits exact line and column diagnostics for YAML syntax errors", () => {
@@ -898,5 +900,130 @@ devices:
     expect(codes.has("INVALID_ENCLOSURE_LABEL")).toBe(true);
     expect(codes.has("INVALID_ENCLOSURE_FANS")).toBe(true);
     expect(codes.has("INVALID_DEVICE_DEPTH")).toBe(true);
+  });
+
+  it("parses new 25G-400G, DC power, and coax connectors, port direction, device power, and module bay kind/hotSwappable", () => {
+    const yaml = `
+uTotal: 12
+widthMm: 800
+devices:
+  - id: sw-core
+    uStart: 10
+    uHeight: 1
+    face: front
+    power:
+      maxPowerWatts: 750
+      poeBudgetWatts: 400
+      psuCount: 2
+      psuRedundant: true
+      psuHotSwap: true
+      heatDissipationBtuHr: 2560
+      upsBatteryBackup: false
+    ports:
+      - { portId: sfp28-1, connector: sfp28, direction: bidirectional }
+      - { portId: qsfp-p, connector: "qsfp+", direction: bidirectional }
+      - { portId: qsfp28-1, connector: qsfp28 }
+      - { portId: qsfpdd-1, connector: qsfp-dd }
+      - { portId: rps-in, face: rear, connector: usp-rps, category: power, direction: input }
+      - { portId: dc-in, face: rear, connector: dc-barrel, category: power, direction: input }
+      - { portId: term-out, face: rear, connector: dc-terminal, category: power, direction: output }
+      - { portId: gps-in, face: rear, connector: sma, category: data, direction: input }
+      - { portId: clk-out, face: rear, connector: bnc, category: data, direction: output }
+    moduleBays:
+      - { id: psu1, widthMm: 80, face: rear, bayKind: psu, hotSwappable: true }
+      - { id: fan1, widthMm: 60, face: rear, bay_kind: fan, hot_swappable: true }
+      - { id: bay1, widthMm: 100, face: front, bayKind: storage, hotSwappable: false }
+      - { id: if1, widthMm: 100, face: front, bayKind: interface }
+  - id: sw-snake
+    uStart: 8
+    uHeight: 1
+    face: front
+    power:
+      max_power_watts: 120
+      poe_budget_watts: 0
+      psu_count: 1
+      psu_redundant: false
+      psu_hot_swap: false
+      heat_dissipation_btu_hr: 0
+      ups_battery_backup: true
+`;
+    const res = parseRackYaml(yaml);
+    expect(res.ok).toBe(true);
+    expect(res.diagnostics).toEqual([]);
+
+    const core = res.spec?.devices[0];
+    expect(core?.power).toEqual({
+      maxPowerWatts: 750,
+      poeBudgetWatts: 400,
+      psuCount: 2,
+      psuRedundant: true,
+      psuHotSwap: true,
+      heatDissipationBtuHr: 2560,
+      upsBatteryBackup: false,
+    });
+    expect(core?.ports?.map((p) => p.connector)).toEqual([
+      "sfp28",
+      "qsfp+",
+      "qsfp28",
+      "qsfp-dd",
+      "usp-rps",
+      "dc-barrel",
+      "dc-terminal",
+      "sma",
+      "bnc",
+    ]);
+    expect(core?.ports?.[0]?.direction).toBe("bidirectional");
+    expect(core?.ports?.[4]?.direction).toBe("input");
+    expect(core?.ports?.[6]?.direction).toBe("output");
+    expect(core?.moduleBays?.[0]).toMatchObject({ id: "psu1", bayKind: "psu", hotSwappable: true });
+    expect(core?.moduleBays?.[1]).toMatchObject({ id: "fan1", bayKind: "fan", hotSwappable: true });
+    expect(core?.moduleBays?.[2]).toMatchObject({
+      id: "bay1",
+      bayKind: "storage",
+      hotSwappable: false,
+    });
+    expect(core?.moduleBays?.[3]).toMatchObject({ id: "if1", bayKind: "interface" });
+
+    const snake = res.spec?.devices[1];
+    expect(snake?.power).toEqual({
+      maxPowerWatts: 120,
+      poeBudgetWatts: 0,
+      psuCount: 1,
+      psuRedundant: false,
+      psuHotSwap: false,
+      heatDissipationBtuHr: 0,
+      upsBatteryBackup: true,
+    });
+  });
+
+  it("rejects invalid device power specs, port direction, and module bay kind/hotSwappable", () => {
+    const res = parseRackYaml(`
+uTotal: 6
+widthMm: 600
+devices:
+  - id: bad-1
+    uStart: 1
+    uHeight: 1
+    power:
+      maxPowerWatts: 0
+      poeBudgetWatts: -5
+      psuCount: 20
+      psuRedundant: "yes"
+      heatDissipationBtuHr: 600000
+    ports:
+      - { portId: p1, connector: rj45, direction: sideways }
+    moduleBays:
+      - { id: b1, widthMm: 80, bayKind: toaster, hotSwappable: "nope" }
+  - id: bad-2
+    uStart: 2
+    uHeight: 1
+    power: "not-a-map"
+`);
+    expect(res.ok).toBe(false);
+    const codes = new Set(res.diagnostics.map((d) => d.code));
+    expect(codes.has("INVALID_POWER_SPEC")).toBe(true);
+    expect(codes.has("INVALID_TYPE")).toBe(true);
+    expect(codes.has("INVALID_PORT_DIRECTION")).toBe(true);
+    expect(codes.has("INVALID_MODULE_BAY_KIND")).toBe(true);
   });
 });

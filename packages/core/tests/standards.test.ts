@@ -101,10 +101,12 @@ describe("CABLE_DEFAULTS", () => {
     "sata-sas",
     "dac-twinax",
     "power-ac",
+    "power-dc",
+    "coax",
   ];
 
-  it("defines all 12 research-table cable types with complete physical defaults", () => {
-    expect(CABLE_TYPES).toHaveLength(12);
+  it("defines all 14 research-table cable types with complete physical defaults", () => {
+    expect(CABLE_TYPES).toHaveLength(14);
     expect(Object.keys(CABLE_DEFAULTS).sort()).toEqual([...expectedTypes].sort());
 
     for (const type of expectedTypes) {
@@ -127,12 +129,35 @@ describe("CABLE_DEFAULTS", () => {
     expect(CABLE_DEFAULTS["cat6a-shielded"].minBendRadiusMm).toBeGreaterThanOrEqual(55);
     expect(CABLE_DEFAULTS["cat6-slim"].minBendRadiusMm).toBeGreaterThanOrEqual(15);
     expect(CABLE_DEFAULTS["fiber-om3-om4"].minBendRadiusMm).toBe(30);
+    expect(CABLE_DEFAULTS["fiber-om3-om4"].maxSpeedGbps).toBe(400);
+    expect(CABLE_DEFAULTS["fiber-om3-om4"].supportedConnectors).toEqual(
+      expect.arrayContaining(["sfp28", "qsfp+", "qsfp28", "qsfp-dd"]),
+    );
     expect(CABLE_DEFAULTS["fiber-os2"].minBendRadiusMm).toBe(30);
+    expect(CABLE_DEFAULTS["fiber-os2"].maxSpeedGbps).toBe(400);
+    expect(CABLE_DEFAULTS["fiber-os2"].supportedConnectors).toEqual(
+      expect.arrayContaining(["sfp28", "qsfp+", "qsfp28", "qsfp-dd"]),
+    );
     expect(CABLE_DEFAULTS.hdmi.category).toBe("av");
     expect(CABLE_DEFAULTS.vga.category).toBe("av");
     expect(CABLE_DEFAULTS["dac-twinax"].bootClearanceMm).toBeGreaterThanOrEqual(35);
+    expect(CABLE_DEFAULTS["dac-twinax"].maxSpeedGbps).toBe(400);
+    expect(CABLE_DEFAULTS["dac-twinax"].supportedConnectors).toEqual(
+      expect.arrayContaining(["sfp28", "qsfp+", "qsfp28", "qsfp-dd"]),
+    );
     expect(CABLE_DEFAULTS["power-ac"].category).toBe("power");
     expect(CABLE_DEFAULTS["power-ac"].bendMultiplier).toBe(6);
     expect(CABLE_DEFAULTS["power-ac"].dynamicBendMultiplier).toBeGreaterThanOrEqual(8);
+    expect(CABLE_DEFAULTS["power-dc"].category).toBe("power");
+    expect(CABLE_DEFAULTS["power-dc"].defaultColor).toBe("#952540");
+    expect(CABLE_DEFAULTS["power-dc"].maxPowerWatts).toBe(1500);
+    expect(CABLE_DEFAULTS["power-dc"].supportedConnectors).toEqual([
+      "usp-rps",
+      "dc-barrel",
+      "dc-terminal",
+    ]);
+    expect(CABLE_DEFAULTS.coax.category).toBe("data");
+    expect(CABLE_DEFAULTS.coax.defaultColor).toBe("#3b6200");
+    expect(CABLE_DEFAULTS.coax.supportedConnectors).toEqual(["sma", "bnc"]);
   });
 });

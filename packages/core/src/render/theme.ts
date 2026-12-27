@@ -194,9 +194,11 @@ export const THEME_PALETTE: Readonly<{
     diagInfo: "#0284c7",
     cables: {
       "power-ac": "#932b2a",
+      "power-dc": "#952540",
       "sata-sas": "#834100",
       "fiber-os2": "#6d5000",
       "cat6-slim": "#545b00",
+      coax: "#3b6200",
       "dac-twinax": "#036819",
       "cat6a-shielded": "#006453",
       "fiber-om3-om4": "#006169",
@@ -299,9 +301,11 @@ export const THEME_PALETTE: Readonly<{
     diagInfo: "#0284c7",
     cables: {
       "power-ac": "#ff958d",
+      "power-dc": "#ff92a8",
       "sata-sas": "#fb9d59",
       "fiber-os2": "#e0af3b",
       "cat6-slim": "#b5c24e",
+      coax: "#93cc63",
       "dac-twinax": "#7acf7e",
       "cat6a-shielded": "#28d4b2",
       "fiber-om3-om4": "#00cfe0",

@@ -120,8 +120,8 @@ export function cableCrossSectionAreaMm2(odMm: number): number {
 }
 
 /**
- * Authoritative physical defaults for all 12 cable types from
- * EIA/TIA-568, ITU-T G.652/G.657, SFF-8431, and UL 62 / NEC Art. 400.
+ * Authoritative physical defaults for all 14 cable types from
+ * EIA/TIA-568, ITU-T G.652/G.657, SFF-8431, MIL-C-17, and UL 62 / NEC Art. 400.
  */
 export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> = {
   cat6: {
@@ -200,8 +200,8 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     minBendRadiusMm: 30,
     bootClearanceMm: 25,
     defaultColor: "#006169",
-    supportedConnectors: ["sfp", "sfp+", "qsfp", "lc", "sc"],
-    maxSpeedGbps: 100,
+    supportedConnectors: ["sfp", "sfp+", "sfp28", "qsfp", "qsfp+", "qsfp28", "qsfp-dd", "lc", "sc"],
+    maxSpeedGbps: 400,
   },
   "fiber-os2": {
     type: "fiber-os2",
@@ -215,8 +215,8 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     minBendRadiusMm: 30,
     bootClearanceMm: 25,
     defaultColor: "#6d5000",
-    supportedConnectors: ["sfp", "sfp+", "qsfp", "lc", "sc"],
-    maxSpeedGbps: 100,
+    supportedConnectors: ["sfp", "sfp+", "sfp28", "qsfp", "qsfp+", "qsfp28", "qsfp-dd", "lc", "sc"],
+    maxSpeedGbps: 400,
   },
   hdmi: {
     type: "hdmi",
@@ -291,8 +291,8 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     minBendRadiusMm: 30,
     bootClearanceMm: 40,
     defaultColor: "#036819",
-    supportedConnectors: ["sfp", "sfp+", "qsfp"],
-    maxSpeedGbps: 100,
+    supportedConnectors: ["sfp", "sfp+", "sfp28", "qsfp", "qsfp+", "qsfp28", "qsfp-dd"],
+    maxSpeedGbps: 400,
   },
   "power-ac": {
     type: "power-ac",
@@ -308,6 +308,35 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     defaultColor: "#932b2a",
     supportedConnectors: ["c13", "c14", "c19", "c20", "nema-5-15"],
     maxPowerWatts: 2400,
+  },
+  "power-dc": {
+    type: "power-dc",
+    category: "power",
+    label: "DC Power (USP-RPS / Barrel / Terminal)",
+    standard: "UL 62 / Vendor DC specs",
+    odMm: 7.5,
+    odRangeMm: [5.0, 10.0],
+    bendMultiplier: 6,
+    dynamicBendMultiplier: 8,
+    minBendRadiusMm: 45,
+    bootClearanceMm: 35,
+    defaultColor: "#952540",
+    supportedConnectors: ["usp-rps", "dc-barrel", "dc-terminal"],
+    maxPowerWatts: 1500,
+  },
+  coax: {
+    type: "coax",
+    category: "data",
+    label: "RF / Coax Timing (SMA / BNC)",
+    standard: "MIL-C-17 / RG-58 / LMR-195",
+    odMm: 5.0,
+    odRangeMm: [3.0, 6.5],
+    bendMultiplier: 5,
+    dynamicBendMultiplier: 10,
+    minBendRadiusMm: 25,
+    bootClearanceMm: 20,
+    defaultColor: "#3b6200",
+    supportedConnectors: ["sma", "bnc"],
   },
 };
 

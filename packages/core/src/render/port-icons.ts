@@ -14,7 +14,11 @@ const CONNECTOR_LABELS: Readonly<Record<PortConnector, string>> = {
   console: "Console",
   sfp: "SFP",
   "sfp+": "SFP+",
+  sfp28: "SFP28",
   qsfp: "QSFP",
+  "qsfp+": "QSFP+",
+  qsfp28: "QSFP28",
+  "qsfp-dd": "QSFP-DD",
   lc: "LC Fiber",
   sc: "SC Fiber",
   hdmi: "HDMI",
@@ -28,6 +32,11 @@ const CONNECTOR_LABELS: Readonly<Record<PortConnector, string>> = {
   c19: "IEC C19",
   c20: "IEC C20",
   "nema-5-15": "NEMA 5-15",
+  "usp-rps": "USP-RPS",
+  "dc-barrel": "DC Barrel",
+  "dc-terminal": "DC Terminal",
+  sma: "SMA",
+  bnc: "BNC",
   other: "Port",
 };
 

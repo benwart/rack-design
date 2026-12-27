@@ -205,6 +205,135 @@ describe("resolvePorts()", () => {
     expect(p1?.xMm).toBeLessThan(p2?.xMm ?? 0);
     expect(ac1?.face).toBe("rear");
   });
+
+  it("forwards port direction across device metadata, inline ports, modules, PCIe cards, and shelf items, and stores power metadata", () => {
+    const registry = new DeviceRegistry({ includeBuiltins: false });
+    registry.registerMetadata({
+      slug: "meta-dir-box",
+      model: "DirBox",
+      uHeight: 2,
+      isFullDepth: true,
+      power: { maxPowerWatts: 650, psuCount: 2, psuRedundant: true, psuHotSwap: true },
+      interfaces: [
+        {
+          name: "eth0",
+          connector: "rj45",
+          category: "data",
+          face: "front",
+          direction: "bidirectional",
+        },
+      ],
+      powerPorts: [
+        { name: "ac-in", connector: "c14", category: "power", face: "rear", direction: "input" },
+      ],
+    });
+
+    const rack: RackSpec = {
+      uTotal: 12,
+      widthMm: 800,
+      devices: [
+        {
+          id: "srv1",
+          slug: "meta-dir-box",
+          uStart: 10,
+          uHeight: 2,
+          face: "front",
+          ports: [
+            {
+              portId: "rps-in",
+              face: "rear",
+              connector: "usp-rps",
+              category: "power",
+              direction: "input",
+            },
+          ],
+          moduleBays: [
+            { id: "psu1", widthMm: 80, face: "rear", bayKind: "psu", hotSwappable: true },
+          ],
+          modules: [
+            {
+              bay: "psu1",
+              name: "750W PSU",
+              ports: [
+                {
+                  portId: "inlet",
+                  face: "rear",
+                  connector: "c14",
+                  category: "power",
+                  direction: "input",
+                },
+              ],
+            },
+          ],
+          pcieSlots: [{ id: "slot1", height: "low-profile", face: "rear" }],
+          cards: [
+            {
+              slot: "slot1",
+              name: "25G NIC",
+              ports: [
+                {
+                  portId: "sfp1",
+                  face: "rear",
+                  connector: "sfp28",
+                  category: "data",
+                  direction: "bidirectional",
+                },
+              ],
+            },
+          ],
+        },
+        {
+          id: "shelf1",
+          uStart: 6,
+          uHeight: 2,
+          face: "front",
+          shelf: { mountStyle: "cantilever" },
+          shelfItems: [
+            {
+              id: "gps1",
+              name: "GPS Clock",
+              widthMm: 120,
+              heightMm: 36,
+              ports: [
+                {
+                  portId: "rf1",
+                  face: "rear",
+                  connector: "sma",
+                  category: "data",
+                  direction: "input",
+                },
+                {
+                  portId: "pps1",
+                  face: "front",
+                  connector: "bnc",
+                  category: "data",
+                  direction: "output",
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      hardware: [],
+      cables: [],
+    };
+
+    expect(registry.getMetadata("meta-dir-box")?.power).toEqual({
+      maxPowerWatts: 650,
+      psuCount: 2,
+      psuRedundant: true,
+      psuHotSwap: true,
+    });
+
+    const ports = resolvePorts(rack, registry);
+    expect(ports.get("srv1:eth0")?.direction).toBe("bidirectional");
+    expect(ports.get("srv1:ac-in")?.direction).toBe("input");
+    expect(ports.get("srv1:rps-in")?.direction).toBe("input");
+    expect(ports.get("srv1:psu1/inlet")?.direction).toBe("input");
+    expect(ports.get("srv1:slot1/sfp1")?.direction).toBe("bidirectional");
+    expect(ports.get("shelf1:gps1/rf1")?.direction).toBe("input");
+    expect(ports.get("shelf1:gps1/pps1")?.direction).toBe("output");
+  });
 });
 
 describe("Built-in rack models, resolveRackConfiguration(), and device depth defaults", () => {
