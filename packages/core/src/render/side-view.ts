@@ -1,4 +1,5 @@
 import { isValidColor } from "../dsl/validators.js";
+import { resolveCableSpec } from "../registry/cables.js";
 import type { ResolvedRackConfiguration } from "../registry/rack-models.js";
 import {
   computeShelfGeometry,
@@ -697,8 +698,12 @@ function renderSideCables(params: {
       continue;
     }
 
-    const defaults = CABLE_DEFAULTS[cable.type];
-    const category = cable.category ?? defaults.category;
+    const resolvedCable = resolveCableSpec(cable);
+    if (!resolvedCable) {
+      continue;
+    }
+    const defaults = CABLE_DEFAULTS[resolvedCable.type];
+    const category = resolvedCable.category;
     const segments = segmentsByCableId.get(cable.id);
     const cabinetSide = resolveCableCabinetSide({
       cable,

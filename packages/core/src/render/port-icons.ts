@@ -37,6 +37,7 @@ const CONNECTOR_LABELS: Readonly<Record<PortConnector, string>> = {
   "dc-terminal": "DC Terminal",
   sma: "SMA",
   bnc: "BNC",
+  db9: "DB9",
   other: "Port",
 };
 

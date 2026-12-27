@@ -1,5 +1,6 @@
 import type {
   AddInCardSpec,
+  CableCatalogSpec,
   DeviceMetadata,
   ModuleSpec,
   PortOverlay,
@@ -9,6 +10,7 @@ import type {
 } from "../types.js";
 import {
   BUILTIN_ADD_IN_CARDS,
+  BUILTIN_CABLES,
   BUILTIN_DEVICES,
   BUILTIN_MODULES,
   BUILTIN_SHELF_ITEMS,
@@ -28,6 +30,7 @@ export class DeviceRegistry {
   private readonly modulesBySlug = new Map<string, ModuleSpec>();
   private readonly shelfItemsBySlug = new Map<string, ShelfItemCatalogSpec>();
   private readonly rackModelsBySlug = new Map<string, RackModelSpec>();
+  private readonly cablesBySlug = new Map<string, CableCatalogSpec>();
 
   constructor(options: DeviceRegistryOptions = {}) {
     if (options.includeBuiltins ?? true) {
@@ -49,6 +52,9 @@ export class DeviceRegistry {
       }
       for (const model of BUILTIN_RACK_MODELS) {
         this.registerRackModel(model);
+      }
+      for (const cable of BUILTIN_CABLES) {
+        this.registerCable(cable);
       }
     }
   }
@@ -81,6 +87,10 @@ export class DeviceRegistry {
     this.rackModelsBySlug.set(model.slug, model);
   }
 
+  registerCable(cable: CableCatalogSpec): void {
+    this.cablesBySlug.set(cable.slug, cable);
+  }
+
   getMetadata(slug: string): DeviceMetadata | undefined {
     return this.metadataBySlug.get(slug);
   }
@@ -109,6 +119,10 @@ export class DeviceRegistry {
     return this.rackModelsBySlug.get(slug);
   }
 
+  getCable(slug: string): CableCatalogSpec | undefined {
+    return this.cablesBySlug.get(slug);
+  }
+
   listSlugs(): readonly string[] {
     const slugs = new Set<string>([...this.metadataBySlug.keys(), ...this.overlaysBySlug.keys()]);
     return [...slugs].sort();
@@ -132,6 +146,10 @@ export class DeviceRegistry {
 
   listRackModelSlugs(): readonly string[] {
     return [...this.rackModelsBySlug.keys()].sort();
+  }
+
+  listCableSlugs(): readonly string[] {
+    return [...this.cablesBySlug.keys()].sort();
   }
 }
 

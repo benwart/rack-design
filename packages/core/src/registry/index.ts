@@ -1,11 +1,14 @@
 export type { BuiltinDeviceEntry } from "./builtins.js";
 export {
   BUILTIN_ADD_IN_CARDS,
+  BUILTIN_CABLES,
   BUILTIN_DEVICES,
   BUILTIN_MODULES,
   BUILTIN_SHELF_ITEMS,
   BUILTIN_STORAGE_DRIVES,
 } from "./builtins.js";
+export type { ResolvedCableSpec } from "./cables.js";
+export { BUILTIN_CABLE_MAP, resolveCableSpec } from "./cables.js";
 export type { ModuleBayGeometry, ResolvedInstalledModule } from "./module-layout.js";
 export {
   computeModuleBayGeometries,

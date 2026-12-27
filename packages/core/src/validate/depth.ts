@@ -1,13 +1,16 @@
 import {
   createDefaultRegistry,
+  resolveCableSpec,
   resolveDeviceShelf,
   resolvePorts,
   resolveRackConfiguration,
 } from "../registry/index.js";
 import { buildPortIndex, lookupPort } from "../router/corridors.js";
-import { CABLE_DEFAULTS, U_HEIGHT_MM, uToTopYMm } from "../standards.js";
+import { U_HEIGHT_MM, uToTopYMm } from "../standards.js";
 import type {
+  CableCatalogSpec,
   CableSpec,
+  CableType,
   DeviceMetadata,
   DevicePlacement,
   Diagnostic,
@@ -25,6 +28,7 @@ export interface ValidateRackDepthOptions {
   readonly resolveDeviceMetadata?: (slug: string) => DeviceMetadata | undefined;
   readonly resolveRackModel?: (slug: string) => RackModelSpec | undefined;
   readonly resolveShelfItem?: (slug: string) => ShelfItemCatalogSpec | undefined;
+  readonly resolveCable?: (slug: string) => CableCatalogSpec | undefined;
   readonly ports?: ReadonlyMap<string, ResolvedPort>;
 }
 
@@ -105,9 +109,14 @@ function findMaxOppositeFaceBootClearance(
   ports: ReadonlyMap<string, ResolvedPort>,
   portIndex: ReadonlyMap<string, ResolvedPort>,
   deviceById: ReadonlyMap<string, ResolvedDeviceDepthInfo>,
-): { readonly bootClearanceMm: number; readonly cable: CableSpec } | undefined {
+  resolveCable?: (slug: string) => CableCatalogSpec | undefined,
+):
+  | { readonly bootClearanceMm: number; readonly cable: CableSpec; readonly type: CableType }
+  | undefined {
   const oppositeFace: ViewFace = device.face === "front" ? "rear" : "front";
-  let best: { readonly bootClearanceMm: number; readonly cable: CableSpec } | undefined;
+  let best:
+    | { readonly bootClearanceMm: number; readonly cable: CableSpec; readonly type: CableType }
+    | undefined;
 
   for (const cable of cables) {
     let touchesOppositeFace = false;
@@ -127,9 +136,13 @@ function findMaxOppositeFaceBootClearance(
       continue;
     }
 
-    const bootClearanceMm = CABLE_DEFAULTS[cable.type].bootClearanceMm;
+    const resolved = resolveCableSpec(cable, resolveCable);
+    if (!resolved) {
+      continue;
+    }
+    const bootClearanceMm = resolved.bootClearanceMm;
     if (!best || bootClearanceMm > best.bootClearanceMm) {
-      best = { bootClearanceMm, cable };
+      best = { bootClearanceMm, cable, type: resolved.type };
     }
   }
 
@@ -157,6 +170,7 @@ function validateDeviceDepthAndClearance(
   rails: LeftViewRailGeometry,
   ports: ReadonlyMap<string, ResolvedPort>,
   portIndex: ReadonlyMap<string, ResolvedPort>,
+  resolveCable: ((slug: string) => CableCatalogSpec | undefined) | undefined,
   diagnostics: Diagnostic[],
 ): void {
   for (const info of devices) {
@@ -190,6 +204,7 @@ function validateDeviceDepthAndClearance(
       ports,
       portIndex,
       deviceById,
+      resolveCable,
     );
     if (maxBoot && depthMm + maxBoot.bootClearanceMm > usableDepthMm + DEPTH_EPSILON_MM) {
       const oppositeFace: ViewFace = device.face === "front" ? "rear" : "front";
@@ -201,7 +216,7 @@ function validateDeviceDepthAndClearance(
       diagnostics.push({
         severity: "warning",
         code: "CABLE_DEPTH_CLEARANCE_EXCEEDED",
-        message: `Device "${device.id}" (${depthMm} mm) plus ${oppositeFace} cable "${maxBoot.cable.id}" (${maxBoot.cable.type}, ${maxBoot.bootClearanceMm} mm boot clearance) requires ${totalRequiredMm} mm, exceeding usable rack depth (${usableDepthMm} mm).`,
+        message: `Device "${device.id}" (${depthMm} mm) plus ${oppositeFace} cable "${maxBoot.cable.id}" (${maxBoot.type}, ${maxBoot.bootClearanceMm} mm boot clearance) requires ${totalRequiredMm} mm, exceeding usable rack depth (${usableDepthMm} mm).`,
         cableId: maxBoot.cable.id,
         location: {
           xMm: roundMm(rearEdgeX),
@@ -385,6 +400,7 @@ export function validateRackDepth(
     rails,
     ports,
     portIndex,
+    options.resolveCable,
     diagnostics,
   );
   validateOppositeFaceCollisions(

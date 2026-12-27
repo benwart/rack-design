@@ -1,5 +1,6 @@
 import type {
   AddInCardSpec,
+  CableCatalogSpec,
   CableCategory,
   DeviceMetadata,
   DevicePortSpec,
@@ -1994,5 +1995,45 @@ export const BUILTIN_SHELF_ITEMS: readonly ShelfItemCatalogSpec[] = [
         exitDir: "out",
       },
     ],
+  },
+];
+
+export const BUILTIN_CABLES: readonly CableCatalogSpec[] = [
+  {
+    slug: "generic-usb-c-to-db9-serial-1.8m",
+    name: "USB-C to DB9 RS-232 Serial Cable (1.8m)",
+    manufacturer: "Generic",
+    type: "serial-rs232",
+    lengthM: 1.8,
+    fromConnector: "usb-c",
+    toConnector: "db9",
+    odMm: 4.5,
+    minBendRadiusMm: 27,
+    unidirectional: false,
+  },
+  {
+    slug: "generic-usb-c-to-console-serial-1.8m",
+    name: "USB-C to RJ45 Console Serial Cable (1.8m)",
+    manufacturer: "Generic",
+    type: "serial-rs232",
+    lengthM: 1.8,
+    fromConnector: "usb-c",
+    toConnector: "console",
+    odMm: 4.5,
+    minBendRadiusMm: 27,
+    unidirectional: false,
+  },
+  {
+    slug: "generic-hdmi-aoc-5m",
+    name: "HDMI 2.1 Active Optical Cable (5m)",
+    manufacturer: "Generic",
+    type: "hdmi",
+    lengthM: 5,
+    fromConnector: "hdmi",
+    toConnector: "hdmi",
+    odMm: 4.5,
+    minBendRadiusMm: 45,
+    unidirectional: true,
+    maxBandwidthGbps: 48,
   },
 ];

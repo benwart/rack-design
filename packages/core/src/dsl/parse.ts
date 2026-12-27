@@ -245,6 +245,7 @@ const VALID_CONNECTORS: ReadonlySet<string> = new Set([
   "dc-terminal",
   "sma",
   "bnc",
+  "db9",
   "console",
   "other",
 ]);
@@ -2893,7 +2894,17 @@ function parseCables(ctx: ParseContext, seqNode: Node | undefined): CableSpec[] 
       }
     }
 
-    const typeField = readString(ctx, item, ["type"], true);
+    const slugField = readString(ctx, item, ["slug"]);
+    let slug: string | undefined;
+    if (slugField.value !== undefined) {
+      if (isValidSlug(slugField.value)) {
+        slug = slugField.value;
+      } else {
+        addError(ctx, "INVALID_SLUG", `Invalid cable slug '${slugField.value}'`, slugField.node);
+      }
+    }
+
+    const typeField = readString(ctx, item, ["type"], slugField.value === undefined);
     let type: CableType | undefined;
     if (typeField.value !== undefined) {
       if (VALID_CABLE_TYPES.has(typeField.value)) {
@@ -2928,6 +2939,7 @@ function parseCables(ctx: ParseContext, seqNode: Node | undefined): CableSpec[] 
     const color = validateOptionalColor(ctx, item, ["color"]);
     const odMm = readNumber(ctx, item, ["odMm", "od_mm"]).value;
     const minBendRadiusMm = readNumber(ctx, item, ["minBendRadiusMm", "min_bend_radius_mm"]).value;
+    const unidirectional = readBoolean(ctx, item, ["unidirectional"]).value;
     const gaugeAwg = readNumber(ctx, item, ["gaugeAwg", "gauge_awg"]).value;
     const speedGbps = readBoundedPositiveNumber(
       ctx,
@@ -2974,16 +2986,18 @@ function parseCables(ctx: ParseContext, seqNode: Node | undefined): CableSpec[] 
     }
     const onCma = readBoolean(ctx, item, ["onCma", "on_cma"]).value;
 
-    if (idField.value !== undefined && type !== undefined && from && to) {
+    if (idField.value !== undefined && (type !== undefined || slug !== undefined) && from && to) {
       cables.push({
         id: idField.value,
-        type,
+        ...(slug !== undefined ? { slug } : {}),
+        ...(type !== undefined ? { type } : {}),
         ...(category !== undefined ? { category } : {}),
         from,
         to,
         ...(color !== undefined ? { color } : {}),
         ...(odMm !== undefined ? { odMm } : {}),
         ...(minBendRadiusMm !== undefined ? { minBendRadiusMm } : {}),
+        ...(unidirectional !== undefined ? { unidirectional } : {}),
         ...(gaugeAwg !== undefined ? { gaugeAwg } : {}),
         ...(speedGbps !== undefined ? { speedGbps } : {}),
         ...(powerWatts !== undefined ? { powerWatts } : {}),

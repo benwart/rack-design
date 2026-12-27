@@ -1,6 +1,8 @@
+import { type ResolvedCableSpec, resolveCableSpec } from "../registry/cables.js";
 import { CABLE_DEFAULTS, CABLE_TYPES } from "../standards.js";
 import type {
   CableAdapterSpec,
+  CableCatalogSpec,
   CableSpec,
   CableType,
   Diagnostic,
@@ -8,8 +10,13 @@ import type {
   ResolvedPort,
 } from "../types.js";
 
+export interface ValidateCableCompatibilityOptions {
+  readonly resolveCable?: (slug: string) => CableCatalogSpec | undefined;
+  readonly resolved?: ResolvedCableSpec;
+}
+
 export const CONNECTOR_COMPATIBLE_CABLES: Readonly<Record<PortConnector, readonly CableType[]>> = {
-  rj45: ["cat6", "cat6a-utp", "cat6a-shielded", "cat6-slim"],
+  rj45: ["cat6", "cat6a-utp", "cat6a-shielded", "cat6-slim", "serial-rs232"],
   sfp: ["fiber-om3-om4", "fiber-os2", "dac-twinax"],
   "sfp+": ["fiber-om3-om4", "fiber-os2", "dac-twinax"],
   sfp28: ["fiber-om3-om4", "fiber-os2", "dac-twinax"],
@@ -21,8 +28,8 @@ export const CONNECTOR_COMPATIBLE_CABLES: Readonly<Record<PortConnector, readonl
   sc: ["fiber-om3-om4", "fiber-os2"],
   hdmi: ["hdmi"],
   vga: ["vga"],
-  "usb-a": ["usb"],
-  "usb-c": ["usb"],
+  "usb-a": ["usb", "serial-rs232"],
+  "usb-c": ["usb", "serial-rs232"],
   sata: ["sata-sas"],
   "mini-sas": ["sata-sas"],
   c13: ["power-ac"],
@@ -35,7 +42,8 @@ export const CONNECTOR_COMPATIBLE_CABLES: Readonly<Record<PortConnector, readonl
   "dc-terminal": ["power-dc"],
   sma: ["coax"],
   bnc: ["coax"],
-  console: ["cat6", "cat6-slim", "usb"],
+  db9: ["serial-rs232", "usb"],
+  console: ["cat6", "cat6-slim", "usb", "serial-rs232"],
   other: CABLE_TYPES,
 };
 
@@ -88,13 +96,14 @@ function makeDiag(
 
 function validateEndCompatibility(
   cable: CableSpec,
+  resolved: ResolvedCableSpec,
   port: ResolvedPort,
   adapter: CableAdapterSpec | undefined,
   endField: "fromAdapter" | "toAdapter",
   diagnostics: Diagnostic[],
 ): boolean {
-  const cableDefaults = CABLE_DEFAULTS[cable.type];
-  const effectiveCableCategory = cable.category ?? cableDefaults.category;
+  const effectiveType = resolved.type;
+  const effectiveCableCategory = resolved.category;
 
   if (adapter) {
     let ok = true;
@@ -110,12 +119,12 @@ function validateEndCompatibility(
       );
       ok = false;
     }
-    if (!isConnectorCompatibleWithCable(adapter.to, cable.type)) {
+    if (!isConnectorCompatibleWithCable(adapter.to, effectiveType)) {
       diagnostics.push(
         makeDiag(
           "error",
           "ADAPTER_INCOMPATIBLE",
-          `Cable "${cable.id}" ${endField} outputs "${adapter.to}", which is incompatible with cable type "${cable.type}".`,
+          `Cable "${cable.id}" ${endField} outputs "${adapter.to}", which is incompatible with cable type "${effectiveType}".`,
           cable,
           port,
         ),
@@ -126,13 +135,13 @@ function validateEndCompatibility(
   }
 
   if (port.supportedCables !== undefined) {
-    if (!port.supportedCables.includes(cable.type)) {
-      const hint = adapterHint(port, cable.type, endField);
+    if (!port.supportedCables.includes(effectiveType)) {
+      const hint = adapterHint(port, effectiveType, endField);
       diagnostics.push(
         makeDiag(
           "error",
           "PORT_CABLE_INCOMPATIBLE",
-          `Cable "${cable.id}" (${cable.type}) is not in supportedCables [${port.supportedCables.join(", ")}] for ${port.deviceId}:${port.portId} (${port.connector ?? "port"}).${hint}`,
+          `Cable "${cable.id}" (${effectiveType}) is not in supportedCables [${port.supportedCables.join(", ")}] for ${port.deviceId}:${port.portId} (${port.connector ?? "port"}).${hint}`,
           cable,
           port,
         ),
@@ -142,13 +151,13 @@ function validateEndCompatibility(
     return true;
   }
 
-  if (port.connector && !isConnectorCompatibleWithCable(port.connector, cable.type)) {
-    const hint = adapterHint(port, cable.type, endField);
+  if (port.connector && !isConnectorCompatibleWithCable(port.connector, effectiveType)) {
+    const hint = adapterHint(port, effectiveType, endField);
     diagnostics.push(
       makeDiag(
         "error",
         "PORT_CABLE_INCOMPATIBLE",
-        `Cable "${cable.id}" (${cable.type}) is incompatible with ${port.deviceId}:${port.portId} connector "${port.connector}".${hint}`,
+        `Cable "${cable.id}" (${effectiveType}) is incompatible with ${port.deviceId}:${port.portId} connector "${port.connector}".${hint}`,
         cable,
         port,
       ),
@@ -156,18 +165,22 @@ function validateEndCompatibility(
     return false;
   }
 
-  const isConsoleUsbException = port.connector === "console" && cable.type === "usb";
+  const isConsoleUsbException =
+    (port.connector === "console" || port.connector === "db9") && effectiveType === "usb";
+  const isSerialUsbException =
+    effectiveType === "serial-rs232" && (port.connector === "usb-c" || port.connector === "usb-a");
   if (
     port.category !== undefined &&
     effectiveCableCategory !== port.category &&
-    !isConsoleUsbException
+    !isConsoleUsbException &&
+    !isSerialUsbException
   ) {
-    const hint = adapterHint(port, cable.type, endField);
+    const hint = adapterHint(port, effectiveType, endField);
     diagnostics.push(
       makeDiag(
         "error",
         "PORT_CABLE_INCOMPATIBLE",
-        `Cable "${cable.id}" (${cable.type}, category "${effectiveCableCategory}") is incompatible with ${port.deviceId}:${port.portId} (category "${port.category}").${hint}`,
+        `Cable "${cable.id}" (${effectiveType}, category "${effectiveCableCategory}") is incompatible with ${port.deviceId}:${port.portId} (category "${port.category}").${hint}`,
         cable,
         port,
       ),
@@ -178,25 +191,106 @@ function validateEndCompatibility(
   return true;
 }
 
-function validateSpeedAndBandwidth(
+function validateUnidirectionalDirection(
   cable: CableSpec,
+  resolved: ResolvedCableSpec,
   fromPort: ResolvedPort,
   toPort: ResolvedPort,
   diagnostics: Diagnostic[],
 ): void {
-  const defaults = CABLE_DEFAULTS[cable.type];
-  const cableSpeed = cable.speedGbps ?? defaults.maxSpeedGbps;
+  if (!resolved.unidirectional) {
+    return;
+  }
+  if (fromPort.direction === "input") {
+    diagnostics.push(
+      makeDiag(
+        "error",
+        "UNIDIRECTIONAL_CABLE_REVERSED",
+        `Unidirectional cable "${cable.id}" starts at input port ${fromPort.deviceId}:${fromPort.portId}; source ("from") must be an output port.`,
+        cable,
+        fromPort,
+      ),
+    );
+  }
+  if (toPort.direction === "output") {
+    diagnostics.push(
+      makeDiag(
+        "error",
+        "UNIDIRECTIONAL_CABLE_REVERSED",
+        `Unidirectional cable "${cable.id}" ends at output port ${toPort.deviceId}:${toPort.portId}; sink ("to") must be an input port.`,
+        cable,
+        toPort,
+      ),
+    );
+  }
+}
 
-  if (
-    cable.speedGbps !== undefined &&
-    defaults.maxSpeedGbps !== undefined &&
-    cable.speedGbps > defaults.maxSpeedGbps
-  ) {
+function connectorMatchesCatalog(
+  actual: PortConnector | undefined,
+  expected: PortConnector,
+): boolean {
+  return actual === undefined || actual === "other" || actual === expected;
+}
+
+function validateCatalogConnectors(
+  cable: CableSpec,
+  resolved: ResolvedCableSpec,
+  fromPort: ResolvedPort,
+  toPort: ResolvedPort,
+  diagnostics: Diagnostic[],
+): boolean {
+  const catalog = resolved.catalog;
+  if (!catalog) {
+    return true;
+  }
+
+  const fromConn = cable.fromAdapter ? cable.fromAdapter.to : fromPort.connector;
+  const toConn = cable.toAdapter ? cable.toAdapter.to : toPort.connector;
+
+  const directMatch =
+    connectorMatchesCatalog(fromConn, catalog.fromConnector) &&
+    connectorMatchesCatalog(toConn, catalog.toConnector);
+  const reverseMatch =
+    !resolved.unidirectional &&
+    connectorMatchesCatalog(fromConn, catalog.toConnector) &&
+    connectorMatchesCatalog(toConn, catalog.fromConnector);
+
+  if (!directMatch && !reverseMatch) {
+    const expectedOrder = resolved.unidirectional
+      ? `${catalog.fromConnector} \u2192 ${catalog.toConnector}`
+      : `${catalog.fromConnector} / ${catalog.toConnector}`;
+    diagnostics.push(
+      makeDiag(
+        "error",
+        "PORT_CABLE_INCOMPATIBLE",
+        `Cable "${cable.id}" (${catalog.slug}) requires ${expectedOrder} connectors, but endpoints have "${fromConn ?? "untyped"}" and "${toConn ?? "untyped"}".`,
+        cable,
+        fromPort,
+      ),
+    );
+    return false;
+  }
+
+  return true;
+}
+
+function validateSpeedAndBandwidth(
+  cable: CableSpec,
+  resolved: ResolvedCableSpec,
+  fromPort: ResolvedPort,
+  toPort: ResolvedPort,
+  diagnostics: Diagnostic[],
+): void {
+  const effectiveType = resolved.type;
+  const ratedSpeed = resolved.maxSpeedGbps;
+  const cableSpeed = cable.speedGbps ?? ratedSpeed;
+
+  if (cable.speedGbps !== undefined && ratedSpeed !== undefined && cable.speedGbps > ratedSpeed) {
     diagnostics.push(
       makeDiag(
         "warning",
         "CABLE_SPEED_MISMATCH",
-        `Cable "${cable.id}" requests ${cable.speedGbps} Gbps, exceeding ${cable.type} default rating of ${defaults.maxSpeedGbps} Gbps.`,
+        `Cable "${cable.id}" requests ${cable.speedGbps} Gbps, exceeding ${effectiveType} default rating of ${ratedSpeed} Gbps.`,
         cable,
         fromPort,
       ),
@@ -230,7 +324,7 @@ function validateSpeedAndBandwidth(
         makeDiag(
           "warning",
           "CABLE_SPEED_MISMATCH",
-          `Cable "${cable.id}" (${cable.type}, ${cableSpeed} Gbps) bottlenecks link between ${fromPort.deviceId}:${fromPort.portId} (${fromPort.maxSpeedGbps} Gbps) and ${toPort.deviceId}:${toPort.portId} (${toPort.maxSpeedGbps} Gbps).`,
+          `Cable "${cable.id}" (${effectiveType}, ${cableSpeed} Gbps) bottlenecks link between ${fromPort.deviceId}:${fromPort.portId} (${fromPort.maxSpeedGbps} Gbps) and ${toPort.deviceId}:${toPort.portId} (${toPort.maxSpeedGbps} Gbps).`,
           cable,
           fromPort,
         ),
@@ -238,17 +332,14 @@ function validateSpeedAndBandwidth(
     }
   }
 
-  const cableBw = cable.bandwidthGbps ?? defaults.maxBandwidthGbps;
-  if (
-    cable.bandwidthGbps !== undefined &&
-    defaults.maxBandwidthGbps !== undefined &&
-    cable.bandwidthGbps > defaults.maxBandwidthGbps
-  ) {
+  const ratedBw = resolved.maxBandwidthGbps;
+  const cableBw = cable.bandwidthGbps ?? ratedBw;
+  if (cable.bandwidthGbps !== undefined && ratedBw !== undefined && cable.bandwidthGbps > ratedBw) {
     diagnostics.push(
       makeDiag(
         "warning",
         "CABLE_SPEED_MISMATCH",
-        `Cable "${cable.id}" requests ${cable.bandwidthGbps} Gbps bandwidth, exceeding ${cable.type} default rating of ${defaults.maxBandwidthGbps} Gbps.`,
+        `Cable "${cable.id}" requests ${cable.bandwidthGbps} Gbps bandwidth, exceeding ${effectiveType} default rating of ${ratedBw} Gbps.`,
         cable,
         fromPort,
       ),
@@ -282,7 +373,7 @@ function validateSpeedAndBandwidth(
         makeDiag(
           "warning",
           "CABLE_SPEED_MISMATCH",
-          `Cable "${cable.id}" (${cable.type}, ${cableBw} Gbps) bottlenecks bandwidth between ${fromPort.deviceId}:${fromPort.portId} (${fromPort.maxBandwidthGbps} Gbps) and ${toPort.deviceId}:${toPort.portId} (${toPort.maxBandwidthGbps} Gbps).`,
+          `Cable "${cable.id}" (${effectiveType}, ${cableBw} Gbps) bottlenecks bandwidth between ${fromPort.deviceId}:${fromPort.portId} (${fromPort.maxBandwidthGbps} Gbps) and ${toPort.deviceId}:${toPort.portId} (${toPort.maxBandwidthGbps} Gbps).`,
           cable,
           fromPort,
         ),
@@ -293,19 +384,20 @@ function validateSpeedAndBandwidth(
 
 function validatePowerAndPoe(
   cable: CableSpec,
+  resolved: ResolvedCableSpec,
   fromPort: ResolvedPort,
   toPort: ResolvedPort,
   diagnostics: Diagnostic[],
 ): void {
-  const defaults = CABLE_DEFAULTS[cable.type];
+  const effectiveType = resolved.type;
 
   if (cable.powerWatts !== undefined) {
-    if (defaults.maxPowerWatts !== undefined && cable.powerWatts > defaults.maxPowerWatts) {
+    if (resolved.maxPowerWatts !== undefined && cable.powerWatts > resolved.maxPowerWatts) {
       diagnostics.push(
         makeDiag(
           "warning",
           "CABLE_POWER_MISMATCH",
-          `Cable "${cable.id}" requests ${cable.powerWatts}W, exceeding ${cable.type} rating of ${defaults.maxPowerWatts}W.`,
+          `Cable "${cable.id}" requests ${cable.powerWatts}W, exceeding ${effectiveType} rating of ${resolved.maxPowerWatts}W.`,
           cable,
           fromPort,
         ),
@@ -327,11 +419,11 @@ function validatePowerAndPoe(
   }
 
   if (cable.poeWatts !== undefined) {
-    if (defaults.poeWatts === undefined || cable.poeWatts > defaults.poeWatts) {
+    if (resolved.poeWatts === undefined || cable.poeWatts > resolved.poeWatts) {
       const capMsg =
-        defaults.poeWatts === undefined
-          ? `${cable.type} does not support PoE`
-          : `exceeding ${cable.type} PoE rating of ${defaults.poeWatts}W`;
+        resolved.poeWatts === undefined
+          ? `${effectiveType} does not support PoE`
+          : `exceeding ${effectiveType} PoE rating of ${resolved.poeWatts}W`;
       diagnostics.push(
         makeDiag(
           "warning",
@@ -360,14 +452,15 @@ function validatePowerAndPoe(
 
 function validateAdapterPerformance(
   cable: CableSpec,
+  resolved: ResolvedCableSpec,
   port: ResolvedPort,
   adapter: CableAdapterSpec,
   endField: "fromAdapter" | "toAdapter",
   diagnostics: Diagnostic[],
 ): void {
-  const defaults = CABLE_DEFAULTS[cable.type];
-  const cableSpeed = cable.speedGbps ?? defaults.maxSpeedGbps;
-  const cableBw = cable.bandwidthGbps ?? defaults.maxBandwidthGbps;
+  const effectiveType = resolved.type;
+  const cableSpeed = cable.speedGbps ?? resolved.maxSpeedGbps;
+  const cableBw = cable.bandwidthGbps ?? resolved.maxBandwidthGbps;
 
   if (adapter.maxSpeedGbps !== undefined) {
     if (port.maxSpeedGbps !== undefined && adapter.maxSpeedGbps < port.maxSpeedGbps) {
@@ -385,7 +478,7 @@ function validateAdapterPerformance(
         makeDiag(
           "warning",
           "ADAPTER_PERFORMANCE_LIMIT",
-          `Cable "${cable.id}" ${endField} (${adapter.from} \u2192 ${adapter.to}) caps speed at ${adapter.maxSpeedGbps} Gbps below cable ${cable.type} (${cableSpeed} Gbps).`,
+          `Cable "${cable.id}" ${endField} (${adapter.from} \u2192 ${adapter.to}) caps speed at ${adapter.maxSpeedGbps} Gbps below cable ${effectiveType} (${cableSpeed} Gbps).`,
           cable,
           port,
         ),
@@ -409,7 +502,7 @@ function validateAdapterPerformance(
         makeDiag(
           "warning",
           "ADAPTER_PERFORMANCE_LIMIT",
-          `Cable "${cable.id}" ${endField} (${adapter.from} \u2192 ${adapter.to}) caps bandwidth at ${adapter.maxBandwidthGbps} Gbps below cable ${cable.type} (${cableBw} Gbps).`,
+          `Cable "${cable.id}" ${endField} (${adapter.from} \u2192 ${adapter.to}) caps bandwidth at ${adapter.maxBandwidthGbps} Gbps below cable ${effectiveType} (${cableBw} Gbps).`,
           cable,
           port,
         ),
@@ -446,26 +539,59 @@ export function validateCableCompatibility(
   cable: CableSpec,
   fromPort: ResolvedPort,
   toPort: ResolvedPort,
+  options: ValidateCableCompatibilityOptions = {},
 ): Diagnostic[] {
+  const resolved = options.resolved ?? resolveCableSpec(cable, options.resolveCable);
+  if (!resolved) {
+    return [];
+  }
+
   const diagnostics: Diagnostic[] = [];
+
+  validateUnidirectionalDirection(cable, resolved, fromPort, toPort, diagnostics);
 
   const fromOk = validateEndCompatibility(
     cable,
+    resolved,
     fromPort,
     cable.fromAdapter,
     "fromAdapter",
     diagnostics,
   );
-  const toOk = validateEndCompatibility(cable, toPort, cable.toAdapter, "toAdapter", diagnostics);
+  const toOk = validateEndCompatibility(
+    cable,
+    resolved,
+    toPort,
+    cable.toAdapter,
+    "toAdapter",
+    diagnostics,
+  );
 
   if (fromOk && toOk) {
-    validateSpeedAndBandwidth(cable, fromPort, toPort, diagnostics);
-    validatePowerAndPoe(cable, fromPort, toPort, diagnostics);
-    if (cable.fromAdapter) {
-      validateAdapterPerformance(cable, fromPort, cable.fromAdapter, "fromAdapter", diagnostics);
-    }
-    if (cable.toAdapter) {
-      validateAdapterPerformance(cable, toPort, cable.toAdapter, "toAdapter", diagnostics);
+    const catalogOk = validateCatalogConnectors(cable, resolved, fromPort, toPort, diagnostics);
+    if (catalogOk) {
+      validateSpeedAndBandwidth(cable, resolved, fromPort, toPort, diagnostics);
+      validatePowerAndPoe(cable, resolved, fromPort, toPort, diagnostics);
+      if (cable.fromAdapter) {
+        validateAdapterPerformance(
+          cable,
+          resolved,
+          fromPort,
+          cable.fromAdapter,
+          "fromAdapter",
+          diagnostics,
+        );
+      }
+      if (cable.toAdapter) {
+        validateAdapterPerformance(
+          cable,
+          resolved,
+          toPort,
+          cable.toAdapter,
+          "toAdapter",
+          diagnostics,
+        );
+      }
     }
   }
 

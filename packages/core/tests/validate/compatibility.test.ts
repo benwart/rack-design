@@ -621,4 +621,299 @@ cables:
     expect(fixed.svg).toContain('data-adapter-from="usb-a"');
     expect(fixed.svg).toContain('data-adapter-to="hdmi"');
   });
+
+  it("validates db9 + serial-rs232, USB/serial category exceptions, and rejects invalid pairs", () => {
+    const usbcPort = makePort({
+      deviceId: "host",
+      portId: "usbc0",
+      connector: "usb-c",
+      category: "av",
+    });
+    const usbAPort = makePort({
+      deviceId: "host",
+      portId: "usba0",
+      connector: "usb-a",
+      category: "av",
+    });
+    const db9Port = makePort({
+      deviceId: "ups",
+      portId: "serial0",
+      connector: "db9",
+      category: "data",
+    });
+    const consolePort = makePort({
+      deviceId: "sw",
+      portId: "console",
+      connector: "console",
+      category: "data",
+    });
+    const rj45Port = makePort({
+      deviceId: "sw",
+      portId: "eth1",
+      connector: "rj45",
+      category: "data",
+    });
+
+    // serial-rs232 between usb-c (av) and db9 (data) -> valid via isSerialUsbException
+    expect(
+      validateCableCompatibility(
+        {
+          id: "c-usbc-db9",
+          type: "serial-rs232",
+          from: { deviceId: "host", portId: "usbc0" },
+          to: { deviceId: "ups", portId: "serial0" },
+        },
+        usbcPort,
+        db9Port,
+      ),
+    ).toEqual([]);
+
+    // serial-rs232 between usb-a (av) and console / rj45 (data) -> valid
+    expect(
+      validateCableCompatibility(
+        {
+          id: "c-usba-console",
+          type: "serial-rs232",
+          from: { deviceId: "host", portId: "usba0" },
+          to: { deviceId: "sw", portId: "console" },
+        },
+        usbAPort,
+        consolePort,
+      ),
+    ).toEqual([]);
+    expect(
+      validateCableCompatibility(
+        {
+          id: "c-usbc-rj45",
+          type: "serial-rs232",
+          from: { deviceId: "host", portId: "usbc0" },
+          to: { deviceId: "sw", portId: "eth1" },
+        },
+        usbcPort,
+        rj45Port,
+      ),
+    ).toEqual([]);
+
+    // usb cable into db9 (data) -> valid via isConsoleUsbException
+    expect(
+      validateCableCompatibility(
+        {
+          id: "c-usb-db9",
+          type: "usb",
+          from: { deviceId: "host", portId: "usba0" },
+          to: { deviceId: "ups", portId: "serial0" },
+        },
+        usbAPort,
+        db9Port,
+      ),
+    ).toEqual([]);
+
+    // cat6 into db9 -> PORT_CABLE_INCOMPATIBLE
+    const cat6IntoDb9 = validateCableCompatibility(
+      {
+        id: "c-bad-db9",
+        type: "cat6",
+        from: { deviceId: "sw", portId: "eth1" },
+        to: { deviceId: "ups", portId: "serial0" },
+      },
+      rj45Port,
+      db9Port,
+    );
+    expect(cat6IntoDb9.some((d) => d.code === "PORT_CABLE_INCOMPATIBLE")).toBe(true);
+  });
+
+  it("emits UNIDIRECTIONAL_CABLE_REVERSED when reversed and passes when output->input, bidirectional, or omitted", () => {
+    const outPort = makePort({
+      deviceId: "src",
+      portId: "hdmi-out",
+      connector: "hdmi",
+      category: "av",
+      direction: "output",
+    });
+    const inPort = makePort({
+      deviceId: "dst",
+      portId: "hdmi-in",
+      connector: "hdmi",
+      category: "av",
+      direction: "input",
+    });
+    const bidirPort = makePort({
+      deviceId: "sw",
+      portId: "hdmi-bi",
+      connector: "hdmi",
+      category: "av",
+      direction: "bidirectional",
+    });
+    const untypedDirPort = makePort({
+      deviceId: "disp",
+      portId: "hdmi-plain",
+      connector: "hdmi",
+      category: "av",
+    });
+
+    const aocCable: CableSpec = {
+      id: "c-aoc",
+      slug: "generic-hdmi-aoc-5m",
+      from: { deviceId: "src", portId: "hdmi-out" },
+      to: { deviceId: "dst", portId: "hdmi-in" },
+    };
+
+    // Correct direction: output -> input
+    expect(validateCableCompatibility(aocCable, outPort, inPort)).toEqual([]);
+    // Omitted or bidirectional direction: no false positives
+    expect(validateCableCompatibility(aocCable, untypedDirPort, bidirPort)).toEqual([]);
+    expect(validateCableCompatibility(aocCable, bidirPort, untypedDirPort)).toEqual([]);
+
+    // Reversed: input -> output emits two UNIDIRECTIONAL_CABLE_REVERSED errors
+    const reversed = validateCableCompatibility(
+      {
+        id: "c-aoc-rev",
+        slug: "generic-hdmi-aoc-5m",
+        from: { deviceId: "dst", portId: "hdmi-in" },
+        to: { deviceId: "src", portId: "hdmi-out" },
+      },
+      inPort,
+      outPort,
+    );
+    const revErrors = reversed.filter(
+      (d) => d.code === "UNIDIRECTIONAL_CABLE_REVERSED" && d.severity === "error",
+    );
+    expect(revErrors).toHaveLength(2);
+    expect(revErrors[0]?.message).toContain('source ("from") must be an output port');
+    expect(revErrors[1]?.message).toContain('sink ("to") must be an input port');
+
+    // Inline unidirectional: true on a regular cable also triggers validation
+    const inlineUni = validateCableCompatibility(
+      {
+        id: "c-inline-uni",
+        type: "hdmi",
+        unidirectional: true,
+        from: { deviceId: "dst", portId: "hdmi-in" },
+        to: { deviceId: "disp", portId: "hdmi-plain" },
+      },
+      inPort,
+      untypedDirPort,
+    );
+    expect(inlineUni.some((d) => d.code === "UNIDIRECTIONAL_CABLE_REVERSED")).toBe(true);
+  });
+
+  it("enforces catalog fromConnector/toConnector matching and handles UNKNOWN_CABLE_SLUG", () => {
+    const usbcPort = makePort({
+      deviceId: "host",
+      portId: "usbc0",
+      connector: "usb-c",
+      category: "av",
+    });
+    const db9Port = makePort({
+      deviceId: "ups",
+      portId: "ser0",
+      connector: "db9",
+      category: "data",
+    });
+    const db9Port2 = makePort({
+      deviceId: "pdu",
+      portId: "ser1",
+      connector: "db9",
+      category: "data",
+    });
+    const otherPort = makePort({
+      deviceId: "misc",
+      portId: "p1",
+      connector: "other",
+    });
+
+    // Bidirectional catalog cable works in either from/to order
+    expect(
+      validateCableCompatibility(
+        {
+          id: "c-serial-fwd",
+          slug: "generic-usb-c-to-db9-serial-1.8m",
+          from: { deviceId: "host", portId: "usbc0" },
+          to: { deviceId: "ups", portId: "ser0" },
+        },
+        usbcPort,
+        db9Port,
+      ),
+    ).toEqual([]);
+    expect(
+      validateCableCompatibility(
+        {
+          id: "c-serial-rev",
+          slug: "generic-usb-c-to-db9-serial-1.8m",
+          from: { deviceId: "ups", portId: "ser0" },
+          to: { deviceId: "host", portId: "usbc0" },
+        },
+        db9Port,
+        usbcPort,
+      ),
+    ).toEqual([]);
+
+    // Wildcard for "other" connector
+    expect(
+      validateCableCompatibility(
+        {
+          id: "c-serial-wild",
+          slug: "generic-usb-c-to-db9-serial-1.8m",
+          from: { deviceId: "misc", portId: "p1" },
+          to: { deviceId: "ups", portId: "ser0" },
+        },
+        otherPort,
+        db9Port,
+      ),
+    ).toEqual([]);
+
+    // Wrong connector pair for catalog (db9 <-> db9 for usb-c-to-db9 cable)
+    const wrongPair = validateCableCompatibility(
+      {
+        id: "c-serial-wrong",
+        slug: "generic-usb-c-to-db9-serial-1.8m",
+        from: { deviceId: "ups", portId: "ser0" },
+        to: { deviceId: "pdu", portId: "ser1" },
+      },
+      db9Port,
+      db9Port2,
+    );
+    expect(wrongPair.some((d) => d.code === "PORT_CABLE_INCOMPATIBLE")).toBe(true);
+    expect(wrongPair[0]?.message).toContain("generic-usb-c-to-db9-serial-1.8m");
+
+    // End-to-end UNKNOWN_CABLE_SLUG: error when no type, warning + route when type is set
+    const yaml = `
+uTotal: 6
+widthMm: 600
+devices:
+  - id: sw1
+    slug: generic-switch-24p-poe
+    uStart: 6
+    uHeight: 1
+    face: front
+  - id: pp1
+    slug: generic-patch-panel-24p
+    uStart: 4
+    uHeight: 1
+    face: front
+cables:
+  - id: c-unknown-err
+    slug: nonexistent-cable-1m
+    from: sw1:eth1
+    to: pp1:p1
+  - id: c-unknown-warn
+    slug: nonexistent-cable-2m
+    type: cat6
+    from: sw1:eth2
+    to: pp1:p2
+`;
+    const rendered = renderRack(yaml);
+    expect(rendered.ok).toBe(true);
+    const errDiag = rendered.diagnostics.find(
+      (d) => d.code === "UNKNOWN_CABLE_SLUG" && d.cableId === "c-unknown-err",
+    );
+    expect(errDiag?.severity).toBe("error");
+    const warnDiag = rendered.diagnostics.find(
+      (d) => d.code === "UNKNOWN_CABLE_SLUG" && d.cableId === "c-unknown-warn",
+    );
+    expect(warnDiag?.severity).toBe("warning");
+    // Fallback cable routed; unresolved error cable skipped
+    expect(rendered.routeResult?.segments.some((s) => s.cableId === "c-unknown-warn")).toBe(true);
+    expect(rendered.routeResult?.segments.some((s) => s.cableId === "c-unknown-err")).toBe(false);
+  });
 });

@@ -50,6 +50,7 @@ const CONNECTORS: readonly PortConnector[] = [
   "dc-terminal",
   "sma",
   "bnc",
+  "db9",
   "console",
   "other",
 ];

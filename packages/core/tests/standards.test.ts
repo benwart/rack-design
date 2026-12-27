@@ -103,10 +103,11 @@ describe("CABLE_DEFAULTS", () => {
     "power-ac",
     "power-dc",
     "coax",
+    "serial-rs232",
   ];
 
-  it("defines all 14 research-table cable types with complete physical defaults", () => {
-    expect(CABLE_TYPES).toHaveLength(14);
+  it("defines all 15 research-table cable types with complete physical defaults", () => {
+    expect(CABLE_TYPES).toHaveLength(15);
     expect(Object.keys(CABLE_DEFAULTS).sort()).toEqual([...expectedTypes].sort());
 
     for (const type of expectedTypes) {
@@ -159,5 +160,17 @@ describe("CABLE_DEFAULTS", () => {
     expect(CABLE_DEFAULTS.coax.category).toBe("data");
     expect(CABLE_DEFAULTS.coax.defaultColor).toBe("#3b6200");
     expect(CABLE_DEFAULTS.coax.supportedConnectors).toEqual(["sma", "bnc"]);
+    expect(CABLE_DEFAULTS["serial-rs232"].category).toBe("data");
+    expect(CABLE_DEFAULTS["serial-rs232"].defaultColor).toBe("#006735");
+    expect(CABLE_DEFAULTS["serial-rs232"].odMm).toBe(4.5);
+    expect(CABLE_DEFAULTS["serial-rs232"].minBendRadiusMm).toBe(27);
+    expect(CABLE_DEFAULTS["serial-rs232"].bootClearanceMm).toBe(20);
+    expect(CABLE_DEFAULTS["serial-rs232"].supportedConnectors).toEqual([
+      "usb-c",
+      "usb-a",
+      "console",
+      "db9",
+      "rj45",
+    ]);
   });
 });

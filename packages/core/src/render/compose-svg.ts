@@ -1,4 +1,5 @@
 import { isValidColor, validateImageHref } from "../dsl/validators.js";
+import { resolveCableSpec } from "../registry/cables.js";
 import { moduleBayMatchesFace, resolveDeviceModuleBays } from "../registry/module-layout.js";
 import { resolveDevicePcieSlots } from "../registry/pcie-layout.js";
 import { resolveRackConfiguration } from "../registry/rack-models.js";
@@ -14,7 +15,6 @@ import {
 } from "../registry/subwidth-layout.js";
 import { buildPortIndex, lookupPort } from "../router/corridors.js";
 import {
-  CABLE_DEFAULTS,
   CLEAR_OPENING_MM,
   MOUNTING_PITCH_MM,
   PANEL_WIDTH_MM,
@@ -1714,7 +1714,11 @@ export function composeRackSvg(
     }
 
     for (const cable of rack.cables) {
-      const category = cable.category ?? CABLE_DEFAULTS[cable.type].category;
+      const resolvedCable = resolveCableSpec(cable, options.resolveCable);
+      if (!resolvedCable) {
+        continue;
+      }
+      const category = resolvedCable.category;
       const targetLayer = layerForCableCategory(category);
       if (cable.fromAdapter) {
         const fromPort = lookupPort(ports, portIndex, cable.from);

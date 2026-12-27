@@ -120,8 +120,8 @@ export function cableCrossSectionAreaMm2(odMm: number): number {
 }
 
 /**
- * Authoritative physical defaults for all 14 cable types from
- * EIA/TIA-568, ITU-T G.652/G.657, SFF-8431, MIL-C-17, and UL 62 / NEC Art. 400.
+ * Authoritative physical defaults for all 15 cable types from
+ * EIA/TIA-568, ITU-T G.652/G.657, SFF-8431, MIL-C-17, TIA/EIA-232-F, and UL 62 / NEC Art. 400.
  */
 export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> = {
   cat6: {
@@ -337,6 +337,20 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     bootClearanceMm: 20,
     defaultColor: "#3b6200",
     supportedConnectors: ["sma", "bnc"],
+  },
+  "serial-rs232": {
+    type: "serial-rs232",
+    category: "data",
+    label: "RS-232 Serial (USB-C / DB9 / Console)",
+    standard: "TIA/EIA-232-F",
+    odMm: 4.5,
+    odRangeMm: [3.5, 6.0],
+    bendMultiplier: 6,
+    dynamicBendMultiplier: 10,
+    minBendRadiusMm: 27,
+    bootClearanceMm: 20,
+    defaultColor: "#006735",
+    supportedConnectors: ["usb-c", "usb-a", "console", "db9", "rj45"],
   },
 };
 

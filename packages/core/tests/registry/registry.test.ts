@@ -1,14 +1,29 @@
 import { describe, expect, it } from "vitest";
 import {
+  BUILTIN_CABLES,
   BUILTIN_DEVICES,
   BUILTIN_RACK_MODELS,
   createDefaultRegistry,
   DeviceRegistry,
+  resolveCableSpec,
   resolvePorts,
   resolveRackConfiguration,
 } from "../../src/registry/index.js";
-import { PANEL_WIDTH_MM, sideChannelWidthMm, U_HEIGHT_MM, uToTopYMm } from "../../src/standards.js";
-import type { DeviceMetadata, PortOverlay, RackModelSpec, RackSpec } from "../../src/types.js";
+import {
+  CABLE_DEFAULTS,
+  PANEL_WIDTH_MM,
+  sideChannelWidthMm,
+  U_HEIGHT_MM,
+  uToTopYMm,
+} from "../../src/standards.js";
+import type {
+  CableCatalogSpec,
+  CableSpec,
+  DeviceMetadata,
+  PortOverlay,
+  RackModelSpec,
+  RackSpec,
+} from "../../src/types.js";
 
 describe("DeviceRegistry", () => {
   it("preloads at least 6 clean-room NetBox-compatible devices with port overlays", () => {
@@ -464,5 +479,111 @@ describe("Built-in rack models, resolveRackConfiguration(), and device depth def
       );
       expect(entry.metadata.depthMm).toBeLessThanOrEqual(760);
     }
+  });
+});
+
+describe("Built-in cable catalog, DeviceRegistry cables, and resolveCableSpec()", () => {
+  it("preloads generic specialty BUILTIN_CABLES in createDefaultRegistry()", () => {
+    const registry = createDefaultRegistry();
+    expect(BUILTIN_CABLES).toHaveLength(3);
+    expect(registry.listCableSlugs()).toEqual([
+      "generic-hdmi-aoc-5m",
+      "generic-usb-c-to-console-serial-1.8m",
+      "generic-usb-c-to-db9-serial-1.8m",
+    ]);
+
+    const serialDb9 = registry.getCable("generic-usb-c-to-db9-serial-1.8m");
+    expect(serialDb9).toMatchObject({
+      manufacturer: "Generic",
+      type: "serial-rs232",
+      lengthM: 1.8,
+      fromConnector: "usb-c",
+      toConnector: "db9",
+      unidirectional: false,
+    });
+
+    const hdmiAoc = registry.getCable("generic-hdmi-aoc-5m");
+    expect(hdmiAoc).toMatchObject({
+      manufacturer: "Generic",
+      type: "hdmi",
+      lengthM: 5,
+      fromConnector: "hdmi",
+      toConnector: "hdmi",
+      odMm: 4.5,
+      minBendRadiusMm: 45,
+      unidirectional: true,
+      maxBandwidthGbps: 48,
+    });
+  });
+
+  it("supports registering and retrieving custom CableCatalogSpec entries", () => {
+    const registry = new DeviceRegistry({ includeBuiltins: false });
+    expect(registry.listCableSlugs()).toEqual([]);
+
+    const custom: CableCatalogSpec = {
+      slug: "acme-dac-25g-1m",
+      name: "Acme 25G SFP28 DAC (1m)",
+      manufacturer: "Acme",
+      type: "dac-twinax",
+      lengthM: 1,
+      fromConnector: "sfp28",
+      toConnector: "sfp28",
+      odMm: 4.8,
+      minBendRadiusMm: 28,
+      maxSpeedGbps: 25,
+    };
+    registry.registerCable(custom);
+    expect(registry.getCable("acme-dac-25g-1m")).toEqual(custom);
+    expect(registry.listCableSlugs()).toEqual(["acme-dac-25g-1m"]);
+  });
+
+  it("enforces inline > catalog > defaults precedence in resolveCableSpec()", () => {
+    const baseCable: CableSpec = {
+      id: "c-aoc",
+      slug: "generic-hdmi-aoc-5m",
+      from: { deviceId: "d1", portId: "p1" },
+      to: { deviceId: "d2", portId: "p2" },
+    };
+
+    // Catalog overrides CABLE_DEFAULTS.hdmi (odMm 6.5 -> 4.5, minBendRadiusMm 50 -> 45, unidirectional false -> true)
+    const fromCatalog = resolveCableSpec(baseCable);
+    expect(fromCatalog).toBeDefined();
+    expect(fromCatalog?.type).toBe("hdmi");
+    expect(fromCatalog?.odMm).toBe(4.5);
+    expect(fromCatalog?.minBendRadiusMm).toBe(45);
+    expect(fromCatalog?.unidirectional).toBe(true);
+    expect(fromCatalog?.bootClearanceMm).toBe(CABLE_DEFAULTS.hdmi.bootClearanceMm);
+    expect(fromCatalog?.maxBandwidthGbps).toBe(48);
+
+    // Inline overrides win over catalog
+    const withInline = resolveCableSpec({
+      ...baseCable,
+      odMm: 7.0,
+      minBendRadiusMm: 60,
+      unidirectional: false,
+      color: "#112233",
+    });
+    expect(withInline?.odMm).toBe(7.0);
+    expect(withInline?.minBendRadiusMm).toBe(60);
+    expect(withInline?.unidirectional).toBe(false);
+    expect(withInline?.color).toBe("#112233");
+
+    // Unknown slug with no type returns undefined
+    const unknownNoType = resolveCableSpec({
+      ...baseCable,
+      slug: "nonexistent-cable",
+    });
+    expect(unknownNoType).toBeUndefined();
+
+    // Unknown slug with explicit type falls back to defaults
+    const unknownWithType = resolveCableSpec({
+      ...baseCable,
+      slug: "nonexistent-cable",
+      type: "hdmi",
+    });
+    expect(unknownWithType?.catalog).toBeUndefined();
+    expect(unknownWithType?.type).toBe("hdmi");
+    expect(unknownWithType?.odMm).toBe(CABLE_DEFAULTS.hdmi.odMm);
+    expect(unknownWithType?.unidirectional).toBe(false);
   });
 });

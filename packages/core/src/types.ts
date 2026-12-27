@@ -28,7 +28,8 @@ export type CableType =
   | "dac-twinax"
   | "power-ac"
   | "power-dc"
-  | "coax";
+  | "coax"
+  | "serial-rs232";
 
 export interface CablePhysicalDefaults {
   readonly type: CableType;
@@ -76,6 +77,7 @@ export type PortConnector =
   | "dc-terminal"
   | "sma"
   | "bnc"
+  | "db9"
   | "console"
   | "other";
 
@@ -433,15 +435,32 @@ export interface CableAdapterSpec {
   readonly maxPowerWatts?: number;
 }
 
+export interface CableCatalogSpec {
+  readonly slug: string;
+  readonly name: string;
+  readonly manufacturer: string;
+  readonly type: CableType;
+  readonly lengthM: number;
+  readonly fromConnector: PortConnector;
+  readonly toConnector: PortConnector;
+  readonly odMm?: number;
+  readonly minBendRadiusMm?: number;
+  readonly unidirectional?: boolean;
+  readonly maxSpeedGbps?: number;
+  readonly maxBandwidthGbps?: number;
+}
+
 export interface CableSpec {
   readonly id: string;
-  readonly type: CableType;
+  readonly slug?: string;
+  readonly type?: CableType;
   readonly category?: CableCategory;
   readonly from: PortRef;
   readonly to: PortRef;
   readonly color?: string;
   readonly odMm?: number;
   readonly minBendRadiusMm?: number;
+  readonly unidirectional?: boolean;
   readonly gaugeAwg?: number;
   readonly speedGbps?: number;
   readonly powerWatts?: number;
@@ -587,6 +606,7 @@ export interface RouteInput {
   readonly cables: readonly CableSpec[];
   readonly resolveDeviceMetadata?: (slug: string) => DeviceMetadata | undefined;
   readonly resolveRackModel?: (slug: string) => RackModelSpec | undefined;
+  readonly resolveCable?: (slug: string) => CableCatalogSpec | undefined;
 }
 
 export interface RouteResult {
@@ -647,5 +667,6 @@ export interface RenderOptions {
   readonly resolveModule?: (slug: string) => ModuleSpec | undefined;
   readonly resolveShelfItem?: (slug: string) => ShelfItemCatalogSpec | undefined;
   readonly resolveRackModel?: (slug: string) => RackModelSpec | undefined;
+  readonly resolveCable?: (slug: string) => CableCatalogSpec | undefined;
   readonly title?: string;
 }

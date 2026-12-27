@@ -1,5 +1,7 @@
+import { type ResolvedCableSpec, resolveCableSpec } from "../registry/cables.js";
 import { CABLE_DEFAULTS, CMA_DYNAMIC_BEND_MULTIPLIER, U_HEIGHT_MM } from "../standards.js";
 import type {
+  CableCatalogSpec,
   CableCategory,
   CableSpec,
   ExitDirection,
@@ -77,14 +79,17 @@ export function resolveCablePhysics(
   fromPort: ResolvedPort,
   toPort: ResolvedPort,
   layout: RackLayout,
+  resolvedOrResolver?: ResolvedCableSpec | ((slug: string) => CableCatalogSpec | undefined),
 ): ResolvedCablePhysics {
-  const defaults = CABLE_DEFAULTS[cable.type];
-  const category = cable.category ?? defaults.category;
-  const odMm =
-    cable.odMm !== undefined && Number.isFinite(cable.odMm) && cable.odMm > 0
-      ? cable.odMm
-      : defaults.odMm;
-  const color = cable.color ?? defaults.defaultColor;
+  const resolved =
+    typeof resolvedOrResolver === "function" || resolvedOrResolver === undefined
+      ? resolveCableSpec(cable, resolvedOrResolver)
+      : resolvedOrResolver;
+  if (!resolved) {
+    throw new Error(`Cannot resolve cable physics for "${cable.id}": missing cable type or slug`);
+  }
+  const defaults = CABLE_DEFAULTS[resolved.type];
+  const { category, odMm, color, bootClearanceMm } = resolved;
 
   const touchesCmaRange =
     (fromPort.face === "rear" &&
@@ -93,15 +98,7 @@ export function resolveCablePhysics(
       layout.cmaRanges.some((r) => toPort.yMm >= r.yTop && toPort.yMm <= r.yBottom));
   const onCma = cable.onCma === true || touchesCmaRange;
 
-  const baseRadius =
-    cable.minBendRadiusMm !== undefined &&
-    Number.isFinite(cable.minBendRadiusMm) &&
-    cable.minBendRadiusMm > 0
-      ? cable.minBendRadiusMm
-      : cable.odMm !== undefined
-        ? odMm * defaults.bendMultiplier
-        : defaults.minBendRadiusMm;
-
+  const baseRadius = resolved.minBendRadiusMm;
   const dynamicRadius =
     odMm * Math.max(defaults.dynamicBendMultiplier, CMA_DYNAMIC_BEND_MULTIPLIER);
   const minBendRadiusMm = onCma ? Math.max(baseRadius, dynamicRadius) : baseRadius;
@@ -110,7 +107,7 @@ export function resolveCablePhysics(
     category,
     odMm,
     color,
-    bootClearanceMm: defaults.bootClearanceMm,
+    bootClearanceMm,
     minBendRadiusMm,
     onCma,
   };

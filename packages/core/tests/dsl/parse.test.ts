@@ -165,7 +165,7 @@ describe("parseRackYaml()", () => {
     expect(result.spec?.cables[0]?.onCma).toBe(true);
   });
 
-  it("supports all 9 cable-management kinds and all 14 cable types", () => {
+  it("supports all 9 cable-management kinds and all 15 cable types", () => {
     const yaml = `
 uTotal: 42
 widthMm: 600
@@ -203,11 +203,12 @@ cables:
   - { id: c12, type: power-ac, from: "d1:p12", to: "d2:p12" }
   - { id: c13, type: power-dc, from: "d1:p13", to: "d2:p13" }
   - { id: c14, type: coax, from: "d1:p14", to: "d2:p14" }
+  - { id: c15, type: serial-rs232, from: "d1:p15", to: "d2:p15" }
 `;
     const result = parseRackYaml(yaml);
     expect(result.ok).toBe(true);
     expect(result.spec?.hardware).toHaveLength(9);
-    expect(result.spec?.cables).toHaveLength(14);
+    expect(result.spec?.cables).toHaveLength(15);
   });
 
   it("emits exact line and column diagnostics for YAML syntax errors", () => {
@@ -1025,5 +1026,83 @@ devices:
     expect(codes.has("INVALID_TYPE")).toBe(true);
     expect(codes.has("INVALID_PORT_DIRECTION")).toBe(true);
     expect(codes.has("INVALID_MODULE_BAY_KIND")).toBe(true);
+  });
+
+  it("parses db9 connectors, cable slug (with or without type), and unidirectional flag", () => {
+    const res = parseRackYaml(`
+uTotal: 6
+widthMm: 600
+devices:
+  - id: host
+    uStart: 6
+    uHeight: 1
+    ports:
+      - { portId: usbc0, connector: usb-c, category: av }
+      - { portId: hdmi0, connector: hdmi, category: av, direction: output }
+  - id: ups
+    uStart: 1
+    uHeight: 2
+    ports:
+      - { portId: ser0, connector: db9, category: data }
+      - { portId: hdmi1, connector: hdmi, category: av, direction: input }
+cables:
+  - id: c-slug-only
+    slug: generic-usb-c-to-db9-serial-1.8m
+    from: host:usbc0
+    to: ups:ser0
+  - id: c-slug-and-type
+    slug: generic-hdmi-aoc-5m
+    type: hdmi
+    unidirectional: true
+    from: host:hdmi0
+    to: ups:hdmi1
+  - id: c-type-only
+    type: serial-rs232
+    unidirectional: false
+    from: host:usbc0
+    to: ups:ser0
+`);
+    expect(res.ok).toBe(true);
+    expect(res.diagnostics).toEqual([]);
+    expect(res.spec?.devices[1]?.ports?.[0]?.connector).toBe("db9");
+    expect(res.spec?.cables[0]).toMatchObject({
+      id: "c-slug-only",
+      slug: "generic-usb-c-to-db9-serial-1.8m",
+    });
+    expect(res.spec?.cables[0]?.type).toBeUndefined();
+    expect(res.spec?.cables[1]).toMatchObject({
+      id: "c-slug-and-type",
+      slug: "generic-hdmi-aoc-5m",
+      type: "hdmi",
+      unidirectional: true,
+    });
+    expect(res.spec?.cables[2]).toMatchObject({
+      id: "c-type-only",
+      type: "serial-rs232",
+      unidirectional: false,
+    });
+  });
+
+  it("rejects invalid cable slug and cable missing both type and slug", () => {
+    const res = parseRackYaml(`
+uTotal: 6
+widthMm: 600
+devices:
+  - id: d1
+    uStart: 1
+    uHeight: 1
+cables:
+  - id: c-bad-slug
+    slug: "../etc/passwd"
+    from: d1:p1
+    to: d1:p2
+  - id: c-no-type-or-slug
+    from: d1:p1
+    to: d1:p2
+`);
+    expect(res.ok).toBe(false);
+    const codes = res.diagnostics.map((d) => d.code);
+    expect(codes).toContain("INVALID_SLUG");
+    expect(codes).toContain("MISSING_FIELD");
   });
 });

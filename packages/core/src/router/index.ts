@@ -1,3 +1,4 @@
+import { resolveCableSpec } from "../registry/cables.js";
 import { U_HEIGHT_MM } from "../standards.js";
 import type {
   Diagnostic,
@@ -343,6 +344,7 @@ export function routeCables(input: RouteInput): RouteResult {
         ? { resolveDeviceMetadata: input.resolveDeviceMetadata }
         : {}),
       ...(input.resolveRackModel ? { resolveRackModel: input.resolveRackModel } : {}),
+      ...(input.resolveCable ? { resolveCable: input.resolveCable } : {}),
     }),
   ];
   const plannedLegs: PlannedLeg[] = [];
@@ -350,6 +352,32 @@ export function routeCables(input: RouteInput): RouteResult {
   const brushPortalUsedXs = new Map<string, number[]>();
 
   for (const cable of input.cables) {
+    const resolved = resolveCableSpec(cable, input.resolveCable);
+    if (cable.slug !== undefined && resolved?.catalog === undefined) {
+      if (!resolved) {
+        diagnostics.push({
+          severity: "error",
+          code: "UNKNOWN_CABLE_SLUG",
+          message: `Cable "${cable.id}" references unknown cable catalog slug "${cable.slug}" and specifies no fallback type.`,
+          cableId: cable.id,
+          ...(cable.line !== undefined ? { line: cable.line } : {}),
+          ...(cable.column !== undefined ? { column: cable.column } : {}),
+        });
+        continue;
+      }
+      diagnostics.push({
+        severity: "warning",
+        code: "UNKNOWN_CABLE_SLUG",
+        message: `Cable "${cable.id}" references unknown cable catalog slug "${cable.slug}"; falling back to type "${resolved.type}".`,
+        cableId: cable.id,
+        ...(cable.line !== undefined ? { line: cable.line } : {}),
+        ...(cable.column !== undefined ? { column: cable.column } : {}),
+      });
+    }
+    if (!resolved) {
+      continue;
+    }
+
     const fromPort = lookupPort(input.ports, portIndex, cable.from);
     const toPort = lookupPort(input.ports, portIndex, cable.to);
 
@@ -368,9 +396,9 @@ export function routeCables(input: RouteInput): RouteResult {
       continue;
     }
 
-    diagnostics.push(...validateCableCompatibility(cable, fromPort, toPort));
+    diagnostics.push(...validateCableCompatibility(cable, fromPort, toPort, { resolved }));
 
-    const physics = resolveCablePhysics(cable, fromPort, toPort, layout);
+    const physics = resolveCablePhysics(cable, fromPort, toPort, layout, resolved);
     const preferredSide = preferredVerticalSide(physics.category, layout);
 
     if (fromPort.face === toPort.face) {
