@@ -1,3 +1,9 @@
+## [1.15.0](https://github.com/benwart/rack-design/compare/v1.14.0...v1.15.0) (2026-12-27)
+
+### Features
+
+* **core,zensical:** redesign rack toolbar, add 1x2/1x4 stacked views, and fold AV into Video/Data ([64e3eec](https://github.com/benwart/rack-design/commit/64e3eec28467f19c900ed9be4356a34a431bc38b895232d1ffd2e503ceca29be))
+
 ## [1.14.0](https://github.com/benwart/rack-design/compare/v1.13.0...v1.14.0) (2026-12-27)
 
 ### Features
