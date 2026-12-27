@@ -1,3 +1,10 @@
+## [1.10.0](https://github.com/benwart/rack-design/compare/v1.9.0...v1.10.0) (2026-12-27)
+
+### Features
+
+* **core:** add serial-rs232, db9, unidirectional validation & cable catalog ([0acae19](https://github.com/benwart/rack-design/commit/0acae19161065dd154623af29eb446105c7c8e62565931344fea49c7ba5fc273))
+* **render:** add DB9 glyph and cable catalog/unidirectional tooltips ([641bbec](https://github.com/benwart/rack-design/commit/641bbecf9e63ac975be5858292e962026117f648cd4afeadbaf87cdb617f085f))
+
 ## [1.9.0](https://github.com/benwart/rack-design/compare/v1.8.0...v1.9.0) (2026-12-27)
 
 ### Features
