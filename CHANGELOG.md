@@ -1,3 +1,9 @@
+## [2.3.0](https://github.com/benwart/rack-design/compare/v2.2.0...v2.3.0) (2026-12-28)
+
+### Features
+
+* **core:** add v2.2.0 port gender (male/female) variants and glyphs ([46db5c3](https://github.com/benwart/rack-design/commit/46db5c3ed82f3b03a075defe341304ac27d057428723ed58ebd3db1bfb024671))
+
 ## [2.2.0](https://github.com/benwart/rack-design/compare/v2.1.0...v2.2.0) (2026-12-28)
 
 ### Features
