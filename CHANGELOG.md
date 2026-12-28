@@ -1,3 +1,9 @@
+## [1.16.1](https://github.com/benwart/rack-design/compare/v1.16.0...v1.16.1) (2026-12-28)
+
+### Bug Fixes
+
+* **render:** swap 2x2 bottom row to rear/left ([94163ee](https://github.com/benwart/rack-design/commit/94163ee46fe72dea36debe8a98f9d73db59b9c362abfa6812f6df78127e0ffa6))
+
 ## [1.16.0](https://github.com/benwart/rack-design/compare/v1.15.0...v1.16.0) (2026-12-28)
 
 ### Features
