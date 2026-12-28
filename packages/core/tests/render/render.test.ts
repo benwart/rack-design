@@ -1,16 +1,23 @@
 import { describe, expect, it } from "vitest";
 import { parseRackYaml } from "../../src/dsl/index.js";
+import {
+  getPortEffectiveDimensions,
+  PORT_CONNECTOR_TYPES,
+  PORT_STANDARDS,
+} from "../../src/port-standards.js";
 import { BUILTIN_DEVICES, resolvePorts } from "../../src/registry/index.js";
 import {
   composeRackSvg,
   escapeXml,
+  findFreeHorizontalSpan,
+  renderStandardPortSvg,
   resolveDriveBayGrid,
   sanitizeSvgId,
   stripControlChars,
   svgEl,
   THEME_PALETTE,
 } from "../../src/render/index.js";
-import { formatPortTooltip, portHitBox } from "../../src/render/port-icons.js";
+import { formatPortTooltip } from "../../src/render/port-icons.js";
 import { CABLE_DEFAULTS, CABLE_TYPES } from "../../src/standards.js";
 import type {
   CableCatalogSpec,
@@ -432,7 +439,7 @@ describe("composeRackSvg()", () => {
     // RJ45 uses notched modular jack path
     expect(svg).toMatch(/data-connector="rj45"[^>]*>.*<path /);
     // USB-C uses pill rx
-    expect(svg).toMatch(/data-connector="usb-c"[^>]*>.*rx="2\.1"/);
+    expect(svg).toMatch(/data-connector="usb-c"[^>]*>.*rx="1\.6"/);
     // NEMA-5-15 includes round ground hole circle
     expect(svg).toMatch(/data-connector="nema-5-15"[^>]*>.*<circle /);
     // LC duplex includes two inner square sockets
@@ -876,11 +883,11 @@ describe("Server drive bay rendering", () => {
     expect(vgaPort).toBeDefined();
     expect(usbPort).toBeDefined();
     if (vgaPort && usbPort) {
-      const vgaHit = portHitBox(vgaPort.connector ?? "vga");
-      const usbHit = portHitBox(usbPort.connector ?? "usb-a");
+      const vgaHit = getPortEffectiveDimensions(vgaPort.connector ?? "vga", vgaPort.rotationDeg);
+      const usbHit = getPortEffectiveDimensions(usbPort.connector ?? "usb-a", usbPort.rotationDeg);
       const frontLeftEdge = Math.min(
-        vgaPort.xMm - vgaHit.width / 2,
-        usbPort.xMm - usbHit.width / 2,
+        vgaPort.xMm - vgaHit.widthMm / 2,
+        usbPort.xMm - usbHit.widthMm / 2,
       );
       // Side-grouped vertically on right edge of clear opening
       expect(Math.abs(vgaPort.xMm - usbPort.xMm)).toBeLessThanOrEqual(4);
@@ -1142,11 +1149,11 @@ describe("Server drive bay rendering", () => {
         );
         for (const bay of bayRects) {
           for (const port of devFrontPorts) {
-            const hit = portHitBox(port.connector ?? "rj45");
-            const px1 = port.xMm - hit.width / 2;
-            const py1 = port.yMm - hit.height / 2;
-            const px2 = port.xMm + hit.width / 2;
-            const py2 = port.yMm + hit.height / 2;
+            const hit = getPortEffectiveDimensions(port.connector ?? "rj45", port.rotationDeg);
+            const px1 = port.xMm - hit.widthMm / 2;
+            const py1 = port.yMm - hit.heightMm / 2;
+            const px2 = port.xMm + hit.widthMm / 2;
+            const py2 = port.yMm + hit.heightMm / 2;
             const overlaps = bay.x1 < px2 && bay.x2 > px1 && bay.y1 < py2 && bay.y2 > py1;
             expect(overlaps, `${contextLabel} ${dev.id} bay overlaps port ${port.portId}`).toBe(
               false,
@@ -1585,15 +1592,21 @@ describe("Wave 2A: 25G-400G, DC, coax glyphs, direction tooltips, bay roles & de
       "bnc",
     ] as const;
 
-    expect(portHitBox("sfp28")).toEqual({ width: 14, height: 10 });
-    expect(portHitBox("qsfp+")).toEqual({ width: 17, height: 10 });
-    expect(portHitBox("qsfp28")).toEqual({ width: 17, height: 10 });
-    expect(portHitBox("qsfp-dd")).toEqual({ width: 20, height: 10 });
-    expect(portHitBox("usp-rps")).toEqual({ width: 16, height: 11 });
-    expect(portHitBox("dc-barrel")).toEqual({ width: 12, height: 12 });
-    expect(portHitBox("dc-terminal")).toEqual({ width: 15, height: 11 });
-    expect(portHitBox("sma")).toEqual({ width: 12, height: 12 });
-    expect(portHitBox("bnc")).toEqual({ width: 13, height: 12 });
+    expect(getPortEffectiveDimensions("sfp28")).toMatchObject({ widthMm: 14.0, heightMm: 9.0 });
+    expect(getPortEffectiveDimensions("qsfp+")).toMatchObject({ widthMm: 18.4, heightMm: 8.5 });
+    expect(getPortEffectiveDimensions("qsfp28")).toMatchObject({ widthMm: 18.4, heightMm: 8.5 });
+    expect(getPortEffectiveDimensions("qsfp-dd")).toMatchObject({ widthMm: 18.4, heightMm: 9.0 });
+    expect(getPortEffectiveDimensions("usp-rps")).toMatchObject({ widthMm: 24.0, heightMm: 12.0 });
+    expect(getPortEffectiveDimensions("dc-barrel")).toMatchObject({
+      widthMm: 11.0,
+      heightMm: 11.0,
+    });
+    expect(getPortEffectiveDimensions("dc-terminal")).toMatchObject({
+      widthMm: 16.0,
+      heightMm: 12.0,
+    });
+    expect(getPortEffectiveDimensions("sma")).toMatchObject({ widthMm: 9.5, heightMm: 9.5 });
+    expect(getPortEffectiveDimensions("bnc")).toMatchObject({ widthMm: 14.5, heightMm: 14.5 });
 
     const rack: RackSpec = {
       name: "New Connectors Rack",
@@ -1643,7 +1656,7 @@ describe("Wave 2A: 25G-400G, DC, coax glyphs, direction tooltips, bay roles & de
     expect(qsfp28Group).not.toEqual(qsfpPlusGroup);
 
     const qsfpDdGroup = extractGroup("qsfp-dd");
-    expect(qsfpDdGroup).toContain('width="17.5"');
+    expect(qsfpDdGroup).toContain('width="18.4"');
     expect(qsfpDdGroup).toContain("stroke-dasharray");
 
     const uspRpsGroup = extractGroup("usp-rps");
@@ -1863,8 +1876,8 @@ describe("Wave 2A: 25G-400G, DC, coax glyphs, direction tooltips, bay roles & de
 });
 
 describe("Wave 2A (#5 & #6): DB9 glyph, serial-rs232 CSS vars, catalog & unidirectional tooltips", () => {
-  it("renders a distinct DE-9 DB9 SVG glyph with 9 pins + thumbscrews and 18x10 hit box", () => {
-    expect(portHitBox("db9")).toEqual({ width: 18, height: 10 });
+  it("renders a distinct DE-9 DB9 SVG glyph with 9 pins + thumbscrews and standard 30.8x12.55 mm dimensions", () => {
+    expect(getPortEffectiveDimensions("db9")).toMatchObject({ widthMm: 30.8, heightMm: 12.55 });
 
     const rack: RackSpec = {
       name: "Serial Console Rack",
@@ -1896,7 +1909,7 @@ describe("Wave 2A (#5 & #6): DB9 glyph, serial-rs232 CSS vars, catalog & unidire
     // DE-9 trapezoid polygon + 2 thumbscrew circles + 9 pin circles (5 top + 4 bottom)
     expect(db9Group).toContain("<polygon ");
     expect((db9Group.match(/<circle /g) ?? []).length).toBe(11);
-    expect(db9Group).toContain('width="18" height="10"');
+    expect(db9Group).toContain('width="30.8" height="12.55"');
     expect(db9Group).not.toEqual(vgaGroup);
     expect(svg).toContain("Rack UPS \u2014 serial-1 (DB9, front)");
   });
@@ -2137,9 +2150,15 @@ describe("Wave 2A (#5 & #6): DB9 glyph, serial-rs232 CSS vars, catalog & unidire
   });
 
   it("renders distinct glyphs and hitboxes for c8, nema-5-20, and nema-l5-30 with outlet metadata tooltips", () => {
-    expect(portHitBox("c8")).toEqual({ width: 14, height: 10 });
-    expect(portHitBox("nema-5-20")).toEqual({ width: 16, height: 12 });
-    expect(portHitBox("nema-l5-30")).toEqual({ width: 16, height: 16 });
+    expect(getPortEffectiveDimensions("c8")).toMatchObject({ widthMm: 20.5, heightMm: 12.5 });
+    expect(getPortEffectiveDimensions("nema-5-20")).toMatchObject({
+      widthMm: 27.5,
+      heightMm: 27.5,
+    });
+    expect(getPortEffectiveDimensions("nema-l5-30")).toMatchObject({
+      widthMm: 40.0,
+      heightMm: 40.0,
+    });
 
     const rack: RackSpec = {
       uTotal: 4,
@@ -2210,7 +2229,7 @@ describe("Wave 2A (#5 & #6): DB9 glyph, serial-rs232 CSS vars, catalog & unidire
     // Distinct glyph geometry
     expect(c8Match?.[1]).toContain("<path ");
     expect(n520Match?.[1]).toContain("<rect ");
-    expect(nl530Match?.[1]).toContain("A 3.8 3.8");
+    expect(nl530Match?.[1]).toContain("A 11.2 11.2");
 
     // Outlet metadata in tooltip
     expect(n520Match?.[0]).toContain("1800W, Bank A, Switched, Battery-backed, Surge-protected");
@@ -2464,9 +2483,9 @@ describe("Pro-AV connector glyphs, cable management visuals & enriched tooltips 
       expect(normalizedGeom.length, `empty glyph for ${connector}`).toBeGreaterThan(20);
       glyphs.add(normalizedGeom);
 
-      const box = portHitBox(connector);
-      expect(box.width).toBeGreaterThanOrEqual(12);
-      expect(box.height).toBeGreaterThanOrEqual(10);
+      const box = getPortEffectiveDimensions(connector);
+      expect(box.widthMm).toBeGreaterThanOrEqual(11);
+      expect(box.heightMm).toBeGreaterThanOrEqual(5.5);
     }
     // Every one of the 14 AV connectors has a distinct geometric silhouette
     expect(glyphs.size).toBe(14);
@@ -2715,10 +2734,13 @@ describe("Pro-AV connector glyphs, cable management visuals & enriched tooltips 
 
 describe("Wave 2A: Pro-AV connector icons, SMPTE 2110/MADI tooltips & M.2 2280 card rendering (#13/#14/#15)", () => {
   it("renders distinct SVG glyphs and hitboxes for xlr-4, micro-bnc, din-1-0-2-3, and trs-3-5", () => {
-    expect(portHitBox("xlr-4")).toEqual({ width: 14, height: 14 });
-    expect(portHitBox("micro-bnc")).toEqual({ width: 10, height: 10 });
-    expect(portHitBox("din-1-0-2-3")).toEqual({ width: 10, height: 10 });
-    expect(portHitBox("trs-3-5")).toEqual({ width: 10, height: 10 });
+    expect(getPortEffectiveDimensions("xlr-4")).toMatchObject({ widthMm: 26.0, heightMm: 31.0 });
+    expect(getPortEffectiveDimensions("micro-bnc")).toMatchObject({ widthMm: 7.5, heightMm: 7.5 });
+    expect(getPortEffectiveDimensions("din-1-0-2-3")).toMatchObject({
+      widthMm: 7.8,
+      heightMm: 7.8,
+    });
+    expect(getPortEffectiveDimensions("trs-3-5")).toMatchObject({ widthMm: 8.0, heightMm: 8.0 });
 
     const comparedConnectors = [
       "xlr-3",
@@ -2973,5 +2995,147 @@ describe("Wave 2A: Pro-AV connector icons, SMPTE 2110/MADI tooltips & M.2 2280 c
     expect(pcieCardMatch?.[0] ?? "").toContain('data-slot-width="1"');
     expect(pcieCardMatch?.[0] ?? "").toContain("var(--rack-pcie-card-accent)");
     expect(pcieCardMatch?.[0] ?? "").toContain("Full-Height, 1-slot");
+  });
+});
+
+describe("v2.0.0 Wave 2A: true-scale 50-connector SVG glyphs, renderStandardPortSvg, rotationDeg & VGA drive-bay avoidance", () => {
+  it("renders embedded and standalone standard port SVGs for all 50 connectors at exact PORT_STANDARDS mm", () => {
+    expect(PORT_CONNECTOR_TYPES).toHaveLength(50);
+
+    for (const connector of PORT_CONNECTOR_TYPES) {
+      const spec = PORT_STANDARDS[connector];
+      const embedded = renderStandardPortSvg({
+        connector,
+        cxMm: 50,
+        cyMm: 20,
+        id: `port-${connector}`,
+      });
+      expect(embedded).toContain("<g ");
+      expect(embedded).toContain(`data-connector="${connector}"`);
+      expect(embedded).toContain(`data-width-mm="${spec.widthMm}"`);
+      expect(embedded).toContain(`data-height-mm="${spec.heightMm}"`);
+      expect(embedded).not.toContain("transform=");
+
+      const standalone = renderStandardPortSvg({
+        connector,
+        standalone: true,
+        stroke: "#0f172a",
+        fill: "#ffffff",
+      });
+      expect(standalone).toContain("<svg ");
+      expect(standalone).toContain('xmlns="http://www.w3.org/2000/svg"');
+      expect(standalone).toContain(`data-connector="${connector}"`);
+      expect(standalone).toContain(`width="${Number((spec.widthMm + 2).toFixed(2))}mm"`);
+      expect(standalone).toContain(`height="${Number((spec.heightMm + 2).toFixed(2))}mm"`);
+    }
+  });
+
+  it("applies SVG rotate transforms and swaps hit-target dimensions for rotationDeg 90/180/270", () => {
+    const rot90 = renderStandardPortSvg({
+      connector: "vga",
+      cxMm: 100,
+      cyMm: 40,
+      rotationDeg: 90,
+      standalone: true,
+    });
+    expect(rot90).toContain('transform="rotate(90 100 40)"');
+    expect(rot90).toContain('data-width-mm="12.55"');
+    expect(rot90).toContain('data-height-mm="30.8"');
+    expect(rot90).toContain('data-rotation-deg="90"');
+
+    const rack: RackSpec = {
+      uTotal: 2,
+      widthMm: 600,
+      devices: [
+        {
+          id: "rot-dev",
+          uStart: 1,
+          uHeight: 2,
+          face: "front",
+          ports: [
+            {
+              portId: "vga-90",
+              face: "front",
+              connector: "vga",
+              dxMm: 80,
+              dyMm: 44,
+              rotationDeg: 90,
+            },
+            {
+              portId: "rj-180",
+              face: "front",
+              connector: "rj45",
+              dxMm: 140,
+              dyMm: 44,
+              rotationDeg: 180,
+            },
+            {
+              portId: "c13-270",
+              face: "front",
+              connector: "c13",
+              dxMm: 200,
+              dyMm: 44,
+              rotationDeg: 270,
+            },
+          ],
+        },
+      ],
+      hardware: [],
+      cables: [],
+    };
+    const ports = resolvePorts(rack);
+    const svg = composeRackSvg(rack, ports, { view: "front" });
+
+    const vgaPort = ports.get("rot-dev:vga-90");
+    expect(vgaPort?.rotationDeg).toBe(90);
+    expect(svg).toContain(`transform="rotate(90 ${vgaPort?.xMm} ${vgaPort?.yMm})"`);
+    expect(svg).toContain('data-rotation-deg="90"');
+    expect(svg).toContain('data-rotation-deg="180"');
+    expect(svg).toContain('data-rotation-deg="270"');
+
+    // Hit target for 90-deg rotated VGA uses swapped 12.55 x 30.8 mm
+    const vgaHitGroup =
+      svg.match(/<g[^>]*data-port-hit="rd-rot-dev_vga-90"[^>]*>([\s\S]*?)<\/g>/)?.[0] ?? "";
+    expect(vgaHitGroup).toContain('width="12.55"');
+    expect(vgaHitGroup).toContain('height="30.8"');
+
+    // Hit target for 270-deg rotated C13 uses swapped 19.8 x 27.5 mm
+    const c13HitGroup =
+      svg.match(/<g[^>]*data-port-hit="rd-rot-dev_c13-270"[^>]*>([\s\S]*?)<\/g>/)?.[0] ?? "";
+    expect(c13HitGroup).toContain('width="19.8"');
+    expect(c13HitGroup).toContain('height="27.5"');
+  });
+
+  it("avoids exact 30.8 mm standard VGA width (and respects rotationDeg) in drive-bay free-span calculation", () => {
+    const vgaHorizontal = findFreeHorizontalSpan(0, 450, 0, 44, [
+      {
+        key: "srv:vga",
+        deviceId: "srv",
+        portId: "vga",
+        face: "front",
+        connector: "vga",
+        xMm: 420,
+        yMm: 22,
+        exitDir: "out",
+      },
+    ]);
+    // 420 - 30.8 / 2 - 4 (PORT_MARGIN_MM) = 400.6
+    expect(vgaHorizontal.end).toBeCloseTo(400.6, 2);
+
+    const vgaVertical = findFreeHorizontalSpan(0, 450, 0, 44, [
+      {
+        key: "srv:vga",
+        deviceId: "srv",
+        portId: "vga",
+        face: "front",
+        connector: "vga",
+        rotationDeg: 90,
+        xMm: 420,
+        yMm: 22,
+        exitDir: "out",
+      },
+    ]);
+    // 420 - 12.55 / 2 - 4 = 409.725
+    expect(vgaVertical.end).toBeCloseTo(409.725, 2);
   });
 });

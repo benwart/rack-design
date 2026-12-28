@@ -1,12 +1,15 @@
-import type {
-  CableCategory,
-  ExitDirection,
-  PortConnector,
-  PortCoord,
-  ViewFace,
+import {
+  type CableCategory,
+  type ExitDirection,
+  getPortStandard,
+  type PortConnector,
+  type PortCoord,
+  type PortRotationDeg,
+  type ViewFace,
 } from "@rack-design/core";
 import {
   buildPortOverlay,
+  formatConnectorStandardHint,
   formatOverlayJson,
   formatOverlayYaml,
   type NormalizedPoint,
@@ -80,6 +83,7 @@ export const CONNECTORS: readonly PortConnector[] = [
 ];
 
 export const CATEGORIES: readonly CableCategory[] = ["data", "power", "video", "audio", "lighting"];
+export const ROTATIONS: readonly PortRotationDeg[] = [0, 90, 180, 270];
 const FACES: readonly ViewFace[] = ["front", "rear"];
 const EXIT_DIRS: readonly ExitDirection[] = ["out", "up", "down", "left", "right"];
 
@@ -161,7 +165,27 @@ function mountAnnotator(root: HTMLElement): void {
   const startIndexInput = createNumberInput(1, 0, 512);
   const numberingSelect = createSelect<NumberingMode>(["odd-even", "sequential"], "odd-even");
   const faceSelect = createSelect<ViewFace>(FACES, "front");
-  const connectorSelect = createSelect<PortConnector>(CONNECTORS, "rj45");
+  const connectorSelect = document.createElement("select");
+  for (const conn of CONNECTORS) {
+    const spec = getPortStandard(conn);
+    const opt = document.createElement("option");
+    opt.value = conn;
+    opt.textContent = `${conn} (${spec.widthMm}\u00d7${spec.heightMm} mm)`;
+    if (conn === "rj45") {
+      opt.selected = true;
+    }
+    connectorSelect.append(opt);
+  }
+  const rotationSelect = document.createElement("select");
+  for (const deg of ROTATIONS) {
+    const opt = document.createElement("option");
+    opt.value = String(deg);
+    opt.textContent = `${deg}\u00b0`;
+    if (deg === 0) {
+      opt.selected = true;
+    }
+    rotationSelect.append(opt);
+  }
   const categorySelect = createSelect<CableCategory>(CATEGORIES, "data");
   const exitSelect = createSelect<ExitDirection>(EXIT_DIRS, "out");
 
@@ -176,6 +200,7 @@ function mountAnnotator(root: HTMLElement): void {
     createLabeledField("Numbering", numberingSelect),
     createLabeledField("Face", faceSelect),
     createLabeledField("Connector", connectorSelect),
+    createLabeledField("Rotation", rotationSelect),
     createLabeledField("Category", categorySelect),
     createLabeledField("Exit Dir", exitSelect),
   );
@@ -188,6 +213,17 @@ function mountAnnotator(root: HTMLElement): void {
   statusText.className = "rack-annotator-status";
   statusText.textContent =
     "Click two points on the canvas (first port center, then last port center) to stamp a port array.";
+
+  const dimsHint = document.createElement("span");
+  dimsHint.className = "rack-annotator-dims";
+  const updateDimsHint = (): void => {
+    const conn = connectorSelect.value as PortConnector;
+    const rot = Number(rotationSelect.value) as PortRotationDeg;
+    dimsHint.textContent = `Standard size: ${formatConnectorStandardHint(conn, rot)}`;
+  };
+  updateDimsHint();
+  connectorSelect.addEventListener("change", updateDimsHint);
+  rotationSelect.addEventListener("change", updateDimsHint);
 
   const clearBtn = document.createElement("button");
   clearBtn.type = "button";
@@ -214,7 +250,7 @@ function mountAnnotator(root: HTMLElement): void {
   downloadBtn.className = "rack-btn";
   downloadBtn.textContent = "Download";
 
-  actionRow.append(statusText, clearBtn, yamlBtn, jsonBtn, copyBtn, downloadBtn);
+  actionRow.append(statusText, dimsHint, clearBtn, yamlBtn, jsonBtn, copyBtn, downloadBtn);
 
   // Interactive canvas area
   const canvasBox = document.createElement("div");
@@ -321,6 +357,7 @@ function mountAnnotator(root: HTMLElement): void {
       connector: connectorSelect.value as PortConnector,
       category: categorySelect.value as CableCategory,
       exitDir: exitSelect.value as ExitDirection,
+      rotationDeg: Number(rotationSelect.value) as PortRotationDeg,
     });
 
     stampedPorts = [...stampedPorts, ...batch];

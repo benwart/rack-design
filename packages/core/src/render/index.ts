@@ -39,6 +39,8 @@ export {
   formatPcieSlotTooltip,
   renderPcieSlots,
 } from "./pcie-slots.js";
+export type { RenderStandardPortSvgOptions } from "./port-icons.js";
+export { renderStandardPortSvg } from "./port-icons.js";
 export {
   formatShelfItemTooltip,
   formatShelfTooltip,

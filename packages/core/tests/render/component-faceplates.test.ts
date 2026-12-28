@@ -729,4 +729,48 @@ describe("component faceplate images: SVG rendering, clipping, fallback, and por
     expect(allowedSvg).toContain('href="https://cdn.example.com/pdu-0u.png"');
     expect(allowedSvg).not.toContain(">HTTPS PDU</text>");
   });
+
+  it("preserves clipped raster faceplates underneath rotated standard ports with exact hit target dimensions", () => {
+    const rack: RackSpec = {
+      uTotal: 2,
+      widthMm: 600,
+      devices: [
+        {
+          id: "tray-rot",
+          uStart: 1,
+          uHeight: 1,
+          face: "front",
+          moduleBays: [{ id: "b1", widthMm: 100, face: "front" }],
+          modules: [
+            {
+              bay: "b1",
+              imageHref: "./assets/mod-front.png",
+              ports: [
+                {
+                  portId: "hdmi-1",
+                  face: "front",
+                  connector: "hdmi",
+                  dxMm: 50,
+                  dyMm: 20,
+                  rotationDeg: 90,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      hardware: [],
+      cables: [],
+    };
+
+    const svg = renderRack(rack, { view: "front" });
+    expect(svg.indexOf('href="./assets/mod-front.png"')).toBeLessThan(
+      svg.indexOf('data-port-id="rd-tray-rot_b1_hdmi-1"'),
+    );
+    expect(svg).toContain('data-rotation-deg="90"');
+    const hitGroup =
+      svg.match(/<g[^>]*data-port-hit="rd-tray-rot_b1_hdmi-1"[^>]*>([\s\S]*?)<\/g>/)?.[0] ?? "";
+    expect(hitGroup).toContain('width="5.5"');
+    expect(hitGroup).toContain('height="15"');
+  });
 });

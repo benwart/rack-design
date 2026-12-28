@@ -1,3 +1,4 @@
+import { getPortEffectiveDimensions } from "../port-standards.js";
 import type {
   DriveBayArraySpec,
   DriveBayFormFactor,
@@ -9,7 +10,6 @@ import type {
   StorageDriveSpec,
   ViewFace,
 } from "../types.js";
-import { portHitBox } from "./port-icons.js";
 import { fmtNum, sanitizeSvgId, svgEl } from "./svg-escape.js";
 
 const MEDIA_LABELS: Readonly<Record<DriveMediaType, string>> = {
@@ -178,14 +178,14 @@ export function findFreeHorizontalSpan(
 ): Interval {
   const blocked: Interval[] = [];
   for (const port of ports) {
-    const hit = portHitBox(port.connector ?? "rj45");
-    const pTop = port.yMm - hit.height / 2 - 2;
-    const pBot = port.yMm + hit.height / 2 + 2;
+    const dims = getPortEffectiveDimensions(port.connector ?? "rj45", port.rotationDeg ?? 0);
+    const pTop = port.yMm - dims.heightMm / 2 - 2;
+    const pBot = port.yMm + dims.heightMm / 2 + 2;
     if (pBot < bayTopY || pTop > bayBottomY) {
       continue;
     }
-    const pLeft = Math.max(minX, port.xMm - hit.width / 2 - PORT_MARGIN_MM);
-    const pRight = Math.min(maxX, port.xMm + hit.width / 2 + PORT_MARGIN_MM);
+    const pLeft = Math.max(minX, port.xMm - dims.widthMm / 2 - PORT_MARGIN_MM);
+    const pRight = Math.min(maxX, port.xMm + dims.widthMm / 2 + PORT_MARGIN_MM);
     if (pRight > pLeft) {
       blocked.push({ start: pLeft, end: pRight });
     }

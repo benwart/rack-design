@@ -1,10 +1,13 @@
 import {
   type CableCategory,
   type ExitDirection,
+  getPortEffectiveDimensions,
+  getPortStandard,
   PANEL_WIDTH_MM,
   type PortConnector,
   type PortCoord,
   type PortOverlay,
+  type PortRotationDeg,
   U_HEIGHT_MM,
   type ViewFace,
 } from "@rack-design/core";
@@ -29,6 +32,27 @@ export interface StampGridInput {
   readonly connector: PortConnector;
   readonly category: CableCategory;
   readonly exitDir: ExitDirection;
+  readonly rotationDeg?: PortRotationDeg;
+}
+
+const VALID_ROTATIONS = new Set<number>([0, 90, 180, 270]);
+
+function normalizeRotationDeg(rotationDeg?: PortRotationDeg): PortRotationDeg {
+  if (rotationDeg !== undefined && VALID_ROTATIONS.has(rotationDeg)) {
+    return rotationDeg;
+  }
+  return 0;
+}
+
+export function formatConnectorStandardHint(
+  connector: PortConnector,
+  rotationDeg: PortRotationDeg = 0,
+): string {
+  const spec = getPortStandard(connector);
+  const rot = normalizeRotationDeg(rotationDeg);
+  const dims = getPortEffectiveDimensions(connector, rot);
+  const rotSuffix = rot !== 0 ? ` @ ${rot}\u00b0` : "";
+  return `${dims.widthMm} \u00d7 ${dims.heightMm} mm${rotSuffix} (${spec.standard})`;
 }
 
 function clamp01(value: number): number {
@@ -63,6 +87,7 @@ export function stampPortGrid(input: StampGridInput): PortCoord[] {
   const uHeight = Math.max(1, Math.min(48, Math.floor(input.uHeight)));
   const startIndex = Math.max(0, Math.floor(input.startIndex));
   const prefix = sanitizePrefix(input.prefix);
+  const rotationDeg = normalizeRotationDeg(input.rotationDeg);
 
   const x0 = clamp01(input.first.nx);
   const y0 = clamp01(input.first.ny);
@@ -97,6 +122,7 @@ export function stampPortGrid(input: StampGridInput): PortCoord[] {
         nx,
         ny,
         exitDir: input.exitDir,
+        ...(rotationDeg !== 0 ? { rotationDeg } : {}),
       });
     }
   }
@@ -142,6 +168,9 @@ export function formatOverlayYaml(overlay: PortOverlay): string {
     }
     if (p.exitDir) {
       lines.push(`    exitDir: ${p.exitDir}`);
+    }
+    if (p.rotationDeg !== undefined && p.rotationDeg !== 0) {
+      lines.push(`    rotationDeg: ${p.rotationDeg}`);
     }
   }
 

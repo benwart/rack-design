@@ -5,11 +5,12 @@ import {
   U_HEIGHT_MM,
 } from "@rack-design/core";
 import { describe, expect, it } from "vitest";
-import { CATEGORIES, CONNECTORS } from "../src/annotator.js";
+import { CATEGORIES, CONNECTORS, ROTATIONS } from "../src/annotator.js";
 import {
   applyFadedLabels,
   applyLayerVisibilityToSvg,
   buildPortOverlay,
+  formatConnectorStandardHint,
   formatOverlayJson,
   formatOverlayYaml,
   isSafeRelativeDocsPath,
@@ -143,6 +144,57 @@ describe("@rack-design/zensical annotator helpers", () => {
       expect(CONNECTORS).toContain(required);
     }
     expect(CATEGORIES).toEqual(["data", "power", "video", "audio", "lighting"]);
+    expect(ROTATIONS).toEqual([0, 90, 180, 270]);
+  });
+
+  it("supports rotationDeg in stampPortGrid, YAML/JSON export, and formats PORT_STANDARDS dimensions", () => {
+    const rotated = stampPortGrid({
+      first: { nx: 0.25, ny: 0.5 },
+      last: { nx: 0.75, ny: 0.5 },
+      rows: 1,
+      cols: 2,
+      uHeight: 1,
+      prefix: "hdmi",
+      startIndex: 1,
+      numbering: "sequential",
+      face: "front",
+      connector: "hdmi",
+      category: "video",
+      exitDir: "out",
+      rotationDeg: 90,
+    });
+    expect(rotated[0]?.rotationDeg).toBe(90);
+    expect(rotated[1]?.rotationDeg).toBe(90);
+
+    const overlay = buildPortOverlay("Keystone HDMI", 1, rotated);
+    const yaml = formatOverlayYaml(overlay);
+    expect(yaml).toContain("rotationDeg: 90");
+    const parsed = JSON.parse(formatOverlayJson(overlay)) as {
+      ports: Array<{ rotationDeg?: number }>;
+    };
+    expect(parsed.ports[0]?.rotationDeg).toBe(90);
+
+    // Default 0 deg omits rotationDeg from output
+    const upright = stampPortGrid({
+      first: { nx: 0.5, ny: 0.5 },
+      last: { nx: 0.5, ny: 0.5 },
+      rows: 1,
+      cols: 1,
+      uHeight: 1,
+      prefix: "p",
+      startIndex: 1,
+      numbering: "sequential",
+      face: "front",
+      connector: "rj45",
+      category: "data",
+      exitDir: "out",
+      rotationDeg: 0,
+    });
+    expect(upright[0]?.rotationDeg).toBeUndefined();
+    expect(formatOverlayYaml(buildPortOverlay("Upright", 1, upright))).not.toContain("rotationDeg");
+
+    expect(formatConnectorStandardHint("vga")).toContain("30.8 \u00d7 12.55 mm");
+    expect(formatConnectorStandardHint("vga", 90)).toContain("12.55 \u00d7 30.8 mm @ 90\u00b0");
   });
 });
 
