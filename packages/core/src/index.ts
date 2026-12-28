@@ -10,6 +10,7 @@ export {
   MAX_DMX_UNIVERSE,
   MAX_EXTERNAL_LABEL_LEN,
   MAX_IMPEDANCE_OHMS,
+  MAX_IN_RACK_SLACK_MM,
   MAX_SERVICE_LOOP_MM,
   parseCableLengthMm,
 } from "./dsl/validators.js";

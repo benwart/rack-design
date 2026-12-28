@@ -62,10 +62,33 @@ export type CableTermination = "factory" | "field";
 
 export type ExternalExitEdge = "top" | "bottom" | "left" | "right" | "rear";
 
+export type CabinetEntryEdge = ExternalExitEdge;
+
+export type CabinetEntryKind = "brush" | "grommet" | "knockout" | "conduit";
+
+export type CabinetEntryPurpose = "any" | "data" | "power";
+
+export type ExternalFlowDirection = "ingress" | "egress";
+
+export interface CabinetCableEntrySpec {
+  readonly id: string;
+  readonly edge: CabinetEntryEdge;
+  readonly kind?: CabinetEntryKind;
+  readonly side?: SideFace;
+  readonly face?: ViewFace | "both";
+  readonly uStart?: number;
+  readonly widthMm?: number;
+  readonly areaMm2?: number;
+  readonly purpose?: CabinetEntryPurpose;
+  readonly label?: string;
+}
+
 export interface ExternalEndpointSpec {
   readonly external: true;
   readonly label: string;
   readonly exit?: ExternalExitEdge;
+  readonly entryId?: string;
+  readonly directionHint?: ExternalFlowDirection;
   readonly connector?: PortConnector;
   readonly direction?: PortDirection;
 }
@@ -668,6 +691,7 @@ export interface CableSpec {
   readonly lengthMode?: CableLengthMode;
   readonly termination?: CableTermination;
   readonly serviceLoopMm?: number;
+  readonly inRackSlackMm?: number;
   readonly slackHardwareId?: string;
   readonly impedanceOhms?: number;
   readonly sdiStandard?: SdiStandard;
@@ -712,6 +736,7 @@ export interface RackEnclosureSpec {
   readonly leftPanel?: EnclosurePanelSpec;
   readonly rightPanel?: EnclosurePanelSpec;
   readonly topPanel?: EnclosurePanelSpec;
+  readonly cableEntries?: readonly CabinetCableEntrySpec[];
 }
 
 export type RackFinish =
@@ -771,7 +796,13 @@ export interface ExternalExitMarker {
   readonly xMm: number;
   readonly yMm: number;
   readonly label: string;
+  readonly entryId?: string;
+  readonly flow?: ExternalFlowDirection;
+  readonly badgeXMm?: number;
+  readonly badgeYMm?: number;
 }
+
+export type SlackRoutingMethod = "vertical-hairpin" | "spool-racetrack" | "lacing-fold";
 
 export interface SlackLoopPlacement {
   readonly hardwareId?: string;
@@ -781,6 +812,10 @@ export interface SlackLoopPlacement {
   readonly radiusMm: number;
   readonly loopCount: number;
   readonly slackMm: number;
+  readonly method?: SlackRoutingMethod;
+  readonly svgPathD?: string;
+  readonly slotIndex?: number;
+  readonly visibleTurns?: number;
 }
 
 export type CableTieOrientation = "horizontal" | "vertical";

@@ -1243,8 +1243,12 @@ devices:
           }
 
           // Every cable in tie.cableIds must have an actual straight segment covering the tie station
+          // (either on the main routed run or on a continuous dressed slack wrap path).
           const onStraightSegment = matchingSegs.some((seg) => {
-            const lines = parseStraightLineSegments(seg.svgPathD);
+            const lines = [
+              ...parseStraightLineSegments(seg.svgPathD),
+              ...(seg.slackLoop?.svgPathD ? parseStraightLineSegments(seg.slackLoop.svgPathD) : []),
+            ];
             return lines.some((ln) => {
               if (tie.orientation === "horizontal") {
                 if (Math.abs(ln.x1 - ln.x2) > 0.05) return false;

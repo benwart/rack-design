@@ -283,6 +283,7 @@ function isAdjacentToRailOrManager(
 export function computeBundleTies(
   layout: RackLayout,
   legs: readonly TieEligibleLeg[],
+  extraSlackTies: readonly BundleTie[] = [],
 ): BundleTiesResult {
   const bundleTies: BundleTie[] = [];
   const tiePointsByLegKey = new Map<string, BundleTie[]>();
@@ -487,6 +488,41 @@ export function computeBundleTies(
           );
         }
       }
+    }
+  }
+
+  if (extraSlackTies.length > 0) {
+    const legKeysByCableFace = new Map<string, string[]>();
+    for (const leg of legs) {
+      const k = `${leg.cableId}\0${leg.face}`;
+      const list = legKeysByCableFace.get(k) ?? [];
+      list.push(leg.legKey);
+      legKeysByCableFace.set(k, list);
+    }
+
+    for (const rawTie of extraSlackTies) {
+      if (
+        !Number.isFinite(rawTie.xMm) ||
+        !Number.isFinite(rawTie.yMm) ||
+        !Number.isFinite(rawTie.spanMm) ||
+        rawTie.spanMm <= 0
+      ) {
+        continue;
+      }
+      const normalizedTie: BundleTie = {
+        ...rawTie,
+        xMm: round2(rawTie.xMm),
+        yMm: round2(rawTie.yMm),
+        spanMm: round2(rawTie.spanMm),
+      };
+      const matchingLegKeys: string[] = [];
+      for (const cableId of normalizedTie.cableIds) {
+        const keys = legKeysByCableFace.get(`${cableId}\0${normalizedTie.face}`);
+        if (keys) {
+          matchingLegKeys.push(...keys);
+        }
+      }
+      recordTie(normalizedTie, matchingLegKeys);
     }
   }
 

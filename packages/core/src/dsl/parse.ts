@@ -15,12 +15,17 @@ import {
   CABLE_TYPES,
   CLEAR_OPENING_MM,
   CURRENT_SCHEMA_VERSION,
+  MAX_CABINET_ENTRIES,
   SUPPORTED_SCHEMA_MAJOR,
   SUPPORTED_SCHEMA_MINOR,
 } from "../standards.js";
 import type {
   AudioSignalLevel,
   AvProtocol,
+  CabinetCableEntrySpec,
+  CabinetEntryEdge,
+  CabinetEntryKind,
+  CabinetEntryPurpose,
   CableAdapterSpec,
   CableCategory,
   CableEndpoint,
@@ -54,6 +59,7 @@ import type {
   ExitDirection,
   ExternalEndpointSpec,
   ExternalExitEdge,
+  ExternalFlowDirection,
   InlineDriveSpec,
   InstalledCardSpec,
   InstalledModuleSpec,
@@ -80,6 +86,7 @@ import type {
   SdiStandard,
   ServiceLoopPolicy,
   ShelfItemSpec,
+  SideFace,
   ViewFace,
   ViewMode,
 } from "../types.js";
@@ -97,6 +104,8 @@ import {
   isValidSlug,
   MAX_ADAPTER_LABEL_LEN,
   MAX_BANDWIDTH_GBPS,
+  MAX_CABINET_ENTRY_AREA_MM2,
+  MAX_CABINET_ENTRY_WIDTH_MM,
   MAX_CABLE_LENGTH_MM,
   MAX_CABLES,
   MAX_CARD_PORTS,
@@ -113,6 +122,7 @@ import {
   MAX_HARDWARE,
   MAX_HEAT_DISSIPATION_BTU_HR,
   MAX_IMPEDANCE_OHMS,
+  MAX_IN_RACK_SLACK_MM,
   MAX_INPUT_AMPS,
   MAX_INSTALLED_CARDS,
   MAX_INSTALLED_MODULES,
@@ -213,6 +223,15 @@ const VALID_EXTERNAL_EXIT_EDGES: ReadonlySet<string> = new Set([
   "right",
   "rear",
 ]);
+const VALID_CABINET_ENTRY_KINDS: ReadonlySet<string> = new Set([
+  "brush",
+  "grommet",
+  "knockout",
+  "conduit",
+]);
+const VALID_CABINET_ENTRY_PURPOSES: ReadonlySet<string> = new Set(["any", "data", "power"]);
+const VALID_EXTERNAL_FLOW_DIRECTIONS: ReadonlySet<string> = new Set(["ingress", "egress"]);
+const VALID_VERTICAL_SIDES: ReadonlySet<string> = new Set(["left", "right"]);
 const VALID_FACES: ReadonlySet<string> = new Set(["front", "rear"]);
 const VALID_VIEW_MODES: ReadonlySet<string> = new Set([
   "front",
@@ -3392,6 +3411,36 @@ function parseExternalEndpoint(
     }
   }
 
+  const entryIdField = readString(ctx, node, ["entryId", "entry_id"]);
+  let entryId: string | undefined;
+  if (entryIdField.value !== undefined) {
+    if (isValidId(entryIdField.value)) {
+      entryId = entryIdField.value;
+    } else {
+      addError(
+        ctx,
+        "INVALID_ID",
+        `Invalid external entryId '${entryIdField.value}'`,
+        entryIdField.node,
+      );
+    }
+  }
+
+  const dirHintField = readString(ctx, node, ["directionHint", "direction_hint"]);
+  let directionHint: ExternalFlowDirection | undefined;
+  if (dirHintField.value !== undefined) {
+    if (VALID_EXTERNAL_FLOW_DIRECTIONS.has(dirHintField.value)) {
+      directionHint = dirHintField.value as ExternalFlowDirection;
+    } else {
+      addError(
+        ctx,
+        "INVALID_EXTERNAL_DIRECTION_HINT",
+        `Invalid external directionHint '${dirHintField.value}'; expected 'ingress' or 'egress'`,
+        dirHintField.node,
+      );
+    }
+  }
+
   const connField = readString(ctx, node, ["connector"]);
   let connector: PortConnector | undefined;
   if (connField.value !== undefined) {
@@ -3429,6 +3478,8 @@ function parseExternalEndpoint(
     external: true,
     label,
     ...(exit !== undefined ? { exit } : {}),
+    ...(entryId !== undefined ? { entryId } : {}),
+    ...(directionHint !== undefined ? { directionHint } : {}),
     ...(connector !== undefined ? { connector } : {}),
     ...(direction !== undefined ? { direction } : {}),
   };
@@ -3522,6 +3573,52 @@ function parseOptionalServiceLoopValue(
   addError(
     ctx,
     "INVALID_SERVICE_LOOP",
+    `Field '${fieldName}' must be a non-negative number (mm) or length string`,
+    node,
+  );
+  return undefined;
+}
+
+function parseOptionalInRackSlackValue(
+  ctx: ParseContext,
+  node: Node | undefined,
+  fieldName: string,
+): number | undefined {
+  if (!node) {
+    return undefined;
+  }
+  if (isScalar(node) && typeof node.value === "number") {
+    if (isNonNegativeFiniteInRange(node.value, MAX_IN_RACK_SLACK_MM)) {
+      return node.value;
+    }
+    addError(
+      ctx,
+      "INVALID_IN_RACK_SLACK",
+      `Field '${fieldName}' must be in [0, ${MAX_IN_RACK_SLACK_MM}] mm`,
+      node,
+    );
+    return undefined;
+  }
+  if (isScalar(node) && typeof node.value === "string") {
+    const trimmed = node.value.trim();
+    if (/^0(?:\.0+)?\s?(?:mm|cm|m|in|ft)?$/i.test(trimmed)) {
+      return 0;
+    }
+    const parsed = parseCableLengthMm(trimmed, MAX_IN_RACK_SLACK_MM);
+    if (parsed !== undefined) {
+      return parsed;
+    }
+    addError(
+      ctx,
+      "INVALID_IN_RACK_SLACK",
+      `Invalid in-rack slack '${node.value}'; expected e.g. '800mm', '1m', '3ft', or 0..${MAX_IN_RACK_SLACK_MM} mm`,
+      node,
+    );
+    return undefined;
+  }
+  addError(
+    ctx,
+    "INVALID_IN_RACK_SLACK",
     `Field '${fieldName}' must be a non-negative number (mm) or length string`,
     node,
   );
@@ -3823,6 +3920,21 @@ function parseCables(ctx: ParseContext, seqNode: Node | undefined): CableSpec[] 
     } else if (serviceLoopStrNode) {
       serviceLoopMm = parseOptionalServiceLoopValue(ctx, serviceLoopStrNode, "serviceLoop");
     }
+    const inRackSlackMmNode = getFieldNode(item, ["inRackSlackMm", "in_rack_slack_mm"]);
+    const inRackSlackStrNode = getFieldNode(item, ["inRackSlack", "in_rack_slack"]);
+    let inRackSlackMm: number | undefined;
+    if (inRackSlackMmNode && inRackSlackStrNode) {
+      addError(
+        ctx,
+        "CONFLICTING_IN_RACK_SLACK",
+        "Specify at most one of 'inRackSlackMm' or 'inRackSlack'",
+        item,
+      );
+    } else if (inRackSlackMmNode) {
+      inRackSlackMm = parseOptionalInRackSlackValue(ctx, inRackSlackMmNode, "inRackSlackMm");
+    } else if (inRackSlackStrNode) {
+      inRackSlackMm = parseOptionalInRackSlackValue(ctx, inRackSlackStrNode, "inRackSlack");
+    }
     const slackHwField = readString(ctx, item, ["slackHardwareId", "slack_hardware_id"]);
     let slackHardwareId: string | undefined;
     if (slackHwField.value !== undefined) {
@@ -3898,6 +4010,7 @@ function parseCables(ctx: ParseContext, seqNode: Node | undefined): CableSpec[] 
         ...(lengthMode !== undefined ? { lengthMode } : {}),
         ...(termination !== undefined ? { termination } : {}),
         ...(serviceLoopMm !== undefined ? { serviceLoopMm } : {}),
+        ...(inRackSlackMm !== undefined ? { inRackSlackMm } : {}),
         ...(slackHardwareId !== undefined ? { slackHardwareId } : {}),
         ...(impedanceOhms !== undefined ? { impedanceOhms } : {}),
         ...(sdiStandard !== undefined ? { sdiStandard } : {}),
@@ -4129,6 +4242,197 @@ function parseEnclosurePanel(
   };
 }
 
+function parseCabinetCableEntries(
+  ctx: ParseContext,
+  node: Node | undefined,
+): CabinetCableEntrySpec[] | undefined {
+  if (!node) {
+    return undefined;
+  }
+  if (!isSeq(node)) {
+    addError(ctx, "INVALID_TYPE", "Field 'enclosure.cableEntries' must be a sequence", node);
+    return undefined;
+  }
+  if (node.items.length > MAX_CABINET_ENTRIES) {
+    addError(
+      ctx,
+      "MAX_CABINET_ENTRIES_EXCEEDED",
+      `Cabinet entry count (${node.items.length}) exceeds maximum of ${MAX_CABINET_ENTRIES}`,
+      node,
+    );
+    return undefined;
+  }
+
+  const entries: CabinetCableEntrySpec[] = [];
+  const seenIds = new Set<string>();
+
+  for (const item of node.items) {
+    if (!isMap(item)) {
+      addError(ctx, "INVALID_TYPE", "Cabinet cable entry must be a mapping", item);
+      continue;
+    }
+
+    const idField = readString(ctx, item, ["id"], true);
+    let id: string | undefined;
+    if (idField.value !== undefined) {
+      if (!isValidId(idField.value)) {
+        addError(ctx, "INVALID_ID", `Invalid cabinet entry id '${idField.value}'`, idField.node);
+      } else if (seenIds.has(idField.value)) {
+        addError(
+          ctx,
+          "DUPLICATE_ID",
+          `Duplicate cabinet entry id '${idField.value}'`,
+          idField.node,
+        );
+      } else {
+        seenIds.add(idField.value);
+        id = idField.value;
+      }
+    }
+
+    const edgeField = readString(ctx, item, ["edge"], true);
+    let edge: CabinetEntryEdge | undefined;
+    if (edgeField.value !== undefined) {
+      if (VALID_EXTERNAL_EXIT_EDGES.has(edgeField.value)) {
+        edge = edgeField.value as CabinetEntryEdge;
+      } else {
+        addError(
+          ctx,
+          "INVALID_CABINET_ENTRY_EDGE",
+          `Invalid cabinet entry edge '${edgeField.value}'; expected top, bottom, left, right, or rear`,
+          edgeField.node,
+        );
+      }
+    }
+
+    const kindField = readString(ctx, item, ["kind"]);
+    let kind: CabinetEntryKind | undefined;
+    if (kindField.value !== undefined) {
+      if (VALID_CABINET_ENTRY_KINDS.has(kindField.value)) {
+        kind = kindField.value as CabinetEntryKind;
+      } else {
+        addError(
+          ctx,
+          "INVALID_CABINET_ENTRY_KIND",
+          `Invalid cabinet entry kind '${kindField.value}'; expected brush, grommet, knockout, or conduit`,
+          kindField.node,
+        );
+      }
+    }
+
+    const sideField = readString(ctx, item, ["side"]);
+    let side: SideFace | undefined;
+    if (sideField.value !== undefined) {
+      if (VALID_VERTICAL_SIDES.has(sideField.value)) {
+        side = sideField.value as SideFace;
+      } else {
+        addError(
+          ctx,
+          "INVALID_CABINET_ENTRY_SIDE",
+          `Invalid cabinet entry side '${sideField.value}'; expected left or right`,
+          sideField.node,
+        );
+      }
+    }
+
+    const faceField = readString(ctx, item, ["face"]);
+    let face: ViewFace | "both" | undefined;
+    if (faceField.value !== undefined) {
+      if (VALID_HW_FACES.has(faceField.value)) {
+        face = faceField.value as ViewFace | "both";
+      } else {
+        addError(
+          ctx,
+          "INVALID_FACE",
+          `Invalid cabinet entry face '${faceField.value}'; expected front, rear, or both`,
+          faceField.node,
+        );
+      }
+    }
+
+    const uStartField = readNumber(ctx, item, ["uStart", "u_start"]);
+    let uStart: number | undefined;
+    if (uStartField.value !== undefined) {
+      if (
+        Number.isInteger(uStartField.value) &&
+        uStartField.value >= 1 &&
+        uStartField.value <= 100
+      ) {
+        uStart = uStartField.value;
+      } else {
+        addError(
+          ctx,
+          "INVALID_U_POSITION",
+          `Cabinet entry uStart must be an integer in [1, 100], got ${uStartField.value}`,
+          uStartField.node,
+        );
+      }
+    }
+
+    const widthMm = readBoundedPositiveNumber(
+      ctx,
+      item,
+      ["widthMm", "width_mm"],
+      MAX_CABINET_ENTRY_WIDTH_MM,
+      "INVALID_CABINET_ENTRY_WIDTH",
+    );
+    const areaMm2 = readBoundedPositiveNumber(
+      ctx,
+      item,
+      ["areaMm2", "area_mm2"],
+      MAX_CABINET_ENTRY_AREA_MM2,
+      "INVALID_CABINET_ENTRY_AREA",
+    );
+
+    const purposeField = readString(ctx, item, ["purpose"]);
+    let purpose: CabinetEntryPurpose | undefined;
+    if (purposeField.value !== undefined) {
+      if (VALID_CABINET_ENTRY_PURPOSES.has(purposeField.value)) {
+        purpose = purposeField.value as CabinetEntryPurpose;
+      } else {
+        addError(
+          ctx,
+          "INVALID_CABINET_ENTRY_PURPOSE",
+          `Invalid cabinet entry purpose '${purposeField.value}'; expected any, data, or power`,
+          purposeField.node,
+        );
+      }
+    }
+
+    const labelField = readString(ctx, item, ["label"]);
+    let label: string | undefined;
+    if (labelField.value !== undefined) {
+      if (isValidSafeLabel(labelField.value, MAX_ENCLOSURE_LABEL_LEN)) {
+        label = labelField.value.trim();
+      } else {
+        addError(
+          ctx,
+          "INVALID_ENCLOSURE_LABEL",
+          `Cabinet entry label must be 1..${MAX_ENCLOSURE_LABEL_LEN} XML-safe characters`,
+          labelField.node,
+        );
+      }
+    }
+
+    if (id !== undefined && edge !== undefined) {
+      entries.push({
+        id,
+        edge,
+        ...(kind !== undefined ? { kind } : {}),
+        ...(side !== undefined ? { side } : {}),
+        ...(face !== undefined ? { face } : {}),
+        ...(uStart !== undefined ? { uStart } : {}),
+        ...(widthMm !== undefined ? { widthMm } : {}),
+        ...(areaMm2 !== undefined ? { areaMm2 } : {}),
+        ...(purpose !== undefined ? { purpose } : {}),
+        ...(label !== undefined ? { label } : {}),
+      });
+    }
+  }
+
+  return entries;
+}
+
 function parseEnclosure(ctx: ParseContext, node: Node | undefined): RackEnclosureSpec | undefined {
   if (!node) {
     return undefined;
@@ -4163,6 +4467,10 @@ function parseEnclosure(ctx: ParseContext, node: Node | undefined): RackEnclosur
     getFieldNode(node, ["topPanel", "top_panel"]),
     "topPanel",
   );
+  const cableEntries = parseCabinetCableEntries(
+    ctx,
+    getFieldNode(node, ["cableEntries", "cable_entries"]),
+  );
 
   return {
     ...(frontDoor !== undefined ? { frontDoor } : {}),
@@ -4170,6 +4478,7 @@ function parseEnclosure(ctx: ParseContext, node: Node | undefined): RackEnclosur
     ...(leftPanel !== undefined ? { leftPanel } : {}),
     ...(rightPanel !== undefined ? { rightPanel } : {}),
     ...(topPanel !== undefined ? { topPanel } : {}),
+    ...(cableEntries !== undefined ? { cableEntries } : {}),
   };
 }
 

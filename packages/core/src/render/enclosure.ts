@@ -17,7 +17,7 @@ export interface EnclosureDefIds {
   readonly acrylicGradientId: string;
 }
 
-export type EnclosureFaceKey = keyof ResolvedRackEnclosure;
+export type EnclosureFaceKey = "frontDoor" | "rearDoor" | "leftPanel" | "rightPanel" | "topPanel";
 
 const DEFAULT_MATERIAL_OPACITY: Readonly<Record<EnclosureMaterial, number>> = {
   open: 0,

@@ -477,15 +477,15 @@ devices:
 
 describe("SemVer schemaVersion parsing, validation, and multi-version dispatch", () => {
   it("exports canonical schema version constants and SUPPORTED_DSL_VERSIONS", () => {
-    expect(CURRENT_SCHEMA_VERSION).toBe("2.0.0");
-    expect(LATEST_DSL_SCHEMA_VERSION).toBe("2.0.0");
+    expect(CURRENT_SCHEMA_VERSION).toBe("2.1.0");
+    expect(LATEST_DSL_SCHEMA_VERSION).toBe("2.1.0");
     expect(SUPPORTED_SCHEMA_MAJOR).toBe(2);
-    expect(SUPPORTED_SCHEMA_MINOR).toBe(0);
+    expect(SUPPORTED_SCHEMA_MINOR).toBe(1);
     expect(SUPPORTED_DSL_VERSIONS).toHaveLength(3);
     expect(SUPPORTED_DSL_VERSIONS[0]).toEqual({
       major: 2,
-      version: "2.0.0",
-      label: "v2.0.0 (latest)",
+      version: "2.1.0",
+      label: "v2.1.0 (latest)",
       latest: true,
       path: "/dsl-reference/",
     });
@@ -559,10 +559,16 @@ describe("SemVer schemaVersion parsing, validation, and multi-version dispatch",
       parsed: { major: 2, minor: 0, patch: 3, normalized: "2.0.3" },
     });
 
-    const newerMinor = validateSchemaVersion("2.1.0");
+    expect(validateSchemaVersion("2.1.0")).toEqual({
+      ok: true,
+      version: "2.1.0",
+      parsed: { major: 2, minor: 1, patch: 0, normalized: "2.1.0" },
+    });
+
+    const newerMinor = validateSchemaVersion("2.2.0");
     expect(newerMinor.ok).toBe(true);
     if (newerMinor.ok) {
-      expect(newerMinor.version).toBe("2.1.0");
+      expect(newerMinor.version).toBe("2.2.0");
       expect(newerMinor.warning?.code).toBe("NEWER_SCHEMA_MINOR");
     }
 
@@ -574,7 +580,7 @@ describe("SemVer schemaVersion parsing, validation, and multi-version dispatch",
         expect(res.message).toContain(badMajor);
         expect(res.message).toContain("2.x");
         if (badMajor.startsWith("1.")) {
-          expect(res.message).toContain("2.0.0");
+          expect(res.message).toContain("2.1.0");
         }
       }
     }
@@ -597,7 +603,7 @@ describe("SemVer schemaVersion parsing, validation, and multi-version dispatch",
     }
   });
 
-  it("defaults silently to 2.0.0 when schemaVersion is omitted", () => {
+  it("defaults silently to 2.1.0 when schemaVersion is omitted", () => {
     const res = parseRackYaml(`
 name: Legacy Rack
 uTotal: 6
@@ -610,7 +616,7 @@ devices:
 `);
     expect(res.ok).toBe(true);
     expect(res.diagnostics).toEqual([]);
-    expect(res.spec?.schemaVersion).toBe("2.0.0");
+    expect(res.spec?.schemaVersion).toBe("2.1.0");
   });
 
   it("rejects explicit 1.0.0 and 1.1.0 with UNSUPPORTED_SCHEMA_MAJOR and migration hint", () => {
@@ -624,7 +630,7 @@ devices:
           (d) =>
             d.severity === "error" &&
             d.code === "UNSUPPORTED_SCHEMA_MAJOR" &&
-            d.message.includes("2.0.0"),
+            d.message.includes("2.1.0"),
         ),
       ).toBe(true);
     }
@@ -696,7 +702,7 @@ devices:
 
   it("emits a non-blocking NEWER_SCHEMA_MINOR warning and still renders via renderRack", () => {
     const yaml = `
-schemaVersion: "2.1.0"
+schemaVersion: "2.2.0"
 name: Future Minor Rack
 uTotal: 4
 widthMm: 600
@@ -709,7 +715,7 @@ devices:
     const rendered = renderRack(yaml);
     expect(rendered.ok).toBe(true);
     expect(rendered.svg).toContain("<svg");
-    expect(rendered.spec?.schemaVersion).toBe("2.1.0");
+    expect(rendered.spec?.schemaVersion).toBe("2.2.0");
     expect(rendered.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
     expect(
       rendered.diagnostics.some((d) => d.severity === "warning" && d.code === "NEWER_SCHEMA_MINOR"),
@@ -1806,5 +1812,164 @@ ${portLines}
 `);
     expect(res.ok).toBe(false);
     expect(res.diagnostics.some((d) => d.code === "MAX_DEVICE_PORTS_EXCEEDED")).toBe(true);
+  });
+
+  it("parses schemaVersion 2.1.0 enclosure.cableEntries, external.entryId/directionHint, and cable.inRackSlack/inRackSlackMm", () => {
+    const res = parseRackYaml(`
+schemaVersion: "2.1.0"
+name: v2.1.0 Cabinet Entries & Slack
+uTotal: 12
+widthMm: 800
+enclosure:
+  topPanel: solid
+  cableEntries:
+    - id: roof-data
+      edge: top
+      kind: brush
+      side: left
+      face: both
+      widthMm: 64
+      areaMm2: 3200
+      purpose: data
+      label: Roof Data Brush
+    - id: floor-pwr
+      edge: bottom
+      kind: conduit
+      side: right
+      face: rear
+      uStart: 1
+      purpose: power
+devices:
+  - id: sw-1
+    slug: generic-switch-24p-poe
+    uStart: 10
+    uHeight: 1
+cables:
+  - id: c-ext-1
+    type: cat6
+    from: sw-1:eth1
+    to:
+      external: true
+      label: MDF Trunk
+      entryId: roof-data
+      directionHint: egress
+      connector: rj45
+    length: 30m
+    lengthMode: custom
+    inRackSlack: 800mm
+  - id: c-ext-2
+    type: cat6
+    from:
+      external: true
+      label: IDF Feed
+      entry_id: roof-data
+      direction_hint: ingress
+    to: sw-1:eth2
+    inRackSlackMm: 1200
+`);
+    expect(res.ok).toBe(true);
+    expect(res.diagnostics).toEqual([]);
+    expect(res.spec?.schemaVersion).toBe("2.1.0");
+    expect(res.spec?.enclosure?.cableEntries).toHaveLength(2);
+    expect(res.spec?.enclosure?.cableEntries?.[0]).toEqual({
+      id: "roof-data",
+      edge: "top",
+      kind: "brush",
+      side: "left",
+      face: "both",
+      widthMm: 64,
+      areaMm2: 3200,
+      purpose: "data",
+      label: "Roof Data Brush",
+    });
+    expect(res.spec?.cables[0]?.inRackSlackMm).toBe(800);
+    expect(res.spec?.cables[1]?.inRackSlackMm).toBe(1200);
+    const toEp = res.spec?.cables[0]?.to;
+    expect(toEp && "external" in toEp ? toEp.entryId : undefined).toBe("roof-data");
+    expect(toEp && "external" in toEp ? toEp.directionHint : undefined).toBe("egress");
+    const fromEp = res.spec?.cables[1]?.from;
+    expect(fromEp && "external" in fromEp ? fromEp.entryId : undefined).toBe("roof-data");
+    expect(fromEp && "external" in fromEp ? fromEp.directionHint : undefined).toBe("ingress");
+  });
+
+  it("rejects invalid or oversized enclosure.cableEntries, directionHint, and inRackSlackMm", () => {
+    const tooManyEntries = Array.from(
+      { length: 17 },
+      (_, i) => `    - id: e-${i}\n      edge: top`,
+    ).join("\n");
+    const overCap = parseRackYaml(`
+schemaVersion: "2.1.0"
+uTotal: 8
+widthMm: 800
+enclosure:
+  cableEntries:
+${tooManyEntries}
+devices: []
+`);
+    expect(overCap.ok).toBe(false);
+    expect(overCap.diagnostics.some((d) => d.code === "MAX_CABINET_ENTRIES_EXCEEDED")).toBe(true);
+
+    const invalidFields = parseRackYaml(`
+schemaVersion: "2.1.0"
+uTotal: 8
+widthMm: 800
+enclosure:
+  cableEntries:
+    - id: e1
+      edge: diagonal
+      kind: pipe
+      purpose: video
+      side: middle
+      widthMm: -5
+      areaMm2: 0
+devices:
+  - id: sw-1
+    slug: generic-switch-24p-poe
+    uStart: 8
+    uHeight: 1
+cables:
+  - id: c-bad-slack
+    type: cat6
+    from: sw-1:eth1
+    to:
+      external: true
+      label: Bad Ext
+      directionHint: sideways
+    inRackSlackMm: 50000
+  - id: c-conflict-slack
+    type: cat6
+    from: sw-1:eth2
+    to:
+      external: true
+      label: Conflict Ext
+    inRackSlack: 500mm
+    inRackSlackMm: 500
+`);
+    expect(invalidFields.ok).toBe(false);
+    expect(invalidFields.diagnostics.some((d) => d.code === "INVALID_CABINET_ENTRY_EDGE")).toBe(
+      true,
+    );
+    expect(invalidFields.diagnostics.some((d) => d.code === "INVALID_CABINET_ENTRY_KIND")).toBe(
+      true,
+    );
+    expect(invalidFields.diagnostics.some((d) => d.code === "INVALID_CABINET_ENTRY_PURPOSE")).toBe(
+      true,
+    );
+    expect(invalidFields.diagnostics.some((d) => d.code === "INVALID_CABINET_ENTRY_SIDE")).toBe(
+      true,
+    );
+    expect(invalidFields.diagnostics.some((d) => d.code === "INVALID_CABINET_ENTRY_WIDTH")).toBe(
+      true,
+    );
+    expect(invalidFields.diagnostics.some((d) => d.code === "INVALID_CABINET_ENTRY_AREA")).toBe(
+      true,
+    );
+    expect(
+      invalidFields.diagnostics.some((d) => d.code === "INVALID_EXTERNAL_DIRECTION_HINT"),
+    ).toBe(true);
+    expect(invalidFields.diagnostics.some((d) => d.code === "INVALID_IN_RACK_SLACK")).toBe(true);
+    expect(invalidFields.diagnostics.some((d) => d.code === "CONFLICTING_IN_RACK_SLACK")).toBe(
+      true,
+    );
   });
 });

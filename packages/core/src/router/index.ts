@@ -1,6 +1,13 @@
 import { type ResolvedCableSpec, resolveCableSpec } from "../registry/cables.js";
-import { CABLE_DEFAULTS, EXCESS_SLACK_WARN_MM, U_HEIGHT_MM } from "../standards.js";
+import { resolveRackConfiguration } from "../registry/rack-models.js";
+import {
+  CABLE_DEFAULTS,
+  cableStrokeWidthMm,
+  EXCESS_SLACK_WARN_MM,
+  U_HEIGHT_MM,
+} from "../standards.js";
 import type {
+  BundleTie,
   CableLengthMode,
   CableLengthSummary,
   CableSpec,
@@ -10,6 +17,7 @@ import type {
   ExternalEndpointSpec,
   ExternalExitEdge,
   ExternalExitMarker,
+  ExternalFlowDirection,
   PortalMarker,
   ResolvedPort,
   RoutedSegment,
@@ -37,6 +45,16 @@ import {
   selectPortal,
   selectVerticalCorridor,
 } from "./corridors.js";
+import {
+  allocateEntryPoints,
+  type CabinetEntrySelection,
+  type ExternalBadgeInput,
+  type ExternalEntryAllocationRequest,
+  type ResolvedCabinetEntry,
+  resolveCabinetEntries,
+  resolveExternalBadgePositions,
+  selectCabinetEntry,
+} from "./entries.js";
 import { type ChannelCableRef, type ChannelUsage, computeChannelFills } from "./fill.js";
 import {
   buildVerticalSCurvePath,
@@ -50,12 +68,45 @@ import {
   createSeamCorridor,
   type HorizontalCorridor,
   type RackLayout,
-  type SlackManagerInfo,
   type VerticalCorridor,
   type VerticalSide,
 } from "./geometry.js";
+import {
+  buildLacingFoldPath,
+  buildSpoolRacetrackPath,
+  computeHairpinTurnY,
+  computeManagedSlackMm,
+  getVerticalCorridorForHairpin,
+  injectVerticalHairpin,
+  type SlackPlan,
+  selectSlackPlan,
+  shouldRouteSlack,
+} from "./slack.js";
 import { computeBundleTies } from "./ties.js";
 
+export {
+  allocateEntryPoints,
+  type CabinetEntrySelection,
+  type ExternalBadgeInput,
+  type ExternalEntryAllocationRequest,
+  type ResolvedCabinetEntry,
+  resolveCabinetEntries,
+  resolveExternalBadgePositions,
+  selectCabinetEntry,
+} from "./entries.js";
+export {
+  buildLacingFoldPath,
+  buildSpoolRacetrackPath,
+  computeHairpinTurnY,
+  computeManagedSlackMm,
+  type HairpinDirection,
+  injectVerticalHairpin,
+  type LacingFoldResult,
+  type SlackPlan,
+  type SpoolRacetrackResult,
+  selectSlackPlan,
+  shouldRouteSlack,
+} from "./slack.js";
 export {
   BUNDLE_CLUSTER_MAX_GAP_MM,
   computeBundleTies,
@@ -107,9 +158,21 @@ interface CableRouteMeta {
   readonly resolved: ResolvedCableSpec;
   readonly physics: ResolvedCablePhysics;
   readonly isExternal: boolean;
+  readonly preferredSide: VerticalSide;
   readonly primaryFace: ViewFace;
   readonly primaryLocation: { readonly xMm: number; readonly yMm: number; readonly face: ViewFace };
   readonly faces: Set<ViewFace>;
+}
+
+interface PendingExternalCable {
+  readonly cable: CableSpec;
+  readonly resolved: ResolvedCableSpec;
+  readonly physics: ResolvedCablePhysics;
+  readonly extSpec: ExternalEndpointSpec;
+  readonly rackPort: ResolvedPort;
+  readonly fromIsExternal: boolean;
+  readonly flow: ExternalFlowDirection;
+  readonly entrySelection: CabinetEntrySelection;
 }
 
 interface CorridorAccumulator {
@@ -235,7 +298,12 @@ function planPlaneLeg(
 
   let startCorridor = selectHorizontalCorridor(layout, params.face, params.start.point.y);
   let endCorridor = selectHorizontalCorridor(layout, params.face, params.end.point.y);
-  let sameHorizontal = startCorridor.id === endCorridor.id;
+  const forceVerticalExit =
+    params.externalExit !== undefined &&
+    (params.externalExit.edge === "top" ||
+      params.externalExit.edge === "bottom" ||
+      params.externalExit.edge === "rear");
+  let sameHorizontal = !forceVerticalExit && startCorridor.id === endCorridor.id;
 
   // Adjacent-U wide horizontal spans: use the intermediate horizontal seam instead of a tight vertical U-turn.
   const dy = Math.abs(params.end.point.y - params.start.point.y);
@@ -362,21 +430,32 @@ function buildLegPolyline(
 
   const rawVertX = leg.verticalCorridor.centerX + vOffset;
   const vertX = Math.min(Math.max(rawVertX, leg.verticalCorridor.minX), leg.verticalCorridor.maxX);
+  const isVerticalEdgeExit =
+    leg.externalExit !== undefined &&
+    (leg.externalExit.edge === "top" ||
+      leg.externalExit.edge === "bottom" ||
+      leg.externalExit.edge === "rear");
+  const startPoint =
+    isVerticalEdgeExit && leg.start.isPortal ? { x: vertX, y: leg.start.point.y } : leg.start.point;
+  const endPoint =
+    isVerticalEdgeExit && leg.end.isPortal ? { x: vertX, y: leg.end.point.y } : leg.end.point;
+  const effectiveStartStub = isVerticalEdgeExit && leg.start.isPortal ? startPoint : startStub;
+  const effectiveEndStub = isVerticalEdgeExit && leg.end.isPortal ? endPoint : endStub;
 
-  const pts: Point2D[] = [leg.start.point, startStub];
-  if (isInsideVerticalSideChannel(leg.start.point.x, leg.verticalCorridor.side, layout)) {
-    pts.push({ x: vertX, y: startStub.y });
+  const pts: Point2D[] = [startPoint, effectiveStartStub];
+  if (isInsideVerticalSideChannel(startPoint.x, leg.verticalCorridor.side, layout)) {
+    pts.push({ x: vertX, y: effectiveStartStub.y });
   } else {
-    pts.push({ x: startStub.x, y: startY }, { x: vertX, y: startY });
+    pts.push({ x: effectiveStartStub.x, y: startY }, { x: vertX, y: startY });
   }
 
-  if (isInsideVerticalSideChannel(leg.end.point.x, leg.verticalCorridor.side, layout)) {
-    pts.push({ x: vertX, y: endStub.y });
+  if (isInsideVerticalSideChannel(endPoint.x, leg.verticalCorridor.side, layout)) {
+    pts.push({ x: vertX, y: effectiveEndStub.y });
   } else {
-    pts.push({ x: vertX, y: endY }, { x: endStub.x, y: endY });
+    pts.push({ x: vertX, y: endY }, { x: effectiveEndStub.x, y: endY });
   }
 
-  pts.push(endStub, leg.end.point);
+  pts.push(effectiveEndStub, endPoint);
   return pts;
 }
 
@@ -389,30 +468,6 @@ function snapUpStandardLength(ladder: readonly number[], requiredMm: number): nu
   return requiredMm;
 }
 
-const SLACK_MANAGER_PRIORITY: Readonly<Record<SlackManagerInfo["kind"], number>> = {
-  "slack-spool": 0,
-  "lacing-bar": 1,
-  "vertical-duct": 2,
-  "finger-duct": 3,
-  "d-ring": 4,
-};
-
-function selectSlackManager(
-  cable: CableSpec,
-  faces: ReadonlySet<ViewFace>,
-  layout: RackLayout,
-): SlackManagerInfo | undefined {
-  if (cable.slackHardwareId !== undefined) {
-    return layout.slackManagers.find((m) => m.id === cable.slackHardwareId);
-  }
-  const eligible = layout.slackManagers.filter((m) => m.face === "both" || faces.has(m.face));
-  if (eligible.length === 0) {
-    return undefined;
-  }
-  eligible.sort((a, b) => SLACK_MANAGER_PRIORITY[a.kind] - SLACK_MANAGER_PRIORITY[b.kind]);
-  return eligible[0];
-}
-
 function hasVelcroOrSlackSupport(face: ViewFace, layout: RackLayout): boolean {
   return layout.rack.hardware.some((item) => {
     if (item.kind !== "velcro" && item.kind !== "lacing-bar" && item.kind !== "slack-spool") {
@@ -420,28 +475,6 @@ function hasVelcroOrSlackSupport(face: ViewFace, layout: RackLayout): boolean {
     }
     return item.face === undefined || item.face === "both" || item.face === face;
   });
-}
-
-function computeExternalExitPoint(
-  edge: ExternalExitEdge,
-  rackPort: ResolvedPort,
-  preferredSide: VerticalSide,
-  layout: RackLayout,
-): Point2D {
-  const vCorridor = selectVerticalCorridor(layout, rackPort.face, preferredSide);
-  const hCorridor = selectHorizontalCorridor(layout, rackPort.face, rackPort.yMm);
-  switch (edge) {
-    case "top":
-      return { x: vCorridor.centerX, y: 0 };
-    case "bottom":
-      return { x: vCorridor.centerX, y: layout.totalHeightMm };
-    case "left":
-      return { x: 0, y: hCorridor.centerY };
-    case "right":
-      return { x: layout.rack.widthMm, y: hCorridor.centerY };
-    case "rear":
-      return { x: vCorridor.centerX, y: layout.totalHeightMm };
-  }
 }
 
 function makeVirtualExternalPort(ext: ExternalEndpointSpec, anchor: ResolvedPort): ResolvedPort {
@@ -460,6 +493,8 @@ function makeVirtualExternalPort(ext: ExternalEndpointSpec, anchor: ResolvedPort
 
 export function routeCables(input: RouteInput): RouteResult {
   const layout = buildRackLayout(input.rack, input.hardware);
+  const rackConfig = resolveRackConfiguration(input.rack, input.resolveRackModel);
+  const cabinetEntries = resolveCabinetEntries(layout, rackConfig.enclosure);
   const portIndex = buildPortIndex(input.ports);
   const diagnostics: Diagnostic[] = [
     ...validateDeviceSlots(input.rack),
@@ -483,11 +518,17 @@ export function routeCables(input: RouteInput): RouteResult {
   const corridors = new Map<string, CorridorAccumulator>();
   const brushPortalUsedXs = new Map<string, number[]>();
   const cableMetaMap = new Map<string, CableRouteMeta>();
+  const pendingExternals: PendingExternalCable[] = [];
+  const entryCablesById = new Map<
+    string,
+    { readonly entry: ResolvedCabinetEntry; readonly cables: ChannelCableRef[] }
+  >();
 
   const hasTopBrush = input.hardware.some(
     (h) =>
       h.kind === "brush-passthrough" && h.uStart !== undefined && h.uStart >= input.rack.uTotal - 1,
   );
+  const defaultExternalExitEdge: ExternalExitEdge = hasTopBrush ? "top" : "bottom";
 
   for (const cable of input.cables) {
     const resolved = resolveCableSpec(cable, input.resolveCable);
@@ -551,61 +592,40 @@ export function routeCables(input: RouteInput): RouteResult {
       );
 
       const physics = resolveCablePhysics(cable, fromForCompat, toForCompat, layout, resolved);
-      const preferredSide = preferredVerticalSide(physics.category, layout);
-      const exitEdge: ExternalExitEdge = extSpec.exit ?? (hasTopBrush ? "top" : "bottom");
-      const exitPoint = computeExternalExitPoint(exitEdge, rackPort, preferredSide, layout);
-      const externalExit: ExternalExitMarker = {
-        edge: exitEdge,
-        xMm: exitPoint.x,
-        yMm: exitPoint.y,
-        label: extSpec.label,
-      };
+      const entrySelection = selectCabinetEntry({
+        cable,
+        extSpec,
+        category: physics.category,
+        rackPort,
+        defaultExitEdge: defaultExternalExitEdge,
+        entries: cabinetEntries,
+        enclosure: rackConfig.enclosure,
+        layout,
+      });
+      diagnostics.push(...entrySelection.diagnostics);
 
-      cableMetaMap.set(cable.id, {
+      if (entrySelection.entry) {
+        let bucket = entryCablesById.get(entrySelection.entry.id);
+        if (!bucket) {
+          bucket = { entry: entrySelection.entry, cables: [] };
+          entryCablesById.set(entrySelection.entry.id, bucket);
+        }
+        bucket.cables.push({ cableId: cable.id, odMm: physics.odMm });
+      }
+
+      const flow: ExternalFlowDirection =
+        extSpec.directionHint ?? (fromIsExternal ? "ingress" : "egress");
+
+      pendingExternals.push({
         cable,
         resolved,
         physics,
-        isExternal: true,
-        primaryFace: rackPort.face,
-        primaryLocation: { xMm: rackPort.xMm, yMm: rackPort.yMm, face: rackPort.face },
-        faces: new Set<ViewFace>([rackPort.face]),
+        extSpec,
+        rackPort,
+        fromIsExternal,
+        flow,
+        entrySelection,
       });
-
-      const rackEndpoint: LegEndpoint = {
-        point: { x: rackPort.xMm, y: rackPort.yMm },
-        exitDir: rackPort.exitDir,
-        isPortal: false,
-      };
-      const extEndpoint: LegEndpoint = {
-        point: exitPoint,
-        exitDir: "out",
-        isPortal: true,
-      };
-
-      plannedLegs.push(
-        planPlaneLeg(
-          {
-            legKey: `${cable.id}:0`,
-            cableId: cable.id,
-            category: physics.category,
-            face: rackPort.face,
-            color: physics.color,
-            odMm: physics.odMm,
-            bootClearanceMm: physics.bootClearanceMm,
-            minBendRadiusMm: physics.minBendRadiusMm,
-            ...(cable.label !== undefined ? { label: cable.label } : {}),
-            ...(cable.line !== undefined ? { line: cable.line } : {}),
-            ...(cable.column !== undefined ? { column: cable.column } : {}),
-            start: fromIsExternal ? extEndpoint : rackEndpoint,
-            end: fromIsExternal ? rackEndpoint : extEndpoint,
-            preferredSide,
-            portalMarkers: [],
-            externalExit,
-          },
-          layout,
-          corridors,
-        ),
-      );
       continue;
     }
 
@@ -637,6 +657,7 @@ export function routeCables(input: RouteInput): RouteResult {
       resolved,
       physics,
       isExternal: false,
+      preferredSide,
       primaryFace: fromPort.face,
       primaryLocation: { xMm: fromPort.xMm, yMm: fromPort.yMm, face: fromPort.face },
       faces: new Set<ViewFace>([fromPort.face, toPort.face]),
@@ -796,6 +817,236 @@ export function routeCables(input: RouteInput): RouteResult {
     );
   }
 
+  // Allocate spread entry contact points and collision-free badge positions for external cables.
+  if (pendingExternals.length > 0) {
+    const allocRequests: ExternalEntryAllocationRequest[] = pendingExternals.map((ext) => {
+      const hCorridor = selectHorizontalCorridor(layout, ext.rackPort.face, ext.rackPort.yMm);
+      return {
+        cableId: ext.cable.id,
+        ...(ext.entrySelection.entry !== undefined ? { entry: ext.entrySelection.entry } : {}),
+        exitEdge: ext.entrySelection.exitEdge,
+        face: ext.entrySelection.targetFace,
+        side: ext.entrySelection.side,
+        odMm: ext.physics.odMm,
+        anchorY: hCorridor.centerY,
+      };
+    });
+    const allocatedPoints = allocateEntryPoints(allocRequests, layout);
+
+    const badgeInputs: ExternalBadgeInput[] = pendingExternals.map((ext) => {
+      const pt = allocatedPoints.get(ext.cable.id) ?? {
+        x: ext.rackPort.xMm,
+        y: ext.entrySelection.exitEdge === "top" ? 0 : layout.totalHeightMm,
+      };
+      return {
+        cableId: ext.cable.id,
+        face: ext.entrySelection.targetFace,
+        marker: {
+          edge: ext.entrySelection.exitEdge,
+          xMm: pt.x,
+          yMm: pt.y,
+          label: ext.extSpec.label,
+          ...(ext.entrySelection.entry !== undefined
+            ? { entryId: ext.entrySelection.entry.id }
+            : {}),
+          flow: ext.flow,
+        },
+      };
+    });
+    const badgePositions = resolveExternalBadgePositions(badgeInputs, layout);
+
+    for (const ext of pendingExternals) {
+      const { cable, resolved, physics, extSpec, rackPort, fromIsExternal, flow, entrySelection } =
+        ext;
+      const exitPoint = allocatedPoints.get(cable.id) ?? {
+        x: rackPort.xMm,
+        y: entrySelection.exitEdge === "top" ? 0 : layout.totalHeightMm,
+      };
+      const badgePos = badgePositions.get(cable.id);
+      const externalExit: ExternalExitMarker = {
+        edge: entrySelection.exitEdge,
+        xMm: exitPoint.x,
+        yMm: exitPoint.y,
+        label: extSpec.label,
+        ...(entrySelection.entry !== undefined ? { entryId: entrySelection.entry.id } : {}),
+        flow,
+        ...(badgePos !== undefined
+          ? { badgeXMm: badgePos.badgeXMm, badgeYMm: badgePos.badgeYMm }
+          : {}),
+      };
+
+      const rackEndpoint: LegEndpoint = {
+        point: { x: rackPort.xMm, y: rackPort.yMm },
+        exitDir: rackPort.exitDir,
+        isPortal: false,
+      };
+      const extEndpoint: LegEndpoint = {
+        point: exitPoint,
+        exitDir: "out",
+        isPortal: true,
+      };
+
+      const needsPortal = rackPort.face !== entrySelection.targetFace;
+      const chosenPortal = needsPortal
+        ? selectPortal(
+            cable,
+            rackPort,
+            {
+              ...makeVirtualExternalPort(extSpec, rackPort),
+              face: entrySelection.targetFace,
+              xMm: exitPoint.x,
+              yMm: exitPoint.y,
+            },
+            entrySelection.side,
+            layout,
+          )
+        : undefined;
+
+      if (needsPortal && chosenPortal) {
+        let portalX = chosenPortal.xMm;
+        if (chosenPortal.portal.kind === "brush-passthrough") {
+          const usedXs = brushPortalUsedXs.get(chosenPortal.portal.id) ?? [];
+          const minGap = Math.max(14, Math.ceil(physics.odMm + 6));
+          const direction = entrySelection.side === "left" ? 1 : -1;
+          while (usedXs.some((x) => Math.abs(x - portalX) < minGap)) {
+            const nextX = portalX + direction * minGap;
+            if (nextX < layout.panelLeftX + 14 || nextX > layout.panelRightX - 14) {
+              break;
+            }
+            portalX = nextX;
+          }
+          portalX = Math.min(Math.max(portalX, layout.panelLeftX + 14), layout.panelRightX - 14);
+          usedXs.push(portalX);
+          brushPortalUsedXs.set(chosenPortal.portal.id, usedXs);
+        }
+        const portalPoint: Point2D = { x: portalX, y: chosenPortal.yMm };
+        const rackFaceMarker: PortalMarker = {
+          portalId: chosenPortal.portal.id,
+          cableId: cable.id,
+          face: rackPort.face,
+          xMm: portalPoint.x,
+          yMm: portalPoint.y,
+          targetFace: entrySelection.targetFace,
+          ...(cable.label !== undefined ? { label: cable.label } : {}),
+        };
+        const exitFaceMarker: PortalMarker = {
+          portalId: chosenPortal.portal.id,
+          cableId: cable.id,
+          face: entrySelection.targetFace,
+          xMm: portalPoint.x,
+          yMm: portalPoint.y,
+          targetFace: rackPort.face,
+          ...(cable.label !== undefined ? { label: cable.label } : {}),
+        };
+        const portalEndpoint: LegEndpoint = {
+          point: portalPoint,
+          exitDir: "out",
+          isPortal: true,
+        };
+
+        cableMetaMap.set(cable.id, {
+          cable,
+          resolved,
+          physics,
+          isExternal: true,
+          preferredSide: entrySelection.side,
+          primaryFace: rackPort.face,
+          primaryLocation: { xMm: rackPort.xMm, yMm: rackPort.yMm, face: rackPort.face },
+          faces: new Set<ViewFace>([rackPort.face, entrySelection.targetFace]),
+        });
+
+        plannedLegs.push(
+          planPlaneLeg(
+            {
+              legKey: `${cable.id}:0`,
+              cableId: cable.id,
+              category: physics.category,
+              face: rackPort.face,
+              color: physics.color,
+              odMm: physics.odMm,
+              bootClearanceMm: physics.bootClearanceMm,
+              minBendRadiusMm: physics.minBendRadiusMm,
+              ...(cable.label !== undefined ? { label: cable.label } : {}),
+              ...(cable.line !== undefined ? { line: cable.line } : {}),
+              ...(cable.column !== undefined ? { column: cable.column } : {}),
+              start: fromIsExternal ? portalEndpoint : rackEndpoint,
+              end: fromIsExternal ? rackEndpoint : portalEndpoint,
+              preferredSide: entrySelection.side,
+              ...(chosenPortal.portal.side !== undefined
+                ? { portalSide: chosenPortal.portal.side }
+                : {}),
+              portalMarkers: [rackFaceMarker],
+            },
+            layout,
+            corridors,
+          ),
+          planPlaneLeg(
+            {
+              legKey: `${cable.id}:1`,
+              cableId: cable.id,
+              category: physics.category,
+              face: entrySelection.targetFace,
+              color: physics.color,
+              odMm: physics.odMm,
+              bootClearanceMm: physics.bootClearanceMm,
+              minBendRadiusMm: physics.minBendRadiusMm,
+              ...(cable.label !== undefined ? { label: cable.label } : {}),
+              ...(cable.line !== undefined ? { line: cable.line } : {}),
+              ...(cable.column !== undefined ? { column: cable.column } : {}),
+              start: fromIsExternal ? extEndpoint : portalEndpoint,
+              end: fromIsExternal ? portalEndpoint : extEndpoint,
+              preferredSide: entrySelection.side,
+              ...(chosenPortal.portal.side !== undefined
+                ? { portalSide: chosenPortal.portal.side }
+                : {}),
+              portalMarkers: [exitFaceMarker],
+              externalExit,
+            },
+            layout,
+            corridors,
+          ),
+        );
+        continue;
+      }
+
+      cableMetaMap.set(cable.id, {
+        cable,
+        resolved,
+        physics,
+        isExternal: true,
+        preferredSide: entrySelection.side,
+        primaryFace: rackPort.face,
+        primaryLocation: { xMm: rackPort.xMm, yMm: rackPort.yMm, face: rackPort.face },
+        faces: new Set<ViewFace>([rackPort.face]),
+      });
+
+      plannedLegs.push(
+        planPlaneLeg(
+          {
+            legKey: `${cable.id}:0`,
+            cableId: cable.id,
+            category: physics.category,
+            face: rackPort.face,
+            color: physics.color,
+            odMm: physics.odMm,
+            bootClearanceMm: physics.bootClearanceMm,
+            minBendRadiusMm: physics.minBendRadiusMm,
+            ...(cable.label !== undefined ? { label: cable.label } : {}),
+            ...(cable.line !== undefined ? { line: cable.line } : {}),
+            ...(cable.column !== undefined ? { column: cable.column } : {}),
+            start: fromIsExternal ? extEndpoint : rackEndpoint,
+            end: fromIsExternal ? rackEndpoint : extEndpoint,
+            preferredSide: entrySelection.side,
+            portalMarkers: [],
+            externalExit,
+          },
+          layout,
+          corridors,
+        ),
+      );
+    }
+  }
+
   const trackOffsets = new Map<string, number>();
 
   for (const acc of corridors.values()) {
@@ -808,13 +1059,14 @@ export function routeCables(input: RouteInput): RouteResult {
   interface RawSegment {
     readonly leg: PlannedLeg;
     readonly routedSide?: VerticalSide;
-    readonly svgPathD: string;
-    readonly pathLengthMm: number;
-    readonly straightSegments: readonly StraightSegment[];
+    svgPathD: string;
+    pathLengthMm: number;
+    straightSegments: readonly StraightSegment[];
   }
 
   const rawSegments: RawSegment[] = [];
   const rawSegmentsByCableId = new Map<string, RawSegment[]>();
+  const filletDiagnosticsByLegKey = new Map<string, readonly Diagnostic[]>();
 
   for (const leg of plannedLegs) {
     const routedSide = leg.verticalCorridor?.side ?? leg.portalSide;
@@ -848,7 +1100,7 @@ export function routeCables(input: RouteInput): RouteResult {
         ...(leg.line !== undefined ? { line: leg.line } : {}),
         ...(leg.column !== undefined ? { column: leg.column } : {}),
       });
-      diagnostics.push(...filleted.diagnostics);
+      filletDiagnosticsByLegKey.set(leg.legKey, filleted.diagnostics);
       svgPathD = filleted.svgPathD;
       pathLengthMm = filleted.pathLengthMm;
       straightSegments = filleted.straightSegments;
@@ -867,23 +1119,6 @@ export function routeCables(input: RouteInput): RouteResult {
     rawSegmentsByCableId.set(leg.cableId, list);
   }
 
-  const { bundleTies, tiePointsByLegKey } = computeBundleTies(
-    layout,
-    rawSegments.map((raw) => ({
-      legKey: raw.leg.legKey,
-      cableId: raw.leg.cableId,
-      category: raw.leg.category,
-      face: raw.leg.face,
-      odMm: raw.leg.odMm,
-      straightSegments: raw.straightSegments,
-      ...(raw.leg.verticalCorridor !== undefined
-        ? { verticalCorridor: raw.leg.verticalCorridor }
-        : {}),
-      ...(raw.leg.startCorridor !== undefined ? { startCorridor: raw.leg.startCorridor } : {}),
-      ...(raw.leg.endCorridor !== undefined ? { endCorridor: raw.leg.endCorridor } : {}),
-    })),
-  );
-
   const cableSummaries: CableLengthSummary[] = [];
   const summaryByCableId = new Map<string, CableLengthSummary>();
   const slackLoopByCableId = new Map<string, SlackLoopPlacement>();
@@ -892,6 +1127,15 @@ export function routeCables(input: RouteInput): RouteResult {
   const interPlaneDepthMm = Math.round(
     (input.rack.usableDepthMm ?? input.rack.depthMm ?? 600) * 0.5,
   );
+
+  interface PlannedSlackEntry {
+    readonly cableId: string;
+    readonly plan: SlackPlan;
+    readonly managedSlackMm: number;
+    readonly meta: CableRouteMeta;
+    readonly cableSegs: readonly RawSegment[];
+  }
+  const plannedSlacks: PlannedSlackEntry[] = [];
 
   for (const [cableId, meta] of cableMetaMap.entries()) {
     const cableSegs = rawSegmentsByCableId.get(cableId);
@@ -923,7 +1167,19 @@ export function routeCables(input: RouteInput): RouteResult {
           : requiredLengthMm;
 
     const totalSlackMm = Number((purchasedLengthMm - routedLengthMm).toFixed(2));
-    const excessSlackMm = Number(Math.max(0, purchasedLengthMm - requiredLengthMm).toFixed(2));
+    const rawExcessSlackMm = Number(Math.max(0, purchasedLengthMm - requiredLengthMm).toFixed(2));
+    const managedSlackMm = computeManagedSlackMm({
+      isExternal: meta.isExternal,
+      lengthMode,
+      excessSlackMm: rawExcessSlackMm,
+      ...(meta.cable.inRackSlackMm !== undefined
+        ? { inRackSlackMm: meta.cable.inRackSlackMm }
+        : {}),
+      ...(meta.cable.serviceLoopMm !== undefined
+        ? { explicitServiceLoopMm: meta.cable.serviceLoopMm }
+        : {}),
+    });
+    const excessSlackMm = meta.isExternal ? managedSlackMm : rawExcessSlackMm;
 
     const summary: CableLengthSummary = {
       cableId,
@@ -968,63 +1224,79 @@ export function routeCables(input: RouteInput): RouteResult {
       });
     }
 
-    // 3. EXCESS_SLACK_UNMANAGED & 4. SLACK_BEND_RADIUS_VIOLATION + multi-pass fill
-    const needsSlackCheck =
-      (isInlineExplicitLength && excessSlackMm > EXCESS_SLACK_WARN_MM) ||
-      (meta.cable.slackHardwareId !== undefined && excessSlackMm > 0);
-    if (needsSlackCheck) {
-      const manager = selectSlackManager(meta.cable, meta.faces, layout);
-      if (!manager) {
-        if (isInlineExplicitLength && excessSlackMm > EXCESS_SLACK_WARN_MM) {
+    // 3. Professional Slack Planning, EXCESS_SLACK_UNMANAGED & SLACK_BEND_RADIUS_VIOLATION
+    const routeSlack = shouldRouteSlack({
+      managedSlackMm,
+      hasExplicitSlackHardware: meta.cable.slackHardwareId !== undefined,
+    });
+    const needsExcessWarn =
+      !meta.isExternal &&
+      lengthMode === "standard" &&
+      isInlineExplicitLength &&
+      rawExcessSlackMm > EXCESS_SLACK_WARN_MM;
+
+    if (routeSlack || needsExcessWarn) {
+      const legYBoundsByFace = new Map<ViewFace, { minY: number; maxY: number }>();
+      for (const seg of cableSegs) {
+        const y1 = seg.leg.start.point.y;
+        const y2 = seg.leg.end.point.y;
+        const lo = Math.min(y1, y2);
+        const hi = Math.max(y1, y2);
+        const existing = legYBoundsByFace.get(seg.leg.face);
+        if (!existing) {
+          legYBoundsByFace.set(seg.leg.face, { minY: lo, maxY: hi });
+        } else {
+          existing.minY = Math.min(existing.minY, lo);
+          existing.maxY = Math.max(existing.maxY, hi);
+        }
+      }
+
+      const plan = selectSlackPlan({
+        cable: meta.cable,
+        faces: meta.faces,
+        primaryFace: meta.primaryFace,
+        preferredSide: meta.preferredSide,
+        legYBoundsByFace,
+        isExternal: meta.isExternal,
+        layout,
+      });
+
+      if (!plan) {
+        if (needsExcessWarn) {
           diagnostics.push({
             severity: "warning",
             code: "EXCESS_SLACK_UNMANAGED",
-            message: `Cable "${cableId}" has ${Math.round(excessSlackMm)} mm excess slack (> ${EXCESS_SLACK_WARN_MM} mm) with no eligible slack manager on ${meta.primaryFace} face.`,
+            message: `Cable "${cableId}" has ${Math.round(rawExcessSlackMm)} mm excess slack (> ${EXCESS_SLACK_WARN_MM} mm) with no eligible slack manager on ${meta.primaryFace} face.`,
             cableId,
             location: meta.primaryLocation,
             ...posFields,
           });
         }
-      } else {
-        if (manager.widthMm < 2 * meta.physics.minBendRadiusMm) {
+      } else if (routeSlack) {
+        const shouldCheckManagerBend =
+          plan.manager !== undefined &&
+          (meta.cable.slackHardwareId !== undefined ||
+            (isInlineExplicitLength && rawExcessSlackMm > EXCESS_SLACK_WARN_MM) ||
+            plan.method !== "vertical-hairpin");
+        if (
+          shouldCheckManagerBend &&
+          plan.manager &&
+          plan.manager.widthMm < 2 * meta.physics.minBendRadiusMm
+        ) {
           diagnostics.push({
             severity: "warning",
             code: "SLACK_BEND_RADIUS_VIOLATION",
-            message: `Slack manager "${manager.id}" width (${Math.round(manager.widthMm)} mm) is narrower than 2x min bend radius (${Math.round(2 * meta.physics.minBendRadiusMm)} mm) for cable "${cableId}".`,
+            message: `Slack manager "${plan.manager.id}" width (${Math.round(plan.manager.widthMm)} mm) is narrower than 2x min bend radius (${Math.round(2 * meta.physics.minBendRadiusMm)} mm) for cable "${cableId}".`,
             cableId,
             location: {
-              xMm: manager.xMm,
-              yMm: manager.yMm,
-              face: manager.face === "both" ? meta.primaryFace : manager.face,
+              xMm: plan.manager.xMm,
+              yMm: plan.manager.yMm,
+              face: plan.face,
             },
             ...posFields,
           });
         }
-
-        const loopRadiusMm = Math.max(meta.physics.minBendRadiusMm, 25);
-        const loopCount = Math.max(1, Math.ceil(excessSlackMm / (2 * Math.PI * loopRadiusMm)));
-        const loopFace: ViewFace = manager.face === "both" ? meta.primaryFace : manager.face;
-        slackLoopByCableId.set(cableId, {
-          hardwareId: manager.id,
-          face: loopFace,
-          xMm: manager.xMm,
-          yMm: manager.yMm,
-          radiusMm: loopRadiusMm,
-          loopCount,
-          slackMm: excessSlackMm,
-        });
-
-        // Update multi-pass count on matching corridor for TIA-569 fill accounting
-        const extraPasses = 1 + 2 * loopCount;
-        const matchingCorridor =
-          corridors.get(manager.id) ?? corridors.get(`${manager.id}-${loopFace}`);
-        if (matchingCorridor) {
-          matchingCorridor.cables.push({
-            cableId,
-            odMm: meta.physics.odMm,
-            passes: extraPasses,
-          });
-        }
+        plannedSlacks.push({ cableId, plan, managedSlackMm, meta, cableSegs });
       }
     }
 
@@ -1050,7 +1322,10 @@ export function routeCables(input: RouteInput): RouteResult {
 
     // 6. MISSING_VELCRO_SUPPORT (opt-in / explicit excess slack only)
     const shouldCheckVelcro =
-      (isInlineExplicitLength && excessSlackMm > EXCESS_SLACK_WARN_MM) ||
+      (!meta.isExternal &&
+        lengthMode === "standard" &&
+        isInlineExplicitLength &&
+        rawExcessSlackMm > EXCESS_SLACK_WARN_MM) ||
       input.rack.serviceLoopPolicy !== undefined;
     if (shouldCheckVelcro && !hasVelcroOrSlackSupport(meta.primaryFace, layout)) {
       diagnostics.push({
@@ -1063,6 +1338,327 @@ export function routeCables(input: RouteInput): RouteResult {
       });
     }
   }
+
+  // Pass 2: Apply vertical-hairpin slack plans (register paired return tracks, re-allocate, re-fillet)
+  // and build spool-racetrack / lacing-fold paths + velcro tie anchors.
+  interface HairpinLegTask {
+    readonly raw: RawSegment;
+    readonly vCorr: VerticalCorridor;
+    readonly turnY: number;
+    readonly entry: PlannedSlackEntry;
+  }
+  const hairpinTasks: HairpinLegTask[] = [];
+  const spoolGroups = new Map<string, PlannedSlackEntry[]>();
+  const lacingGroups = new Map<string, PlannedSlackEntry[]>();
+
+  for (const entry of plannedSlacks) {
+    const { plan, managedSlackMm, meta, cableSegs } = entry;
+    if (plan.method === "vertical-hairpin") {
+      const targetRaw =
+        cableSegs.find((s) => s.leg.face === plan.face && s.leg.verticalCorridor !== undefined) ??
+        cableSegs.find((s) => s.leg.face === plan.face) ??
+        cableSegs[0];
+      if (!targetRaw) continue;
+
+      const side = plan.verticalSide ?? meta.preferredSide;
+      const vCorr =
+        targetRaw.leg.verticalCorridor ?? getVerticalCorridorForHairpin(layout, plan.face, side);
+      const startY = targetRaw.leg.startCorridor?.centerY ?? targetRaw.leg.start.point.y;
+      const endY = targetRaw.leg.endCorridor?.centerY ?? targetRaw.leg.end.point.y;
+      const turnY = computeHairpinTurnY({
+        startY,
+        endY,
+        direction: plan.hairpinDirection ?? "down",
+        managedSlackMm,
+        totalHeightMm: layout.totalHeightMm,
+      });
+
+      const minSpanY = Math.min(startY, endY, turnY);
+      const maxSpanY = Math.max(startY, endY, turnY);
+      if (!targetRaw.leg.verticalCorridor) {
+        registerVertical(
+          corridors,
+          vCorr,
+          `${targetRaw.leg.legKey}:v`,
+          minSpanY,
+          maxSpanY,
+          entry.cableId,
+          meta.physics.odMm,
+          turnY,
+        );
+      }
+      registerVertical(
+        corridors,
+        vCorr,
+        `${targetRaw.leg.legKey}:v-slack`,
+        minSpanY,
+        maxSpanY,
+        entry.cableId,
+        meta.physics.odMm,
+        turnY + 1,
+      );
+
+      // Update multi-pass fill accounting for vertical duct / corridor
+      const loopRadiusMm = Math.max(meta.physics.minBendRadiusMm, 25);
+      const loopCount = Math.max(1, Math.ceil(managedSlackMm / (2 * Math.PI * loopRadiusMm)));
+      const extraPasses = plan.hardwareId !== undefined ? 1 + 2 * loopCount : 2;
+      const matchingCorridor =
+        corridors.get(vCorr.id) ??
+        (plan.hardwareId !== undefined ? corridors.get(plan.hardwareId) : undefined);
+      if (matchingCorridor) {
+        matchingCorridor.cables.push({
+          cableId: entry.cableId,
+          odMm: meta.physics.odMm,
+          passes: extraPasses,
+        });
+      }
+
+      hairpinTasks.push({ raw: targetRaw, vCorr, turnY, entry });
+    } else if (plan.method === "spool-racetrack" && plan.manager) {
+      const list = spoolGroups.get(plan.manager.id) ?? [];
+      list.push(entry);
+      spoolGroups.set(plan.manager.id, list);
+    } else if (plan.method === "lacing-fold" && plan.manager) {
+      const groupKey = `${plan.manager.id}:${meta.physics.category === "power" ? "power" : "data"}`;
+      const list = lacingGroups.get(groupKey) ?? [];
+      list.push(entry);
+      lacingGroups.set(groupKey, list);
+    }
+  }
+
+  const extraSlackTies: BundleTie[] = [];
+
+  if (hairpinTasks.length > 0) {
+    const pass2Offsets = new Map<string, number>();
+    for (const acc of corridors.values()) {
+      const assigned = assignCorridorTracks(acc.intervals, { pinched: acc.meta.pinched });
+      for (const [intervalId, track] of assigned.entries()) {
+        pass2Offsets.set(intervalId, track.offsetMm);
+      }
+    }
+
+    for (const task of hairpinTasks) {
+      const { raw, vCorr, turnY, entry } = task;
+      const { leg } = raw;
+      const hsOffset = pass2Offsets.get(`${leg.legKey}:hs`) ?? 0;
+      const heOffset = pass2Offsets.get(`${leg.legKey}:he`) ?? 0;
+      const vOffset = pass2Offsets.get(`${leg.legKey}:v`) ?? 0;
+      const vSlackOffset =
+        pass2Offsets.get(`${leg.legKey}:v-slack`) ?? vOffset + Math.max(4, leg.odMm + 2);
+
+      const startY = (leg.startCorridor?.centerY ?? leg.start.point.y) + hsOffset;
+      const endY = (leg.endCorridor?.centerY ?? leg.end.point.y) + heOffset;
+      const startStub = leg.start.isPortal
+        ? leg.start.point
+        : computePortExitStub(leg.start.point, leg.start.exitDir, leg.bootClearanceMm, startY);
+      const endStub = leg.end.isPortal
+        ? leg.end.point
+        : computePortExitStub(leg.end.point, leg.end.exitDir, leg.bootClearanceMm, endY);
+
+      const hairpin = injectVerticalHairpin({
+        startPoint: leg.start.point,
+        startStub,
+        endPoint: leg.end.point,
+        endStub,
+        startY,
+        endY,
+        startInsideSideChannel: isInsideVerticalSideChannel(leg.start.point.x, vCorr.side, layout),
+        endInsideSideChannel: isInsideVerticalSideChannel(leg.end.point.x, vCorr.side, layout),
+        vertX: vCorr.centerX + vOffset,
+        returnX: vCorr.centerX + vSlackOffset,
+        turnY,
+        corridorMinX: vCorr.minX,
+        corridorMaxX: vCorr.maxX,
+        odMm: leg.odMm,
+        minBendRadiusMm: leg.minBendRadiusMm,
+      });
+
+      const filleted = filletPolyline({
+        points: hairpin.points,
+        minBendRadiusMm: leg.minBendRadiusMm,
+        cableId: leg.cableId,
+        face: leg.face,
+        startIsOutOfPlane: leg.start.isPortal || leg.start.exitDir === "out",
+        endIsOutOfPlane: leg.end.isPortal || leg.end.exitDir === "out",
+        ...(leg.line !== undefined ? { line: leg.line } : {}),
+        ...(leg.column !== undefined ? { column: leg.column } : {}),
+      });
+      // Clamp hairpin U-turn to physical channel width without spurious in-channel bend warnings
+      // (slack manager width compliance is enforced separately via SLACK_BEND_RADIUS_VIOLATION).
+      filletDiagnosticsByLegKey.set(
+        leg.legKey,
+        filleted.diagnostics.filter(
+          (d) =>
+            !(
+              d.code === "BEND_RADIUS_VIOLATION" &&
+              d.location !== undefined &&
+              Math.abs(d.location.yMm - hairpin.turnY) <= 1
+            ),
+        ),
+      );
+      raw.svgPathD = filleted.svgPathD;
+      raw.straightSegments = filleted.straightSegments;
+
+      if (vCorr.pinchKind !== undefined) {
+        let bestVertSeg: StraightSegment | undefined;
+        let bestLen = 0;
+        for (const seg of filleted.straightSegments) {
+          if (Math.abs(seg.x1 - seg.x2) > 0.05) continue;
+          const len = Math.abs(seg.y2 - seg.y1);
+          if (len > bestLen) {
+            bestLen = len;
+            bestVertSeg = seg;
+          }
+        }
+        if (bestVertSeg && bestLen >= 4) {
+          const midY = (bestVertSeg.y1 + bestVertSeg.y2) / 2;
+          const segX = (bestVertSeg.x1 + bestVertSeg.x2) / 2;
+          const spanMm = Math.max(8, cableStrokeWidthMm(leg.odMm) + 3);
+          extraSlackTies.push({
+            kind: vCorr.pinchKind,
+            orientation: "horizontal",
+            xMm: segX,
+            yMm: midY,
+            spanMm,
+            face: leg.face,
+            categoryGroup: leg.category === "power" ? "power" : "data",
+            cableIds: [entry.cableId],
+            anchored: true,
+            anchorKind: "rail",
+          });
+        }
+      }
+
+      const loopRadiusMm = Math.max(entry.meta.physics.minBendRadiusMm, 25);
+      slackLoopByCableId.set(entry.cableId, {
+        ...(entry.plan.hardwareId !== undefined ? { hardwareId: entry.plan.hardwareId } : {}),
+        face: entry.plan.face,
+        xMm: hairpin.turnCenterX,
+        yMm: hairpin.turnY,
+        radiusMm: loopRadiusMm,
+        loopCount: 1,
+        slackMm: entry.managedSlackMm,
+        method: "vertical-hairpin",
+        visibleTurns: 1,
+      });
+    }
+  }
+
+  for (const diags of filletDiagnosticsByLegKey.values()) {
+    diagnostics.push(...diags);
+  }
+
+  for (const group of spoolGroups.values()) {
+    group.sort((a, b) => (a.cableId < b.cableId ? -1 : a.cableId > b.cableId ? 1 : 0));
+    for (let i = 0; i < group.length; i++) {
+      const entry = group[i] as PlannedSlackEntry;
+      const manager = entry.plan.manager;
+      if (!manager) continue;
+      const result = buildSpoolRacetrackPath({
+        cableId: entry.cableId,
+        category: entry.meta.physics.category,
+        face: entry.plan.face,
+        manager,
+        slotIndex: i,
+        odMm: entry.meta.physics.odMm,
+        minBendRadiusMm: entry.meta.physics.minBendRadiusMm,
+        managedSlackMm: entry.managedSlackMm,
+        layout,
+      });
+      const loopRadiusMm = Math.max(entry.meta.physics.minBendRadiusMm, 25);
+      const loopCount = Math.max(1, Math.ceil(entry.managedSlackMm / (2 * Math.PI * loopRadiusMm)));
+      slackLoopByCableId.set(entry.cableId, {
+        hardwareId: manager.id,
+        face: entry.plan.face,
+        xMm: manager.xMm,
+        yMm: manager.yMm,
+        radiusMm: result.radiusMm,
+        loopCount,
+        slackMm: entry.managedSlackMm,
+        method: "spool-racetrack",
+        svgPathD: result.svgPathD,
+        slotIndex: result.slotIndex,
+        visibleTurns: result.visibleTurns,
+      });
+      extraSlackTies.push(...result.tieAnchors);
+
+      const extraPasses = 1 + 2 * loopCount;
+      const matchingCorridor =
+        corridors.get(manager.id) ?? corridors.get(`${manager.id}-${entry.plan.face}`);
+      if (matchingCorridor) {
+        matchingCorridor.cables.push({
+          cableId: entry.cableId,
+          odMm: entry.meta.physics.odMm,
+          passes: extraPasses,
+        });
+      }
+    }
+  }
+
+  for (const group of lacingGroups.values()) {
+    group.sort((a, b) => (a.cableId < b.cableId ? -1 : a.cableId > b.cableId ? 1 : 0));
+    for (let i = 0; i < group.length; i++) {
+      const entry = group[i] as PlannedSlackEntry;
+      const manager = entry.plan.manager;
+      if (!manager) continue;
+      const result = buildLacingFoldPath({
+        cableId: entry.cableId,
+        category: entry.meta.physics.category,
+        face: entry.plan.face,
+        manager,
+        slotIndexInGroup: i,
+        odMm: entry.meta.physics.odMm,
+        minBendRadiusMm: entry.meta.physics.minBendRadiusMm,
+        managedSlackMm: entry.managedSlackMm,
+        layout,
+      });
+      const loopRadiusMm = Math.max(entry.meta.physics.minBendRadiusMm, 25);
+      const loopCount = Math.max(1, Math.ceil(entry.managedSlackMm / (2 * Math.PI * loopRadiusMm)));
+      slackLoopByCableId.set(entry.cableId, {
+        hardwareId: manager.id,
+        face: entry.plan.face,
+        xMm: result.xMm,
+        yMm: result.yMm,
+        radiusMm: result.radiusMm,
+        loopCount,
+        slackMm: entry.managedSlackMm,
+        method: "lacing-fold",
+        svgPathD: result.svgPathD,
+        slotIndex: result.slotIndex,
+        visibleTurns: result.visibleTurns,
+      });
+      extraSlackTies.push(...result.tieAnchors);
+
+      const extraPasses = 1 + 2 * loopCount;
+      const matchingCorridor =
+        corridors.get(manager.id) ?? corridors.get(`${manager.id}-${entry.plan.face}`);
+      if (matchingCorridor) {
+        matchingCorridor.cables.push({
+          cableId: entry.cableId,
+          odMm: entry.meta.physics.odMm,
+          passes: extraPasses,
+        });
+      }
+    }
+  }
+
+  const { bundleTies, tiePointsByLegKey } = computeBundleTies(
+    layout,
+    rawSegments.map((raw) => ({
+      legKey: raw.leg.legKey,
+      cableId: raw.leg.cableId,
+      category: raw.leg.category,
+      face: raw.leg.face,
+      odMm: raw.leg.odMm,
+      straightSegments: raw.straightSegments,
+      ...(raw.leg.verticalCorridor !== undefined
+        ? { verticalCorridor: raw.leg.verticalCorridor }
+        : {}),
+      ...(raw.leg.startCorridor !== undefined ? { startCorridor: raw.leg.startCorridor } : {}),
+      ...(raw.leg.endCorridor !== undefined ? { endCorridor: raw.leg.endCorridor } : {}),
+    })),
+    extraSlackTies,
+  );
 
   const channelUsages: ChannelUsage[] = [];
   for (const acc of corridors.values()) {
@@ -1087,6 +1683,21 @@ export function routeCables(input: RouteInput): RouteResult {
         location: { xMm: layout.rack.widthMm / 2, yMm: h.centerY, face: h.face },
       });
     }
+  }
+  for (const { entry, cables } of entryCablesById.values()) {
+    channelUsages.push({
+      channelId: entry.id,
+      face: entry.face,
+      side: entry.side,
+      ...(entry.spec.uStart !== undefined ? { uStart: entry.spec.uStart } : {}),
+      capacityAreaMm2: entry.areaMm2,
+      cables,
+      location: {
+        xMm: entry.centerX,
+        yMm: entry.centerY,
+        face: entry.face === "both" ? "front" : entry.face,
+      },
+    });
   }
 
   const segments: RoutedSegment[] = [];

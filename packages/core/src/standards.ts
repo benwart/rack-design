@@ -1,7 +1,7 @@
 import type { CablePhysicalDefaults, CableType, RackWidthMm } from "./types.js";
 
 /** Current canonical Rack YAML DSL schema version (SemVer). */
-export const CURRENT_SCHEMA_VERSION = "2.0.0";
+export const CURRENT_SCHEMA_VERSION = "2.1.0";
 
 /** Alias for the latest supported Rack YAML DSL schema version. */
 export const LATEST_DSL_SCHEMA_VERSION = CURRENT_SCHEMA_VERSION;
@@ -10,7 +10,7 @@ export const LATEST_DSL_SCHEMA_VERSION = CURRENT_SCHEMA_VERSION;
 export const SUPPORTED_SCHEMA_MAJOR = 2;
 
 /** Supported Rack YAML DSL minor schema version for SUPPORTED_SCHEMA_MAJOR. */
-export const SUPPORTED_SCHEMA_MINOR = 0;
+export const SUPPORTED_SCHEMA_MINOR = 1;
 
 export interface DslVersionDescriptor {
   readonly major: number;
@@ -131,6 +131,21 @@ export const STANDARD_AV_LENGTHS_MM = {
 
 /** Excess slack threshold above which unmanaged slack triggers a warning (mm). */
 export const EXCESS_SLACK_WARN_MM = 600;
+
+/** Minimum in-rack excess slack required to route visual slack (mm). */
+export const SLACK_ROUTE_MIN_MM = 250;
+
+/** Maximum rendered racetrack turns per cable on a dedicated slack spool. */
+export const MAX_VISIBLE_SLACK_TURNS = 3;
+
+/** Maximum rendered horizontal folds per cable on a lacing bar / horizontal manager. */
+export const MAX_VISIBLE_LACING_FOLDS = 2;
+
+/** Maximum visual lanes per shared slack spool. */
+export const MAX_SPOOL_LANES = 8;
+
+/** Maximum cabinet cable entry openings per rack enclosure. */
+export const MAX_CABINET_ENTRIES = 16;
 
 /** Maximum spacing between velcro hook-and-loop cable straps (mm). */
 export const VELCRO_MAX_SPACING_MM = 450;

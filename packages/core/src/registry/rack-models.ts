@@ -1,5 +1,6 @@
 import { sideChannelWidthMm } from "../standards.js";
 import type {
+  CabinetCableEntrySpec,
   EnclosurePanelSpec,
   RackFinish,
   RackModelSpec,
@@ -12,6 +13,49 @@ export const DEFAULT_RACK_DEPTH_OVERHEAD_MM = 150;
 
 const OPEN_PANEL: EnclosurePanelSpec = { material: "open" };
 const SOLID_PANEL: EnclosurePanelSpec = { material: "solid" };
+
+export const DEFAULT_SOLID_RACK_CABLE_ENTRIES: readonly CabinetCableEntrySpec[] = [
+  {
+    id: "entry-top-data",
+    edge: "top",
+    side: "left",
+    kind: "brush",
+    purpose: "data",
+    face: "both",
+    areaMm2: 3200,
+    label: "Top Data Brush Entry",
+  },
+  {
+    id: "entry-top-power",
+    edge: "top",
+    side: "right",
+    kind: "brush",
+    purpose: "power",
+    face: "rear",
+    areaMm2: 2400,
+    label: "Top Power Brush Entry",
+  },
+  {
+    id: "entry-bottom-data",
+    edge: "bottom",
+    side: "left",
+    kind: "grommet",
+    purpose: "data",
+    face: "both",
+    areaMm2: 3200,
+    label: "Bottom Data Grommet Entry",
+  },
+  {
+    id: "entry-bottom-power",
+    edge: "bottom",
+    side: "right",
+    kind: "grommet",
+    purpose: "power",
+    face: "rear",
+    areaMm2: 2400,
+    label: "Bottom Power Grommet Entry",
+  },
+];
 
 export const BUILTIN_RACK_MODELS: readonly RackModelSpec[] = [
   {
@@ -30,6 +74,7 @@ export const BUILTIN_RACK_MODELS: readonly RackModelSpec[] = [
       leftPanel: SOLID_PANEL,
       rightPanel: SOLID_PANEL,
       topPanel: SOLID_PANEL,
+      cableEntries: DEFAULT_SOLID_RACK_CABLE_ENTRIES,
     },
   },
   {
@@ -62,6 +107,7 @@ export interface ResolvedRackEnclosure {
   readonly leftPanel: EnclosurePanelSpec;
   readonly rightPanel: EnclosurePanelSpec;
   readonly topPanel: EnclosurePanelSpec;
+  readonly cableEntries: readonly CabinetCableEntrySpec[];
 }
 
 export interface ResolvedRackConfiguration {
@@ -124,12 +170,19 @@ export function resolveRackConfiguration(
   const color = rack.color ?? model?.color;
   const finish = rack.finish ?? model?.finish;
 
+  const topPanel = rack.enclosure?.topPanel ?? model?.enclosure.topPanel ?? OPEN_PANEL;
+  const cableEntries =
+    rack.enclosure?.cableEntries ??
+    model?.enclosure.cableEntries ??
+    (topPanel.material !== "open" ? DEFAULT_SOLID_RACK_CABLE_ENTRIES : []);
+
   const enclosure: ResolvedRackEnclosure = {
     frontDoor: rack.enclosure?.frontDoor ?? model?.enclosure.frontDoor ?? OPEN_PANEL,
     rearDoor: rack.enclosure?.rearDoor ?? model?.enclosure.rearDoor ?? OPEN_PANEL,
     leftPanel: rack.enclosure?.leftPanel ?? model?.enclosure.leftPanel ?? OPEN_PANEL,
     rightPanel: rack.enclosure?.rightPanel ?? model?.enclosure.rightPanel ?? OPEN_PANEL,
-    topPanel: rack.enclosure?.topPanel ?? model?.enclosure.topPanel ?? OPEN_PANEL,
+    topPanel,
+    cableEntries,
   };
 
   return {
