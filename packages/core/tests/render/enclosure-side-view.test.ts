@@ -480,10 +480,13 @@ devices:
     // right view: rearLimitX=910, pdu-rear (rear, depth=150) => x=910-150=760
     expect(rightSvg).toMatch(/data-device-id="rd-pdu-rear"[^>]*><rect x="760"/);
 
-    // 2x2 view centers front (W=600) in colW=1000 -> offsetX = 24 + (1000-600)/2 = 224
+    // 2x2 view: top row front/right, bottom row left/rear, centered in colW=1000
+    const row2Y = Number((36 + rackHeightMm(12) + 32 + 36).toFixed(2));
     const gridSvg = composeRackSvg(BASE_ENCLOSED_RACK, ports, { view: "2x2" });
     expect(gridSvg).toContain('transform="translate(224, 36)" data-rack-frame="front"');
-    expect(gridSvg).toContain('transform="translate(1288, 36)" data-rack-frame="rear"');
+    expect(gridSvg).toContain('transform="translate(1088, 36)" data-rack-frame="right"');
+    expect(gridSvg).toContain(`transform="translate(24, ${row2Y})" data-rack-frame="left"`);
+    expect(gridSvg).toContain(`transform="translate(1288, ${row2Y})" data-rack-frame="rear"`);
   });
 
   it("sanitizes enclosure labels, colors, and <defs> scope IDs against XSS and supports all fan placements", () => {
