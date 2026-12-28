@@ -721,7 +721,8 @@ function rgbToHueDeg(hex: string): number {
 }
 
 describe("even-Lab theme palette contrast & hue distinctness", () => {
-  it("achieves >= 4.5:1 WCAG 2.1 contrast for all 15 cable types in both dark and light themes", () => {
+  it("achieves >= 4.5:1 WCAG 2.1 contrast for all 30 cable types in both dark and light themes", () => {
+    expect(CABLE_TYPES).toHaveLength(30);
     for (const mode of ["light", "dark"] as const) {
       const theme = THEME_PALETTE[mode];
       for (const cableType of CABLE_TYPES) {
@@ -2704,5 +2705,268 @@ describe("Pro-AV connector glyphs, cable management visuals & enriched tooltips 
     expect(svg).toContain('data-layer="cables-video"');
     expect(svg).toContain('data-layer="cables-audio"');
     expect(svg).toContain('data-layer="cables-lighting" display="none"');
+  });
+});
+
+describe("Wave 2A: Pro-AV connector icons, SMPTE 2110/MADI tooltips & M.2 2280 card rendering (#13/#14/#15)", () => {
+  it("renders distinct SVG glyphs and hitboxes for xlr-4, micro-bnc, din-1-0-2-3, and trs-3-5", () => {
+    expect(portHitBox("xlr-4")).toEqual({ width: 14, height: 14 });
+    expect(portHitBox("micro-bnc")).toEqual({ width: 10, height: 10 });
+    expect(portHitBox("din-1-0-2-3")).toEqual({ width: 10, height: 10 });
+    expect(portHitBox("trs-3-5")).toEqual({ width: 10, height: 10 });
+
+    const comparedConnectors = [
+      "xlr-3",
+      "xlr-4",
+      "xlr-5",
+      "bnc",
+      "micro-bnc",
+      "din-1-0-2-3",
+      "trs",
+      "trs-3-5",
+      "dc-barrel",
+    ] as const;
+
+    const glyphs = new Map<string, string>();
+    for (const connector of comparedConnectors) {
+      const rack: RackSpec = {
+        name: `Conn-${connector}`,
+        uTotal: 1,
+        widthMm: 600,
+        devices: [
+          {
+            id: "av-node",
+            uStart: 1,
+            uHeight: 1,
+            face: "front",
+            ports: [
+              {
+                portId: "p1",
+                face: "front",
+                connector,
+                category: connector === "xlr-4" || connector === "dc-barrel" ? "power" : "video",
+                dxMm: 120,
+                dyMm: 22,
+              },
+            ],
+          },
+        ],
+        hardware: [],
+        cables: [],
+      };
+      const ports = resolvePorts(rack);
+      const svg = composeRackSvg(rack, ports, { view: "front" });
+      expect(svg).toContain(`data-connector="${connector}"`);
+      const groupInner =
+        svg.match(new RegExp(`<g[^>]*data-connector="${connector}"[^>]*>([\\s\\S]*?)</g>`))?.[1] ??
+        "";
+      const normalizedGeom = groupInner
+        .replace(/<rect[^>]*fill="transparent"[^>]*\/>/g, "")
+        .replace(/<title>[\s\S]*?<\/title>/g, "");
+      expect(normalizedGeom.length, `empty glyph for ${connector}`).toBeGreaterThan(20);
+      glyphs.set(connector, normalizedGeom);
+    }
+
+    // All 9 compared connectors (including the 4 new ones) have unique geometric silhouettes
+    expect(new Set(glyphs.values()).size).toBe(comparedConnectors.length);
+  });
+
+  it("formats SMPTE 2110 and MADI avProtocol labels in port tooltips", () => {
+    const smpteTip = formatPortTooltip({
+      deviceLabel: "IP Gateway",
+      port: {
+        key: "gw:sfp1",
+        deviceId: "gw",
+        portId: "sfp1",
+        face: "rear",
+        xMm: 100,
+        yMm: 22,
+        exitDir: "out",
+        connector: "sfp28",
+        category: "video",
+        direction: "bidirectional",
+        maxSpeedGbps: 25,
+        avProtocol: "smpte-2110",
+      },
+    });
+    expect(smpteTip).toContain("SMPTE 2110");
+    expect(smpteTip).toContain("25 Gbps");
+
+    const madiTip = formatPortTooltip({
+      deviceLabel: "MADI Router",
+      port: {
+        key: "madi:bnc1",
+        deviceId: "madi",
+        portId: "bnc1",
+        face: "rear",
+        xMm: 140,
+        yMm: 22,
+        exitDir: "out",
+        connector: "micro-bnc",
+        category: "audio",
+        direction: "output",
+        impedanceOhms: 75,
+        avProtocol: "madi",
+      },
+    });
+    expect(madiTip).toContain("Micro-BNC");
+    expect(madiTip).toContain("75\u03a9");
+    expect(madiTip).toContain("MADI");
+  });
+
+  it("renders M.2 2280 empty slots and installed capture cards with PCB motif, no PCIe flange, and clean tooltips", () => {
+    const rack: RackSpec = {
+      name: "M.2 Capture Chassis",
+      uTotal: 5,
+      widthMm: 800,
+      devices: [
+        {
+          id: "cap-1u",
+          name: "1U Broadcast Capture",
+          uStart: 5,
+          uHeight: 1,
+          face: "front",
+          isFullDepth: true,
+          pcieSlots: [
+            {
+              id: "m2-1",
+              face: "rear",
+              formFactor: "m.2",
+              pcieGen: 3,
+              lanes: 4,
+              maxPowerWatts: 12,
+            },
+            {
+              id: "m2-2",
+              face: "rear",
+              formFactor: "m.2",
+              pcieGen: 3,
+              lanes: 4,
+              maxPowerWatts: 12,
+            },
+          ],
+          cards: [
+            {
+              slot: "m2-1",
+              name: "DeckLink Micro Recorder",
+              formFactor: "m.2",
+              pcieGen: 3,
+              lanes: 4,
+              powerWatts: 10,
+              ports: [
+                {
+                  portId: "sdi-in",
+                  face: "rear",
+                  connector: "micro-bnc",
+                  category: "video",
+                  direction: "input",
+                  sdiStandard: "12g-sdi",
+                  impedanceOhms: 75,
+                  avProtocol: "sdi",
+                },
+              ],
+            },
+          ],
+        },
+        {
+          id: "cap-3u",
+          name: "3U Vertical M.2 Node",
+          uStart: 1,
+          uHeight: 3,
+          face: "front",
+          isFullDepth: true,
+          pcieSlots: [
+            {
+              id: "m2-v1",
+              face: "rear",
+              formFactor: "m.2",
+              pcieGen: 4,
+              lanes: 4,
+            },
+            {
+              id: "pcie-1",
+              face: "rear",
+              height: "full-height",
+              pcieGen: 4,
+              lanes: 16,
+            },
+          ],
+          cards: [
+            {
+              slot: "m2-v1",
+              name: "Vertical M.2 Capture",
+              formFactor: "m.2",
+              pcieGen: 4,
+              lanes: 4,
+              powerWatts: 8,
+            },
+            {
+              slot: "pcie-1",
+              name: "Full-Height GPU",
+              height: "full-height",
+              slotWidth: 1,
+              pcieGen: 4,
+              lanes: 16,
+              powerWatts: 75,
+            },
+          ],
+        },
+      ],
+      hardware: [],
+      cables: [],
+    };
+
+    const ports = resolvePorts(rack);
+    const svg = composeRackSvg(rack, ports, { view: "rear" });
+
+    // Empty M.2 slot: data-form-factor="m.2", M-key + standoff motif, clean tooltip
+    const emptyM2Match = svg.match(/<g[^>]*data-pcie-slot="rd-cap-1u_m2-2"[^>]*>([\s\S]*?)<\/g>/);
+    expect(emptyM2Match).not.toBeNull();
+    const emptyM2Full = emptyM2Match?.[0] ?? "";
+    expect(emptyM2Full).toContain('data-form-factor="m.2"');
+    expect(emptyM2Full).not.toContain("data-bracket-height=");
+    expect(emptyM2Full).toContain('class="rack-m2-edge-key"');
+    expect(emptyM2Full).toContain('class="rack-m2-standoff"');
+    expect(emptyM2Full).toContain(
+      "1U Broadcast Capture \u2014 m2-2 (Empty M.2 2280 Slot) \u2022 PCIe Gen3 x4 \u2022 max 12W",
+    );
+
+    // Populated horizontal M.2 card: data-form-factor="m.2", M-key + standoff screw, NO PCIe accent flange
+    const cardM2Match = svg.match(/<g[^>]*data-pcie-card="rd-cap-1u_m2-1"[^>]*>([\s\S]*?)<\/g>/);
+    expect(cardM2Match).not.toBeNull();
+    const cardM2Full = cardM2Match?.[0] ?? "";
+    expect(cardM2Full).toContain('data-form-factor="m.2"');
+    expect(cardM2Full).not.toContain("data-bracket-height=");
+    expect(cardM2Full).not.toContain("data-slot-width=");
+    expect(cardM2Full).not.toContain("var(--rack-pcie-card-accent)");
+    expect(cardM2Full).toContain('class="rack-m2-edge-key"');
+    expect(cardM2Full).toContain('class="rack-m2-standoff"');
+    expect(cardM2Full).toContain(
+      "1U Broadcast Capture \u2014 m2-1: DeckLink Micro Recorder \u2022 M.2 2280 \u2022 PCIe Gen3 x4 \u2022 10W",
+    );
+
+    // M.2 card port renders with Micro-BNC icon and 12G-SDI tooltip
+    expect(svg).toContain('data-port-id="rd-cap-1u_m2-1_sdi-in"');
+    expect(svg).toContain('data-connector="micro-bnc"');
+    expect(svg).toContain("12G-SDI, 75\u03a9, SDI");
+
+    // Vertical M.2 card also uses M.2 motif without PCIe flange
+    const vertM2Match = svg.match(/<g[^>]*data-pcie-card="rd-cap-3u_m2-v1"[^>]*>([\s\S]*?)<\/g>/);
+    expect(vertM2Match).not.toBeNull();
+    expect(vertM2Match?.[0] ?? "").toContain('data-form-factor="m.2"');
+    expect(vertM2Match?.[0] ?? "").not.toContain("var(--rack-pcie-card-accent)");
+    expect(vertM2Match?.[0] ?? "").toContain('class="rack-m2-edge-key"');
+    expect(vertM2Match?.[0] ?? "").toContain('class="rack-m2-standoff"');
+
+    // Standard PCIe card retains data-form-factor="pcie", bracket flange accent, and height/slotWidth tooltip
+    const pcieCardMatch = svg.match(
+      /<g[^>]*data-pcie-card="rd-cap-3u_pcie-1"[^>]*>([\s\S]*?)<\/g>/,
+    );
+    expect(pcieCardMatch).not.toBeNull();
+    expect(pcieCardMatch?.[0] ?? "").toContain('data-form-factor="pcie"');
+    expect(pcieCardMatch?.[0] ?? "").toContain('data-bracket-height="full-height"');
+    expect(pcieCardMatch?.[0] ?? "").toContain('data-slot-width="1"');
+    expect(pcieCardMatch?.[0] ?? "").toContain("var(--rack-pcie-card-accent)");
+    expect(pcieCardMatch?.[0] ?? "").toContain("Full-Height, 1-slot");
   });
 });

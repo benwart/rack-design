@@ -115,9 +115,9 @@ describe("@rack-design/zensical annotator helpers", () => {
     expect(parsedJson.ports).toHaveLength(2);
   });
 
-  it("exposes all 46 connectors (including 14 AV + sata/mini-sas) and all 6 cable categories in annotator", () => {
-    expect(CONNECTORS).toHaveLength(46);
-    expect(new Set(CONNECTORS).size).toBe(46);
+  it("exposes all 50 connectors (including Pro-AV + M.2/coax/broadcast additions) and all 5 cable categories in annotator", () => {
+    expect(CONNECTORS).toHaveLength(50);
+    expect(new Set(CONNECTORS).size).toBe(50);
     for (const required of [
       "sata",
       "mini-sas",
@@ -125,8 +125,10 @@ describe("@rack-design/zensical annotator helpers", () => {
       "smpte-311m",
       "opticalcon",
       "xlr-3",
+      "xlr-4",
       "xlr-5",
       "trs",
+      "trs-3-5",
       "ts",
       "rca",
       "speakon",
@@ -135,6 +137,8 @@ describe("@rack-design/zensical annotator helpers", () => {
       "ethercon",
       "powercon-20a",
       "powercon-true1",
+      "micro-bnc",
+      "din-1-0-2-3",
     ] as const) {
       expect(CONNECTORS).toContain(required);
     }

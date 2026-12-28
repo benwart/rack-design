@@ -212,6 +212,7 @@ export function portHitBox(connector: PortConnector): { width: number; height: n
     case "dc-terminal":
       return { width: 15, height: 11 };
     case "xlr-3":
+    case "xlr-4":
     case "xlr-5":
     case "speakon":
     case "ethercon":
@@ -237,6 +238,10 @@ export function portHitBox(connector: PortConnector): { width: number; height: n
     case "ts":
     case "rca":
       return { width: 12, height: 12 };
+    case "micro-bnc":
+    case "din-1-0-2-3":
+    case "trs-3-5":
+      return { width: 10, height: 10 };
     default:
       return { width: 12, height: 10 };
   }
@@ -1229,6 +1234,98 @@ function renderBncShape(cx: number, cy: number, stroke: string): string {
   ].join("");
 }
 
+function renderMicroBncShape(cx: number, cy: number, stroke: string): string {
+  // Compact Micro-BNC (HD-BNC) circular bayonet coax with short twin locking lugs
+  return [
+    svgEl("line", {
+      x1: fmtNum(cx - 4.4),
+      y1: fmtNum(cy),
+      x2: fmtNum(cx - 3.2),
+      y2: fmtNum(cy),
+      stroke,
+      "stroke-width": 1.25,
+      "stroke-linecap": "round",
+    }),
+    svgEl("line", {
+      x1: fmtNum(cx + 3.2),
+      y1: fmtNum(cy),
+      x2: fmtNum(cx + 4.4),
+      y2: fmtNum(cy),
+      stroke,
+      "stroke-width": 1.25,
+      "stroke-linecap": "round",
+    }),
+    svgEl("circle", {
+      cx: fmtNum(cx),
+      cy: fmtNum(cy),
+      r: 3.3,
+      fill: "var(--rack-port-fill)",
+      stroke,
+      "stroke-width": 1.0,
+    }),
+    svgEl("circle", {
+      cx: fmtNum(cx),
+      cy: fmtNum(cy),
+      r: 1.8,
+      fill: "none",
+      stroke,
+      "stroke-width": 0.75,
+    }),
+    svgEl("circle", {
+      cx: fmtNum(cx),
+      cy: fmtNum(cy),
+      r: 0.75,
+      fill: stroke,
+    }),
+  ].join("");
+}
+
+function renderDin1023Shape(cx: number, cy: number, stroke: string): string {
+  // Miniature DIN 1.0/2.3 push-pull coax: circular sleeve with top/bottom release-collar flats
+  return [
+    svgEl("line", {
+      x1: fmtNum(cx - 1.6),
+      y1: fmtNum(cy - 4.1),
+      x2: fmtNum(cx + 1.6),
+      y2: fmtNum(cy - 4.1),
+      stroke,
+      "stroke-width": 1.05,
+      "stroke-linecap": "round",
+    }),
+    svgEl("line", {
+      x1: fmtNum(cx - 1.6),
+      y1: fmtNum(cy + 4.1),
+      x2: fmtNum(cx + 1.6),
+      y2: fmtNum(cy + 4.1),
+      stroke,
+      "stroke-width": 1.05,
+      "stroke-linecap": "round",
+    }),
+    svgEl("circle", {
+      cx: fmtNum(cx),
+      cy: fmtNum(cy),
+      r: 3.4,
+      fill: "var(--rack-port-fill)",
+      stroke,
+      "stroke-width": 1.0,
+    }),
+    svgEl("circle", {
+      cx: fmtNum(cx),
+      cy: fmtNum(cy),
+      r: 1.9,
+      fill: "none",
+      stroke,
+      "stroke-width": 0.75,
+    }),
+    svgEl("circle", {
+      cx: fmtNum(cx),
+      cy: fmtNum(cy),
+      r: 0.8,
+      fill: stroke,
+    }),
+  ].join("");
+}
+
 function renderDisplayPortShape(cx: number, cy: number, stroke: string): string {
   // DisplayPort: rectangular shell with single chamfered bottom-right corner and contact tongue
   const points = [
@@ -1367,6 +1464,41 @@ function renderXlr3Shape(cx: number, cy: number, stroke: string): string {
   ].join("");
 }
 
+function renderXlr4Shape(cx: number, cy: number, stroke: string): string {
+  // 4-pin broadcast DC XLR circular shell with top keyway notch and 4 radial pins
+  const pins: ReadonlyArray<readonly [number, number]> = [
+    [-2.2, -1.0],
+    [2.2, -1.0],
+    [-1.4, 2.0],
+    [1.4, 2.0],
+  ];
+  return [
+    svgEl("circle", {
+      cx: fmtNum(cx),
+      cy: fmtNum(cy),
+      r: 5.3,
+      fill: "var(--rack-port-fill)",
+      stroke,
+      "stroke-width": 1.1,
+    }),
+    svgEl("rect", {
+      x: fmtNum(cx - 1.2),
+      y: fmtNum(cy - 5.5),
+      width: 2.4,
+      height: 1.4,
+      fill: stroke,
+    }),
+    ...pins.map(([dx, dy]) =>
+      svgEl("circle", {
+        cx: fmtNum(cx + dx),
+        cy: fmtNum(cy + dy),
+        r: 0.85,
+        fill: stroke,
+      }),
+    ),
+  ].join("");
+}
+
 function renderXlr5Shape(cx: number, cy: number, stroke: string): string {
   // 5-pin DMX XLR circular shell with top keyway notch and 5 pins in lower arc
   const pinAngles = [165, 130, 90, 50, 15];
@@ -1427,6 +1559,35 @@ function renderTrsShape(cx: number, cy: number, stroke: string): string {
       cx: fmtNum(cx),
       cy: fmtNum(cy),
       r: 1.35,
+      fill: stroke,
+    }),
+  ].join("");
+}
+
+function renderTrs35Shape(cx: number, cy: number, stroke: string): string {
+  // 3.5mm stereo mini-jack: compact circular bezel with concentric sleeve collar and bore
+  return [
+    svgEl("circle", {
+      cx: fmtNum(cx),
+      cy: fmtNum(cy),
+      r: 3.6,
+      fill: "var(--rack-port-fill)",
+      stroke,
+      "stroke-width": 1.0,
+    }),
+    svgEl("circle", {
+      cx: fmtNum(cx),
+      cy: fmtNum(cy),
+      r: 2.2,
+      fill: "none",
+      stroke,
+      "stroke-width": 0.8,
+      "stroke-dasharray": "1.6 0.9",
+    }),
+    svgEl("circle", {
+      cx: fmtNum(cx),
+      cy: fmtNum(cy),
+      r: 1.15,
       fill: stroke,
     }),
   ].join("");
@@ -1822,10 +1983,14 @@ function renderConnectorGeometry(
       return renderMiniSasShape(cx, cy, stroke);
     case "xlr-3":
       return renderXlr3Shape(cx, cy, stroke);
+    case "xlr-4":
+      return renderXlr4Shape(cx, cy, stroke);
     case "xlr-5":
       return renderXlr5Shape(cx, cy, stroke);
     case "trs":
       return renderTrsShape(cx, cy, stroke);
+    case "trs-3-5":
+      return renderTrs35Shape(cx, cy, stroke);
     case "ts":
       return renderTsShape(cx, cy, stroke);
     case "rca":
@@ -1864,6 +2029,10 @@ function renderConnectorGeometry(
       return renderSmaShape(cx, cy, stroke);
     case "bnc":
       return renderBncShape(cx, cy, stroke);
+    case "micro-bnc":
+      return renderMicroBncShape(cx, cy, stroke);
+    case "din-1-0-2-3":
+      return renderDin1023Shape(cx, cy, stroke);
     default:
       return svgEl("rect", {
         x: fmtNum(cx - 4.5),
