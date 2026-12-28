@@ -495,12 +495,12 @@ describe("@rack-design/zensical renderer helpers", () => {
       },
     ];
 
-    // Default single source of truth from core (v2.1.0 latest + v1.1.0 + v1.0.0)
+    // Default single source of truth from core (v2.2.0 latest + v1.1.0 + v1.0.0)
     expect(
-      resolveActiveDslVersion("/dsl-reference/", "2.1.0", SUPPORTED_DSL_VERSIONS)?.version,
-    ).toBe("2.1.0");
+      resolveActiveDslVersion("/dsl-reference/", "2.2.0", SUPPORTED_DSL_VERSIONS)?.version,
+    ).toBe("2.2.0");
     expect(resolveActiveDslVersion("/dsl-reference/", null, SUPPORTED_DSL_VERSIONS)?.version).toBe(
-      "2.1.0",
+      "2.2.0",
     );
     expect(resolveActiveDslVersion("/dsl/v1.1/", "1.1.0", SUPPORTED_DSL_VERSIONS)?.version).toBe(
       "1.1.0",
@@ -513,7 +513,7 @@ describe("@rack-design/zensical renderer helpers", () => {
     ).toBe("1.0.0");
     expect(
       resolveActiveDslVersion("/rack-design/dsl-reference/", null, SUPPORTED_DSL_VERSIONS)?.version,
-    ).toBe("2.1.0");
+    ).toBe("2.2.0");
     expect(
       resolveDslVersionTarget("/rack-design/dsl-reference/", "/dsl-reference/", "/dsl/v1.0/"),
     ).toBe("/rack-design/dsl/v1.0/");

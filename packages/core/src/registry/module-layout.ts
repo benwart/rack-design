@@ -283,6 +283,7 @@ export function resolveModulePorts(
         ...(coord.connector !== undefined ? { connector: coord.connector } : {}),
         ...(coord.category !== undefined ? { category: coord.category } : {}),
         ...(coord.direction !== undefined ? { direction: coord.direction } : {}),
+        ...(coord.gender !== undefined ? { gender: coord.gender } : {}),
         ...(coord.supportedCables !== undefined ? { supportedCables: coord.supportedCables } : {}),
         ...(coord.maxSpeedGbps !== undefined ? { maxSpeedGbps: coord.maxSpeedGbps } : {}),
         ...(coord.maxPowerWatts !== undefined ? { maxPowerWatts: coord.maxPowerWatts } : {}),

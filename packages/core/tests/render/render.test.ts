@@ -1912,7 +1912,7 @@ describe("Wave 2A (#5 & #6): DB9 glyph, serial-rs232 CSS vars, catalog & unidire
     expect((db9Group.match(/<circle /g) ?? []).length).toBe(11);
     expect(db9Group).toContain('width="30.8" height="12.55"');
     expect(db9Group).not.toEqual(vgaGroup);
-    expect(svg).toContain("Rack UPS \u2014 serial-1 (DB9, front)");
+    expect(svg).toContain("Rack UPS \u2014 serial-1 (DB9 (Male), front)");
   });
 
   it("emits serial-rs232 light/dark CSS variables and uses var(--rack-cable-serial-rs232)", () => {
@@ -3321,5 +3321,109 @@ describe("v2.0.0 Wave 2A: true-scale 50-connector SVG glyphs, renderStandardPort
       )?.[0] ?? "";
     expect(extBadge).toContain("<line ");
     expect(extBadge).toContain('data-entry-id="rd-top-data"');
+  });
+
+  it("renders distinct male vs female SVG glyphs and data-gender for all 9 gendered connectors and formats gender tooltips", () => {
+    const genderedConnectors = PORT_CONNECTOR_TYPES.filter(
+      (c) => PORT_STANDARDS[c].supportsGender === true,
+    );
+    expect(genderedConnectors).toHaveLength(9);
+
+    for (const connector of genderedConnectors) {
+      const maleSvg = renderStandardPortSvg({ connector, gender: "male", cxMm: 50, cyMm: 20 });
+      const femaleSvg = renderStandardPortSvg({ connector, gender: "female", cxMm: 50, cyMm: 20 });
+      expect(maleSvg).toContain('data-gender="male"');
+      expect(femaleSvg).toContain('data-gender="female"');
+      expect(maleSvg).not.toBe(femaleSvg);
+    }
+
+    // XLR-3 female has push-release latch tab and hollow sockets; male has inner shroud (r="8.4") and solid pins
+    const xlrFemale = renderStandardPortSvg({ connector: "xlr-3", gender: "female" });
+    const xlrMale = renderStandardPortSvg({ connector: "xlr-3", gender: "male" });
+    expect(xlrFemale).toContain('width="4.4" height="5.2"');
+    expect(xlrFemale).toContain('r="1.8"');
+    expect(xlrFemale).not.toContain('r="8.4"');
+    expect(xlrMale).toContain('r="8.4"');
+    expect(xlrMale).toContain('r="1.45"');
+    expect(xlrMale).not.toContain('width="4.4" height="5.2"');
+
+    // Non-gendered connectors omit data-gender even when gender is passed
+    const rj45Svg = renderStandardPortSvg({ connector: "rj45", gender: "male" });
+    expect(rj45Svg).not.toContain("data-gender=");
+
+    // Tooltips append (Female) / (Male) for gendered connectors and omit for non-gendered connectors
+    const xlrInTip = formatPortTooltip({
+      deviceLabel: "3U Audio Mixer",
+      port: {
+        key: "mix:in-1",
+        deviceId: "mix",
+        portId: "in-1",
+        face: "rear",
+        xMm: 100,
+        yMm: 20,
+        exitDir: "out",
+        connector: "xlr-3",
+        category: "audio",
+        direction: "input",
+        signalLevel: "mic",
+        balanced: true,
+        phantomPower48v: true,
+      },
+    });
+    expect(xlrInTip).toContain("XLR-3 (Female), rear, input");
+
+    const xlrOutTip = formatPortTooltip({
+      deviceLabel: "3U Audio Mixer",
+      port: {
+        key: "mix:out-1",
+        deviceId: "mix",
+        portId: "out-1",
+        face: "rear",
+        xMm: 130,
+        yMm: 20,
+        exitDir: "out",
+        connector: "xlr-3",
+        category: "audio",
+        direction: "output",
+      },
+    });
+    expect(xlrOutTip).toContain("XLR-3 (Male), rear, output");
+
+    const dmxOutTip = formatPortTooltip({
+      deviceLabel: "DMX Node",
+      port: {
+        key: "dmx:dmx-1",
+        deviceId: "dmx",
+        portId: "dmx-1",
+        face: "rear",
+        xMm: 160,
+        yMm: 20,
+        exitDir: "out",
+        connector: "xlr-5",
+        category: "lighting",
+        direction: "output",
+        signalLevel: "dmx",
+        dmxUniverse: 1,
+      },
+    });
+    expect(dmxOutTip).toContain("XLR-5 (Female), rear, output");
+
+    const rj45Tip = formatPortTooltip({
+      deviceLabel: "Core Switch",
+      port: {
+        key: "sw:eth1",
+        deviceId: "sw",
+        portId: "eth1",
+        face: "front",
+        xMm: 80,
+        yMm: 20,
+        exitDir: "out",
+        connector: "rj45",
+        category: "data",
+      },
+    });
+    expect(rj45Tip).toContain("(RJ45, front)");
+    expect(rj45Tip).not.toContain("(Male)");
+    expect(rj45Tip).not.toContain("(Female)");
   });
 });

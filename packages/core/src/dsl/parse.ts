@@ -73,6 +73,7 @@ import type {
   PortConnector,
   PortCoord,
   PortDirection,
+  PortGender,
   PortRef,
   PortRotationDeg,
   RackEnclosureSpec,
@@ -362,6 +363,7 @@ const VALID_CONNECTORS: ReadonlySet<string> = new Set([
   "other",
 ]);
 const VALID_PORT_DIRECTIONS: ReadonlySet<string> = new Set(["input", "output", "bidirectional"]);
+const VALID_PORT_GENDERS: ReadonlySet<string> = new Set(["male", "female"]);
 const VALID_MODULE_BAY_KINDS: ReadonlySet<string> = new Set(["interface", "psu", "fan", "storage"]);
 
 interface SourcePos {
@@ -840,6 +842,21 @@ function parsePortCoords(ctx: ParseContext, seqNode: Node | undefined): PortCoor
       }
     }
 
+    const genderField = readString(ctx, item, ["gender"]);
+    let gender: PortGender | undefined;
+    if (genderField.value !== undefined) {
+      if (VALID_PORT_GENDERS.has(genderField.value)) {
+        gender = genderField.value as PortGender;
+      } else {
+        addError(
+          ctx,
+          "INVALID_PORT_GENDER",
+          `Invalid port gender '${genderField.value}'; expected 'male' or 'female'`,
+          genderField.node,
+        );
+      }
+    }
+
     const exitField = readString(ctx, item, ["exitDir", "exit_dir"]);
     let exitDir: ExitDirection | undefined;
     if (exitField.value !== undefined) {
@@ -996,6 +1013,7 @@ function parsePortCoords(ctx: ParseContext, seqNode: Node | undefined): PortCoor
         ...(connector !== undefined ? { connector } : {}),
         ...(category !== undefined ? { category } : {}),
         ...(direction !== undefined ? { direction } : {}),
+        ...(gender !== undefined ? { gender } : {}),
         ...(supportedCables !== undefined ? { supportedCables } : {}),
         ...(maxSpeedGbps !== undefined ? { maxSpeedGbps } : {}),
         ...(maxPowerWatts !== undefined ? { maxPowerWatts } : {}),
@@ -3471,6 +3489,21 @@ function parseExternalEndpoint(
     }
   }
 
+  const genderField = readString(ctx, node, ["gender"]);
+  let gender: PortGender | undefined;
+  if (genderField.value !== undefined) {
+    if (VALID_PORT_GENDERS.has(genderField.value)) {
+      gender = genderField.value as PortGender;
+    } else {
+      addError(
+        ctx,
+        "INVALID_PORT_GENDER",
+        `Invalid port gender '${genderField.value}'; expected 'male' or 'female'`,
+        genderField.node,
+      );
+    }
+  }
+
   if (label === undefined) {
     return undefined;
   }
@@ -3482,6 +3515,7 @@ function parseExternalEndpoint(
     ...(directionHint !== undefined ? { directionHint } : {}),
     ...(connector !== undefined ? { connector } : {}),
     ...(direction !== undefined ? { direction } : {}),
+    ...(gender !== undefined ? { gender } : {}),
   };
 }
 

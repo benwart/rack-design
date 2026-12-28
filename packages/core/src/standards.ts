@@ -1,7 +1,7 @@
 import type { CablePhysicalDefaults, CableType, RackWidthMm } from "./types.js";
 
 /** Current canonical Rack YAML DSL schema version (SemVer). */
-export const CURRENT_SCHEMA_VERSION = "2.1.0";
+export const CURRENT_SCHEMA_VERSION = "2.2.0";
 
 /** Alias for the latest supported Rack YAML DSL schema version. */
 export const LATEST_DSL_SCHEMA_VERSION = CURRENT_SCHEMA_VERSION;
@@ -10,7 +10,7 @@ export const LATEST_DSL_SCHEMA_VERSION = CURRENT_SCHEMA_VERSION;
 export const SUPPORTED_SCHEMA_MAJOR = 2;
 
 /** Supported Rack YAML DSL minor schema version for SUPPORTED_SCHEMA_MAJOR. */
-export const SUPPORTED_SCHEMA_MINOR = 1;
+export const SUPPORTED_SCHEMA_MINOR = 2;
 
 export interface DslVersionDescriptor {
   readonly major: number;

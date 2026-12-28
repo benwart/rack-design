@@ -477,15 +477,15 @@ devices:
 
 describe("SemVer schemaVersion parsing, validation, and multi-version dispatch", () => {
   it("exports canonical schema version constants and SUPPORTED_DSL_VERSIONS", () => {
-    expect(CURRENT_SCHEMA_VERSION).toBe("2.1.0");
-    expect(LATEST_DSL_SCHEMA_VERSION).toBe("2.1.0");
+    expect(CURRENT_SCHEMA_VERSION).toBe("2.2.0");
+    expect(LATEST_DSL_SCHEMA_VERSION).toBe("2.2.0");
     expect(SUPPORTED_SCHEMA_MAJOR).toBe(2);
-    expect(SUPPORTED_SCHEMA_MINOR).toBe(1);
+    expect(SUPPORTED_SCHEMA_MINOR).toBe(2);
     expect(SUPPORTED_DSL_VERSIONS).toHaveLength(3);
     expect(SUPPORTED_DSL_VERSIONS[0]).toEqual({
       major: 2,
-      version: "2.1.0",
-      label: "v2.1.0 (latest)",
+      version: "2.2.0",
+      label: "v2.2.0 (latest)",
       latest: true,
       path: "/dsl-reference/",
     });
@@ -565,10 +565,16 @@ describe("SemVer schemaVersion parsing, validation, and multi-version dispatch",
       parsed: { major: 2, minor: 1, patch: 0, normalized: "2.1.0" },
     });
 
-    const newerMinor = validateSchemaVersion("2.2.0");
+    expect(validateSchemaVersion("2.2.0")).toEqual({
+      ok: true,
+      version: "2.2.0",
+      parsed: { major: 2, minor: 2, patch: 0, normalized: "2.2.0" },
+    });
+
+    const newerMinor = validateSchemaVersion("2.3.0");
     expect(newerMinor.ok).toBe(true);
     if (newerMinor.ok) {
-      expect(newerMinor.version).toBe("2.2.0");
+      expect(newerMinor.version).toBe("2.3.0");
       expect(newerMinor.warning?.code).toBe("NEWER_SCHEMA_MINOR");
     }
 
@@ -580,7 +586,7 @@ describe("SemVer schemaVersion parsing, validation, and multi-version dispatch",
         expect(res.message).toContain(badMajor);
         expect(res.message).toContain("2.x");
         if (badMajor.startsWith("1.")) {
-          expect(res.message).toContain("2.1.0");
+          expect(res.message).toContain("2.2.0");
         }
       }
     }
@@ -603,7 +609,7 @@ describe("SemVer schemaVersion parsing, validation, and multi-version dispatch",
     }
   });
 
-  it("defaults silently to 2.1.0 when schemaVersion is omitted", () => {
+  it("defaults silently to 2.2.0 when schemaVersion is omitted", () => {
     const res = parseRackYaml(`
 name: Legacy Rack
 uTotal: 6
@@ -616,7 +622,7 @@ devices:
 `);
     expect(res.ok).toBe(true);
     expect(res.diagnostics).toEqual([]);
-    expect(res.spec?.schemaVersion).toBe("2.1.0");
+    expect(res.spec?.schemaVersion).toBe("2.2.0");
   });
 
   it("rejects explicit 1.0.0 and 1.1.0 with UNSUPPORTED_SCHEMA_MAJOR and migration hint", () => {
@@ -630,7 +636,7 @@ devices:
           (d) =>
             d.severity === "error" &&
             d.code === "UNSUPPORTED_SCHEMA_MAJOR" &&
-            d.message.includes("2.1.0"),
+            d.message.includes("2.2.0"),
         ),
       ).toBe(true);
     }
@@ -702,7 +708,7 @@ devices:
 
   it("emits a non-blocking NEWER_SCHEMA_MINOR warning and still renders via renderRack", () => {
     const yaml = `
-schemaVersion: "2.2.0"
+schemaVersion: "2.3.0"
 name: Future Minor Rack
 uTotal: 4
 widthMm: 600
@@ -715,7 +721,7 @@ devices:
     const rendered = renderRack(yaml);
     expect(rendered.ok).toBe(true);
     expect(rendered.svg).toContain("<svg");
-    expect(rendered.spec?.schemaVersion).toBe("2.2.0");
+    expect(rendered.spec?.schemaVersion).toBe("2.3.0");
     expect(rendered.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
     expect(
       rendered.diagnostics.some((d) => d.severity === "warning" && d.code === "NEWER_SCHEMA_MINOR"),
@@ -1971,5 +1977,135 @@ cables:
     expect(invalidFields.diagnostics.some((d) => d.code === "CONFLICTING_IN_RACK_SLACK")).toBe(
       true,
     );
+  });
+
+  it("parses v2.2.0 port gender on device, module, card, shelf, PDU, and external endpoints and rejects invalid values", () => {
+    const valid = parseRackYaml(`
+schemaVersion: "2.2.0"
+uTotal: 6
+widthMm: 800
+devices:
+  - id: mixer
+    uStart: 5
+    uHeight: 2
+    face: front
+    ports:
+      - portId: xlr-in
+        face: rear
+        connector: xlr-3
+        gender: female
+        dxMm: 80
+        dyMm: 22
+      - portId: db9-ctrl
+        face: rear
+        connector: db9
+        gender: female
+        dxMm: 140
+        dyMm: 22
+    pcieSlots:
+      - id: s1
+        height: low-profile
+        face: rear
+    cards:
+      - slot: s1
+        height: low-profile
+        ports:
+          - portId: p1
+            face: rear
+            connector: sma
+            gender: male
+    moduleBays:
+      - id: b1
+        widthMm: 40
+        face: front
+    modules:
+      - bay: b1
+        ports:
+          - portId: m1
+            face: front
+            connector: xlr-5
+            gender: male
+  - id: shelf-1
+    uStart: 1
+    uHeight: 2
+    face: front
+    shelf: {}
+    shelfItems:
+      - id: box-1
+        widthMm: 120
+        heightMm: 40
+        ports:
+          - portId: dc1
+            face: rear
+            connector: xlr-4
+            gender: male
+hardware:
+  - id: pdu-r
+    kind: pdu-0u
+    side: right
+    ports:
+      - portId: p1
+        face: rear
+        connector: powercon-true1
+        gender: female
+        ny: 0.5
+cables:
+  - id: c1
+    type: audio-xlr
+    from: mixer:xlr-in
+    to:
+      external: true
+      label: Stage Box
+      connector: xlr-3
+      gender: male
+`);
+    expect(valid.ok).toBe(true);
+    expect(valid.diagnostics).toEqual([]);
+    expect(valid.spec?.schemaVersion).toBe("2.2.0");
+    expect(valid.spec?.devices[0]?.ports?.[0]?.gender).toBe("female");
+    expect(valid.spec?.devices[0]?.ports?.[1]?.gender).toBe("female");
+    expect(valid.spec?.devices[0]?.cards?.[0]?.ports?.[0]?.gender).toBe("male");
+    expect(valid.spec?.devices[0]?.modules?.[0]?.ports?.[0]?.gender).toBe("male");
+    expect(valid.spec?.devices[1]?.shelfItems?.[0]?.ports?.[0]?.gender).toBe("male");
+    expect(valid.spec?.hardware[0]?.ports?.[0]?.gender).toBe("female");
+    const extTo = valid.spec?.cables[0]?.to;
+    expect(extTo && "external" in extTo ? extTo.gender : undefined).toBe("male");
+
+    // 2.0.0 and 2.1.0 remain accepted with 0 diagnostics
+    for (const ver of ["2.0.0", "2.1.0"]) {
+      const compat = parseRackYaml(
+        `schemaVersion: "${ver}"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
+      );
+      expect(compat.ok).toBe(true);
+      expect(compat.diagnostics).toEqual([]);
+    }
+
+    // Invalid port and external gender emit INVALID_PORT_GENDER
+    const invalid = parseRackYaml(`
+schemaVersion: "2.2.0"
+uTotal: 4
+widthMm: 600
+devices:
+  - id: d1
+    uStart: 1
+    uHeight: 1
+    ports:
+      - portId: p1
+        face: rear
+        connector: xlr-3
+        gender: plug
+cables:
+  - id: c1
+    type: audio-xlr
+    from: d1:p1
+    to:
+      external: true
+      label: Ext
+      connector: xlr-3
+      gender: socket
+`);
+    expect(invalid.ok).toBe(false);
+    const genderErrors = invalid.diagnostics.filter((d) => d.code === "INVALID_PORT_GENDER");
+    expect(genderErrors).toHaveLength(2);
   });
 });

@@ -1,15 +1,15 @@
 # DSL Reference
 
-<div class="rack-dsl-version-picker" data-dsl-version-picker data-dsl-version="2.1.0"><span>DSL Schema: <code>v2.1.0</code> (latest)</span></div>
+<div class="rack-dsl-version-picker" data-dsl-version-picker data-dsl-version="2.2.0"><span>DSL Schema: <code>v2.2.0</code> (latest)</span></div>
 
 Rack diagrams are authored inside ` ```rack ` fenced blocks in Markdown or passed directly to `renderRack(yamlSource, options)`.
 
 ## Schema Versioning (`schemaVersion`)
 
-Rack YAML documents use **Semantic Versioning (SemVer)** via top-level `schemaVersion` (aliases: `schema_version`, `version`). The current canonical schema version is `"2.1.0"`.
+Rack YAML documents use **Semantic Versioning (SemVer)** via top-level `schemaVersion` (aliases: `schema_version`, `version`). The current canonical schema version is `"2.2.0"`.
 
 ```yaml
-schemaVersion: "2.1.0"
+schemaVersion: "2.2.0"
 name: Core Lab 12U (800mm)
 model: generic-open-cabinet
 uTotal: 12
@@ -17,17 +17,17 @@ widthMm: 800
 depthMm: 1000
 ```
 
-- **Graceful Omission Fallback**: When `schemaVersion` is omitted, the parser silently defaults to `"2.1.0"` with **0 errors and 0 warnings**, while applying v2.x standardized physical port dimensions and validation.
-- **Short Form Normalization**: `"2.1"` is normalized to `"2.1.0"`, and `"2.0"` is normalized to `"2.0.0"`.
-- **Major Compatibility (`2.x`)**: Major version `2` is dispatched to the v2 parser. Explicit `1.x` documents (`"1.0.0"`, `"1.1.0"`) or other unsupported major versions fail with `UNSUPPORTED_SCHEMA_MAJOR` and a migration hint pointing to `v2.1.0` and the archived [v1.1.0 reference](dsl/v1.1.md).
-- **Minor & Patch Compatibility**: Matching and earlier minor versions on the same major (`"2.0.0"`, `"2.1.0"`) and patch releases (`"2.1.1"`) pass with **0 diagnostics**. Newer minor versions on the same major (such as `"2.2.0"`) emit a non-blocking `NEWER_SCHEMA_MINOR` warning while continuing to render.
+- **Graceful Omission Fallback**: When `schemaVersion` is omitted, the parser silently defaults to `"2.2.0"` with **0 errors and 0 warnings**, while applying v2.x standardized physical port dimensions and validation.
+- **Short Form Normalization**: `"2.2"` is normalized to `"2.2.0"`, `"2.1"` is normalized to `"2.1.0"`, and `"2.0"` is normalized to `"2.0.0"`.
+- **Major Compatibility (`2.x`)**: Major version `2` is dispatched to the v2 parser. Explicit `1.x` documents (`"1.0.0"`, `"1.1.0"`) or other unsupported major versions fail with `UNSUPPORTED_SCHEMA_MAJOR` and a migration hint pointing to `v2.2.0` and the archived [v1.1.0 reference](dsl/v1.1.md).
+- **Minor & Patch Compatibility**: Matching and earlier minor versions on the same major (`"2.0.0"`, `"2.1.0"`, `"2.2.0"`) and patch releases (`"2.2.1"`) pass with **0 diagnostics**. Newer minor versions on the same major (such as `"2.3.0"`) emit a non-blocking `NEWER_SCHEMA_MINOR` warning while continuing to render.
 - **Strict Format & Bounds**: Values must be `major.minor` or `major.minor.patch` non-negative integers (`<= 32` characters, no `v` prefix, no control characters).
 
 | Code | Severity | Meaning |
 | :--- | :--- | :--- |
-| `INVALID_SCHEMA_VERSION` | `error` | Malformed non-SemVer value (e.g. `"v2"`, `"abc"`, `"2.1.0.1"`, negative numbers, non-string/non-number, or `> 32` chars) |
+| `INVALID_SCHEMA_VERSION` | `error` | Malformed non-SemVer value (e.g. `"v2"`, `"abc"`, `"2.2.0.1"`, negative numbers, non-string/non-number, or `> 32` chars) |
 | `UNSUPPORTED_SCHEMA_MAJOR` | `error` | Breaking major schema version mismatch (e.g. `"1.0.0"`, `"1.1.0"`, or `"3.0.0"` when only `2.x` is supported) |
-| `NEWER_SCHEMA_MINOR` | `warning` | Same supported major (`2`), but minor exceeds supported minor (`2.1.x`); newer optional features may be ignored |
+| `NEWER_SCHEMA_MINOR` | `warning` | Same supported major (`2`), but minor exceeds supported minor (`2.2.x`); newer optional features may be ignored |
 
 ## Migrating from v1.x to v2.0.0
 
@@ -43,7 +43,7 @@ depthMm: 1000
 
 | Field | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `schemaVersion` | `string` | No | SemVer DSL schema version (default: `"2.1.0"`; `"2.0.0"` fully compatible; aliases: `schema_version`, `version`) |
+| `schemaVersion` | `string` | No | SemVer DSL schema version (default: `"2.2.0"`; `"2.0.0"` and `"2.1.0"` fully compatible; aliases: `schema_version`, `version`) |
 | `name` | `string` | No | Rack title rendered as `<title>` and `aria-label` |
 | `model` | `string` | No | Built-in or registered rack model slug (e.g. `generic-42u-solid-rack`, `generic-open-cabinet`) |
 | `uTotal` | `number` | Yes* | Total rack units (`1`–`60`; aliases: `u_total`, `units`, `uHeight`, `u_height`). Optional when `model` is set (inherits model default) |
@@ -358,6 +358,7 @@ Custom device ports (`devices[].ports[]`), 0U PDU ports (`hardware[].ports[]`), 
 | `connector` | — | `PortConnector` | Physical port connector type (see `PORT_STANDARDS` table below) |
 | `rotationDeg` | `rotation_deg` | `0 \| 90 \| 180 \| 270` | Optional clockwise port rotation in degrees (default `0`; swaps effective width/height at `90` / `270`; invalid values emit `INVALID_PORT_ROTATION`) |
 | `direction` | — | `"input" \| "output" \| "bidirectional"` | Optional signal or power flow direction (shown in port tooltips; invalid values emit `INVALID_PORT_DIRECTION`) |
+| `gender` | — | `"male" \| "female"` | Optional physical connector gender on gendered connectors (`v2.2.0`; overrides smart direction defaults; invalid values emit `INVALID_PORT_GENDER`) |
 | `supportedCables` | `supported_cables` | `CableType[]` | Explicit allow-list of compatible cable types for this port |
 | `maxSpeedGbps` | `max_speed_gbps` | `number` | Maximum data link speed in Gbps (e.g. `1`, `10`, `25`, `100`, `400`) |
 | `maxPowerWatts` | `max_power_watts` | `number` | Maximum electrical power rating in Watts (e.g. `750`, `1800`) |
@@ -457,12 +458,30 @@ In `v2.0.0`, all **50** `PortConnector` types share a single real-world mechanic
 - **`PORT_OVERLAP`**: Emitted when two ports on the same device face overlap their `PORT_STANDARDS` physical envelopes (`warning` by default; `error` when port centers coincide within `< 1 mm`).
 - **`PORT_OUT_OF_BOUNDS`**: Emitted (`warning`) when a port's physical envelope extends outside its host clear opening (`[15.875, 466.725] mm` for full-width 19" devices), sub-width body, module bay, PCIe bracket, shelf item, or 0U PDU chassis.
 
+#### Port Gender (`gender`) & Smart Default Inference (`v2.2.0`)
+
+Nine panel-mount connectors in `PORT_STANDARDS` exist in distinct **male** (protruding pins / inner shroud) and **female** (hollow recessed sockets + push-release latch tab on XLR / TRUE1) physical variants (`supportsGender: true`). When `gender` (`"male" | "female"`) is omitted, `resolvePortGender(...)` infers the standard-compliant gender from `direction` and signal type:
+
+| `PortConnector` | `defaultGender` | Direction Inference when `gender` is Omitted | Standard Basis |
+| :--- | :---: | :--- | :--- |
+| `xlr-3` | `female` | `input` → `female`, `output` → `male` | AES14 / Neutrik `NC3FD-L-1` vs `NC3MD-L-1` |
+| `xlr-4` | `male` | `input` → `male`, `output` → `female` | Broadcast 12V DC / Neutrik `NC4MD-L-1` vs `NC4FD-L-1` |
+| `xlr-5` | `female` | DMX (`lighting`/`dmx`): `output` → `female`, `input` → `male`; Audio/Intercom: `input` → `female`, `output` → `male` | ANSI E1.11 DMX512-A & broadcast intercom |
+| `powercon-true1` | `male` | `input` → `male`, `output` → `female` | Neutrik `NAC3MPX` inlet vs `NAC3FPX` outlet |
+| `db9` | `male` | None (use explicit `gender: female` for Sony RS-422 / DCE) | DE-9M (DTE RS-232) vs DE-9F (Sony RS-422) |
+| `db25` | `female` | None | DB-25F (AES59 / GPI-Tally) vs DB-25M |
+| `vga` | `female` | None | DE-15F (GPU/KVM/monitor) vs DE-15M |
+| `smpte-311m` | `female` | None | LEMO 3K.93C `EDW` socket (CCU) vs `PBW`/`FXW` plug |
+| `sma` | `female` | None | SMA bulkhead jack (female) vs plug / RP-SMA (male) |
+
+Resolved port `<g>` elements emit `data-gender="male" | "female"`, and hover tooltips append `(Female)` / `(Male)` for gendered connectors. Non-gendered connectors (`supportsGender: false`, e.g. `rj45`, `sfp+`, `c13`/`c14`) omit `data-gender` and tooltip parentheticals.
+
 #### Library Export Contract (`@rack-design/core/port-standards` & `ports.json`)
 
 Downstream hardware libraries (such as `rack-design-library`) and custom tooling can consume the exact same physical port specification via TypeScript subpath exports or the deterministic JSON artifact:
 
-- **TypeScript subpath**: `import { PORT_STANDARDS, getPortStandard, getPortEffectiveDimensions } from "@rack-design/core/port-standards"` (also re-exported from `@rack-design/core`, alongside `renderStandardPortSvg(options)` for standalone mm-scale SVG connector primitives).
-- **Machine-readable JSON**: `packages/core/standards/ports.json` (published via package export `@rack-design/core/standards/ports.json`), containing `{ schemaVersion: "2.0.0", unit: "mm", connectors: { ... } }` generated deterministically during `make build` and parity-tested against `PORT_STANDARDS`.
+- **TypeScript subpath**: `import { PORT_STANDARDS, getPortStandard, getPortEffectiveDimensions, resolvePortGender } from "@rack-design/core/port-standards"` (also re-exported from `@rack-design/core`, alongside `renderStandardPortSvg(options)` for standalone mm-scale SVG connector primitives).
+- **Machine-readable JSON**: `packages/core/standards/ports.json` (published via package export `@rack-design/core/standards/ports.json`), containing `{ schemaVersion: "2.2.0", unit: "mm", connectors: { ... } }` generated deterministically during `make build` and parity-tested against `PORT_STANDARDS`.
 - **Faceplate decorations around standard ports**: Device chassis frames, vents, silkscreen labels, status LEDs, port-group borders, drive bays, and BYO raster faceplates (`imageHref` / `rearImageHref`) remain fully decoupled and render in layers **underneath** standard port SVG groups (`<g data-port-id="...">`). Transparent port hit targets always match `getPortEffectiveDimensions(connector, rotationDeg)` so decorations stay crisp outside the exact physical port footprint without ever shrinking or rescaling ports.
 
 ## Cable Lengths, Service Loops, Slack & External Runs

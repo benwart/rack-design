@@ -1,5 +1,15 @@
-import { getPortEffectiveDimensions, getPortStandard } from "../port-standards.js";
-import type { CableAdapterSpec, PortConnector, PortRotationDeg, ResolvedPort } from "../types.js";
+import {
+  getPortEffectiveDimensions,
+  getPortStandard,
+  resolvePortGender,
+} from "../port-standards.js";
+import type {
+  CableAdapterSpec,
+  PortConnector,
+  PortGender,
+  PortRotationDeg,
+  ResolvedPort,
+} from "../types.js";
 import { escapeXml, fmtNum, sanitizeSvgId, svgEl } from "./svg-escape.js";
 
 export interface PortConnectionInfo {
@@ -15,6 +25,7 @@ export interface RenderStandardPortSvgOptions {
   readonly cxMm?: number;
   readonly cyMm?: number;
   readonly rotationDeg?: PortRotationDeg;
+  readonly gender?: PortGender;
   readonly stroke?: string;
   readonly fill?: string;
   readonly standalone?: boolean;
@@ -28,6 +39,13 @@ function normalizeRotationDeg(rotationDeg?: PortRotationDeg): PortRotationDeg {
     return rotationDeg;
   }
   return 0;
+}
+
+function normalizePortGender(gender?: PortGender): PortGender | undefined {
+  if (gender === "male" || gender === "female") {
+    return gender;
+  }
+  return undefined;
 }
 
 const CONNECTOR_LABELS: Readonly<Record<PortConnector, string>> = {
@@ -182,9 +200,13 @@ export function formatPortTooltip(params: {
   readonly connection?: PortConnectionInfo;
 }): string {
   const connector: PortConnector = params.port.connector ?? "rj45";
+  const resolvedGender = resolvePortGender({ ...params.port, connector });
+  const connectorLabel = resolvedGender
+    ? `${formatConnectorLabel(connector)} (${resolvedGender === "female" ? "Female" : "Male"})`
+    : formatConnectorLabel(connector);
   const headDetails = params.port.direction
-    ? `${formatConnectorLabel(connector)}, ${params.port.face}, ${params.port.direction}`
-    : `${formatConnectorLabel(connector)}, ${params.port.face}`;
+    ? `${connectorLabel}, ${params.port.face}, ${params.port.direction}`
+    : `${connectorLabel}, ${params.port.face}`;
   const parts: string[] = [`${params.deviceLabel} \u2014 ${params.port.portId} (${headDetails})`];
   const specs = formatPortSpecs(params.port);
   if (specs) {
@@ -493,8 +515,9 @@ function renderVgaShape(
   cutoutW: number,
   stroke: string,
   fill: string,
+  gender: PortGender = "female",
 ): string {
-  // DE-15 D-sub (30.8 x 12.55 mm) with 20.5 mm trapezoid shell + 3 high-density pin rows
+  // DE-15 D-sub (30.8 x 12.55 mm) with 20.5 mm trapezoid shell + 3 staggered rows of 5 contacts (2.6 mm pitch)
   const shTop = cutoutW / 2;
   const shBot = shTop - 1.6;
   const shH = (h - 2.8) / 2;
@@ -504,6 +527,25 @@ function renderVgaShape(
     `${fmtNum(cx + shBot)},${fmtNum(cy + shH)}`,
     `${fmtNum(cx - shBot)},${fmtNum(cy + shH)}`,
   ].join(" ");
+  const isFemale = gender === "female";
+  const outerRowOffsets = [-5.2, -2.6, 0, 2.6, 5.2];
+  const midRowOffsets = [-4.55, -1.95, 0.65, 3.25, 5.85];
+  const renderPin = (dx: number, dy: number): string =>
+    isFemale
+      ? svgEl("circle", {
+          cx: fmtNum(cx + dx),
+          cy: fmtNum(cy + dy),
+          r: 0.6,
+          fill,
+          stroke,
+          "stroke-width": 0.55,
+        })
+      : svgEl("circle", {
+          cx: fmtNum(cx + dx),
+          cy: fmtNum(cy + dy),
+          r: 0.5,
+          fill: stroke,
+        });
   return [
     renderDSubFlange(cx, cy, w, h, stroke, fill),
     svgEl("polygon", {
@@ -513,33 +555,9 @@ function renderVgaShape(
       "stroke-width": 1.0,
       "stroke-linejoin": "round",
     }),
-    svgEl("line", {
-      x1: fmtNum(cx - shBot + 2.0),
-      y1: fmtNum(cy - 2.1),
-      x2: fmtNum(cx + shBot - 2.0),
-      y2: fmtNum(cy - 2.1),
-      stroke,
-      "stroke-width": 0.9,
-      "stroke-dasharray": "1.0 1.4",
-    }),
-    svgEl("line", {
-      x1: fmtNum(cx - shBot + 2.4),
-      y1: fmtNum(cy),
-      x2: fmtNum(cx + shBot - 2.4),
-      y2: fmtNum(cy),
-      stroke,
-      "stroke-width": 0.9,
-      "stroke-dasharray": "1.0 1.4",
-    }),
-    svgEl("line", {
-      x1: fmtNum(cx - shBot + 2.0),
-      y1: fmtNum(cy + 2.1),
-      x2: fmtNum(cx + shBot - 2.0),
-      y2: fmtNum(cy + 2.1),
-      stroke,
-      "stroke-width": 0.9,
-      "stroke-dasharray": "1.0 1.4",
-    }),
+    ...outerRowOffsets.map((dx) => renderPin(dx, -2.1)),
+    ...midRowOffsets.map((dx) => renderPin(dx, 0)),
+    ...outerRowOffsets.map((dx) => renderPin(dx, 2.1)),
   ].join("");
 }
 
@@ -551,8 +569,9 @@ function renderDb9Shape(
   cutoutW: number,
   stroke: string,
   fill: string,
+  gender: PortGender = "male",
 ): string {
-  // DE-9 2-row 9-pin D-sub (30.8 x 12.55 mm): 5 top + 4 bottom pins + mounting thumbscrews
+  // DE-9 2-row 9-pin D-sub (30.8 x 12.55 mm): 5 top + 4 bottom pins/sockets + mounting thumbscrews
   const shTop = cutoutW / 2;
   const shBot = shTop - 1.6;
   const shH = (h - 2.8) / 2;
@@ -562,8 +581,25 @@ function renderDb9Shape(
     `${fmtNum(cx + shBot)},${fmtNum(cy + shH)}`,
     `${fmtNum(cx - shBot)},${fmtNum(cy + shH)}`,
   ].join(" ");
+  const isFemale = gender === "female";
   const topRowOffsets = [-5.4, -2.7, 0, 2.7, 5.4];
   const bottomRowOffsets = [-4.05, -1.35, 1.35, 4.05];
+  const renderContact = (dx: number, dy: number): string =>
+    isFemale
+      ? svgEl("circle", {
+          cx: fmtNum(cx + dx),
+          cy: fmtNum(cy + dy),
+          r: 0.8,
+          fill,
+          stroke,
+          "stroke-width": 0.65,
+        })
+      : svgEl("circle", {
+          cx: fmtNum(cx + dx),
+          cy: fmtNum(cy + dy),
+          r: 0.65,
+          fill: stroke,
+        });
   return [
     renderDSubFlange(cx, cy, w, h, stroke, fill),
     svgEl("polygon", {
@@ -573,22 +609,8 @@ function renderDb9Shape(
       "stroke-width": 1.0,
       "stroke-linejoin": "round",
     }),
-    ...topRowOffsets.map((dx) =>
-      svgEl("circle", {
-        cx: fmtNum(cx + dx),
-        cy: fmtNum(cy - 1.6),
-        r: 0.65,
-        fill: stroke,
-      }),
-    ),
-    ...bottomRowOffsets.map((dx) =>
-      svgEl("circle", {
-        cx: fmtNum(cx + dx),
-        cy: fmtNum(cy + 1.6),
-        r: 0.65,
-        fill: stroke,
-      }),
-    ),
+    ...topRowOffsets.map((dx) => renderContact(dx, -1.6)),
+    ...bottomRowOffsets.map((dx) => renderContact(dx, 1.6)),
   ].join("");
 }
 
@@ -1425,14 +1447,37 @@ function renderDcTerminalShape(
   ].join("");
 }
 
-function renderSmaShape(cx: number, cy: number, w: number, stroke: string, fill: string): string {
-  // RF SMA bulkhead hex nut (Ø9.5 mm, cutout Ø6.5 mm)
+function renderSmaShape(
+  cx: number,
+  cy: number,
+  w: number,
+  stroke: string,
+  fill: string,
+  gender: PortGender = "female",
+): string {
+  // RF SMA bulkhead hex nut (Ø9.5 mm, cutout Ø6.5 mm): female jack (hollow socket) vs male plug (solid pin)
   const r = w / 2;
   const hexPoints: string[] = [];
   for (let i = 0; i < 6; i++) {
     const angle = (Math.PI / 3) * i;
     hexPoints.push(`${fmtNum(cx + r * Math.cos(angle))},${fmtNum(cy + r * Math.sin(angle))}`);
   }
+  const centerContact =
+    gender === "female"
+      ? svgEl("circle", {
+          cx: fmtNum(cx),
+          cy: fmtNum(cy),
+          r: 1.15,
+          fill,
+          stroke,
+          "stroke-width": 0.8,
+        })
+      : svgEl("circle", {
+          cx: fmtNum(cx),
+          cy: fmtNum(cy),
+          r: 1.05,
+          fill: stroke,
+        });
   return [
     svgEl("polygon", {
       points: hexPoints.join(" "),
@@ -1449,12 +1494,7 @@ function renderSmaShape(cx: number, cy: number, w: number, stroke: string, fill:
       stroke,
       "stroke-width": 0.8,
     }),
-    svgEl("circle", {
-      cx: fmtNum(cx),
-      cy: fmtNum(cy),
-      r: 0.95,
-      fill: stroke,
-    }),
+    centerContact,
   ].join("");
 }
 
@@ -1660,10 +1700,61 @@ function renderSmpte311mShape(
   cutoutDiameterMm: number,
   stroke: string,
   fill: string,
+  gender: PortGender = "female",
 ): string {
   // SMPTE 311M hybrid camera fiber (34.0 x 34.0 mm LEMO flange, Ø22.2 mm barrel)
   const screw = w / 2 - 4.0;
   const barrelR = cutoutDiameterMm / 2;
+  const isFemale = gender === "female";
+  const contacts = isFemale
+    ? [
+        svgEl("circle", {
+          cx: fmtNum(cx - 3.6),
+          cy: fmtNum(cy - 3.0),
+          r: 1.8,
+          fill,
+          stroke,
+          "stroke-width": 0.95,
+        }),
+        svgEl("circle", {
+          cx: fmtNum(cx + 3.6),
+          cy: fmtNum(cy - 3.0),
+          r: 1.8,
+          fill,
+          stroke,
+          "stroke-width": 0.95,
+        }),
+        svgEl("circle", {
+          cx: fmtNum(cx - 3.4),
+          cy: fmtNum(cy + 3.8),
+          r: 1.5,
+          fill,
+          stroke,
+          "stroke-width": 0.9,
+        }),
+        svgEl("circle", {
+          cx: fmtNum(cx + 3.4),
+          cy: fmtNum(cy + 3.8),
+          r: 1.5,
+          fill,
+          stroke,
+          "stroke-width": 0.9,
+        }),
+      ]
+    : [
+        svgEl("circle", {
+          cx: fmtNum(cx),
+          cy: fmtNum(cy),
+          r: 8.6,
+          fill: "none",
+          stroke,
+          "stroke-width": 0.75,
+        }),
+        svgEl("circle", { cx: fmtNum(cx - 3.6), cy: fmtNum(cy - 3.0), r: 1.7, fill: stroke }),
+        svgEl("circle", { cx: fmtNum(cx + 3.6), cy: fmtNum(cy - 3.0), r: 1.7, fill: stroke }),
+        svgEl("circle", { cx: fmtNum(cx - 3.4), cy: fmtNum(cy + 3.8), r: 1.4, fill: stroke }),
+        svgEl("circle", { cx: fmtNum(cx + 3.4), cy: fmtNum(cy + 3.8), r: 1.4, fill: stroke }),
+      ];
   return [
     svgEl("rect", {
       x: fmtNum(cx - w / 2),
@@ -1715,24 +1806,7 @@ function renderSmpte311mShape(
       stroke,
       "stroke-width": 1.05,
     }),
-    svgEl("circle", { cx: fmtNum(cx - 3.6), cy: fmtNum(cy - 3.0), r: 1.8, fill: stroke }),
-    svgEl("circle", { cx: fmtNum(cx + 3.6), cy: fmtNum(cy - 3.0), r: 1.8, fill: stroke }),
-    svgEl("circle", {
-      cx: fmtNum(cx - 3.4),
-      cy: fmtNum(cy + 3.8),
-      r: 1.5,
-      fill: "none",
-      stroke,
-      "stroke-width": 0.9,
-    }),
-    svgEl("circle", {
-      cx: fmtNum(cx + 3.4),
-      cy: fmtNum(cy + 3.8),
-      r: 1.5,
-      fill: "none",
-      stroke,
-      "stroke-width": 0.9,
-    }),
+    ...contacts,
   ].join("");
 }
 
@@ -1778,6 +1852,18 @@ function renderOpticalConShape(
   ].join("");
 }
 
+function renderDSeriesReleaseLatch(cx: number, cy: number, stroke: string): string {
+  // Upper-right push-release latch tab on female Neutrik D-series (clears diagonal screws)
+  return svgEl("rect", {
+    x: fmtNum(cx + 4.8),
+    y: fmtNum(cy - 13.6),
+    width: 4.4,
+    height: 5.2,
+    rx: 0.9,
+    fill: stroke,
+  });
+}
+
 function renderXlr3Shape(
   cx: number,
   cy: number,
@@ -1785,10 +1871,18 @@ function renderXlr3Shape(
   h: number,
   stroke: string,
   fill: string,
+  gender: PortGender = "female",
 ): string {
-  // 3-pin XLR Neutrik D-series (26.0 x 31.0 mm) with circular shell, top keyway, and 3 pins
+  // 3-pin XLR Neutrik D-series (26.0 x 31.0 mm): female (latch + hollow sockets) vs male (inner shroud + solid pins)
+  const isFemale = gender === "female";
+  const pinCoords: ReadonlyArray<readonly [number, number]> = [
+    [-4.2, -1.6],
+    [4.2, -1.6],
+    [0, 4.4],
+  ];
   return [
     renderDSeriesFlange(cx, cy, w, h, stroke, fill),
+    ...(isFemale ? [renderDSeriesReleaseLatch(cx, cy, stroke)] : []),
     svgEl("circle", {
       cx: fmtNum(cx),
       cy: fmtNum(cy),
@@ -1797,16 +1891,42 @@ function renderXlr3Shape(
       stroke,
       "stroke-width": 1.05,
     }),
+    ...(!isFemale
+      ? [
+          svgEl("circle", {
+            cx: fmtNum(cx),
+            cy: fmtNum(cy),
+            r: 8.4,
+            fill: "none",
+            stroke,
+            "stroke-width": 0.7,
+          }),
+        ]
+      : []),
     svgEl("rect", {
-      x: fmtNum(cx - 2.0),
+      x: fmtNum(cx - 1.8),
       y: fmtNum(cy - 10.8),
-      width: 4.0,
-      height: 2.2,
+      width: 3.6,
+      height: 2.0,
       fill: stroke,
     }),
-    svgEl("circle", { cx: fmtNum(cx - 4.2), cy: fmtNum(cy - 1.6), r: 1.5, fill: stroke }),
-    svgEl("circle", { cx: fmtNum(cx + 4.2), cy: fmtNum(cy - 1.6), r: 1.5, fill: stroke }),
-    svgEl("circle", { cx: fmtNum(cx), cy: fmtNum(cy + 4.4), r: 1.5, fill: stroke }),
+    ...pinCoords.map(([dx, dy]) =>
+      isFemale
+        ? svgEl("circle", {
+            cx: fmtNum(cx + dx),
+            cy: fmtNum(cy + dy),
+            r: 1.8,
+            fill,
+            stroke,
+            "stroke-width": 1.0,
+          })
+        : svgEl("circle", {
+            cx: fmtNum(cx + dx),
+            cy: fmtNum(cy + dy),
+            r: 1.45,
+            fill: stroke,
+          }),
+    ),
   ].join("");
 }
 
@@ -1817,8 +1937,10 @@ function renderXlr4Shape(
   h: number,
   stroke: string,
   fill: string,
+  gender: PortGender = "male",
 ): string {
-  // 4-pin broadcast DC XLR Neutrik D-series (26.0 x 31.0 mm) with 4 radial pins
+  // 4-pin broadcast DC XLR Neutrik D-series (26.0 x 31.0 mm): male (shroud + solid pins) vs female (latch + hollow sockets)
+  const isFemale = gender === "female";
   const pins: ReadonlyArray<readonly [number, number]> = [
     [-4.4, -2.0],
     [4.4, -2.0],
@@ -1827,6 +1949,7 @@ function renderXlr4Shape(
   ];
   return [
     renderDSeriesFlange(cx, cy, w, h, stroke, fill),
+    ...(isFemale ? [renderDSeriesReleaseLatch(cx, cy, stroke)] : []),
     svgEl("circle", {
       cx: fmtNum(cx),
       cy: fmtNum(cy),
@@ -1835,20 +1958,41 @@ function renderXlr4Shape(
       stroke,
       "stroke-width": 1.05,
     }),
+    ...(!isFemale
+      ? [
+          svgEl("circle", {
+            cx: fmtNum(cx),
+            cy: fmtNum(cy),
+            r: 8.4,
+            fill: "none",
+            stroke,
+            "stroke-width": 0.7,
+          }),
+        ]
+      : []),
     svgEl("rect", {
-      x: fmtNum(cx - 2.0),
+      x: fmtNum(cx - 1.8),
       y: fmtNum(cy - 10.8),
-      width: 4.0,
-      height: 2.2,
+      width: 3.6,
+      height: 2.0,
       fill: stroke,
     }),
     ...pins.map(([dx, dy]) =>
-      svgEl("circle", {
-        cx: fmtNum(cx + dx),
-        cy: fmtNum(cy + dy),
-        r: 1.35,
-        fill: stroke,
-      }),
+      isFemale
+        ? svgEl("circle", {
+            cx: fmtNum(cx + dx),
+            cy: fmtNum(cy + dy),
+            r: 1.55,
+            fill,
+            stroke,
+            "stroke-width": 0.95,
+          })
+        : svgEl("circle", {
+            cx: fmtNum(cx + dx),
+            cy: fmtNum(cy + dy),
+            r: 1.3,
+            fill: stroke,
+          }),
     ),
   ].join("");
 }
@@ -1860,12 +2004,15 @@ function renderXlr5Shape(
   h: number,
   stroke: string,
   fill: string,
+  gender: PortGender = "female",
 ): string {
-  // 5-pin DMX XLR Neutrik D-series (26.0 x 31.0 mm) with 5 pins in lower arc
+  // 5-pin DMX / intercom XLR Neutrik D-series (26.0 x 31.0 mm): female (latch + hollow sockets) vs male (shroud + solid pins)
+  const isFemale = gender === "female";
   const pinAngles = [165, 130, 90, 50, 15];
   const pinR = 5.4;
   return [
     renderDSeriesFlange(cx, cy, w, h, stroke, fill),
+    ...(isFemale ? [renderDSeriesReleaseLatch(cx, cy, stroke)] : []),
     svgEl("circle", {
       cx: fmtNum(cx),
       cy: fmtNum(cy),
@@ -1874,21 +2021,44 @@ function renderXlr5Shape(
       stroke,
       "stroke-width": 1.05,
     }),
+    ...(!isFemale
+      ? [
+          svgEl("circle", {
+            cx: fmtNum(cx),
+            cy: fmtNum(cy),
+            r: 8.4,
+            fill: "none",
+            stroke,
+            "stroke-width": 0.7,
+          }),
+        ]
+      : []),
     svgEl("rect", {
-      x: fmtNum(cx - 2.0),
+      x: fmtNum(cx - 1.8),
       y: fmtNum(cy - 10.8),
-      width: 4.0,
-      height: 2.2,
+      width: 3.6,
+      height: 2.0,
       fill: stroke,
     }),
     ...pinAngles.map((deg) => {
       const rad = (deg * Math.PI) / 180;
-      return svgEl("circle", {
-        cx: fmtNum(cx + pinR * Math.cos(rad)),
-        cy: fmtNum(cy + pinR * Math.sin(rad) - 0.4),
-        r: 1.15,
-        fill: stroke,
-      });
+      const px = fmtNum(cx + pinR * Math.cos(rad));
+      const py = fmtNum(cy + pinR * Math.sin(rad) - 0.4);
+      return isFemale
+        ? svgEl("circle", {
+            cx: px,
+            cy: py,
+            r: 1.3,
+            fill,
+            stroke,
+            "stroke-width": 0.85,
+          })
+        : svgEl("circle", {
+            cx: px,
+            cy: py,
+            r: 1.1,
+            fill: stroke,
+          });
     }),
   ].join("");
 }
@@ -2082,6 +2252,13 @@ function renderSpeakonShape(
   ].join("");
 }
 
+const DB25_TOP_OFFSETS: readonly number[] = [
+  -16.5, -13.75, -11.0, -8.25, -5.5, -2.75, 0, 2.75, 5.5, 8.25, 11.0, 13.75, 16.5,
+];
+const DB25_BOTTOM_OFFSETS: readonly number[] = [
+  -15.125, -12.375, -9.625, -6.875, -4.125, -1.375, 1.375, 4.125, 6.875, 9.625, 12.375, 15.125,
+];
+
 function renderDb25Shape(
   cx: number,
   cy: number,
@@ -2090,8 +2267,9 @@ function renderDb25Shape(
   cutoutW: number,
   stroke: string,
   fill: string,
+  gender: PortGender = "female",
 ): string {
-  // DB25 2-row D-sub (53.05 x 12.55 mm) with 41.3 mm trapezoid shell + mounting thumbscrews
+  // DB25 2-row D-sub (53.05 x 12.55 mm) with 41.3 mm trapezoid shell + 13 top / 12 bottom contacts (2.75 mm pitch)
   const shTop = cutoutW / 2;
   const shBot = shTop - 1.8;
   const shH = (h - 2.8) / 2;
@@ -2101,6 +2279,23 @@ function renderDb25Shape(
     `${fmtNum(cx + shBot)},${fmtNum(cy + shH)}`,
     `${fmtNum(cx - shBot)},${fmtNum(cy + shH)}`,
   ].join(" ");
+  const isFemale = gender === "female";
+  const renderContact = (dx: number, dy: number): string =>
+    isFemale
+      ? svgEl("circle", {
+          cx: fmtNum(cx + dx),
+          cy: fmtNum(cy + dy),
+          r: 0.7,
+          fill,
+          stroke,
+          "stroke-width": 0.6,
+        })
+      : svgEl("circle", {
+          cx: fmtNum(cx + dx),
+          cy: fmtNum(cy + dy),
+          r: 0.55,
+          fill: stroke,
+        });
   return [
     renderDSubFlange(cx, cy, w, h, stroke, fill),
     svgEl("polygon", {
@@ -2110,24 +2305,8 @@ function renderDb25Shape(
       "stroke-width": 1.0,
       "stroke-linejoin": "round",
     }),
-    svgEl("line", {
-      x1: fmtNum(cx - shBot + 2.4),
-      y1: fmtNum(cy - 1.6),
-      x2: fmtNum(cx + shBot - 2.4),
-      y2: fmtNum(cy - 1.6),
-      stroke,
-      "stroke-width": 0.95,
-      "stroke-dasharray": "1.1 1.6",
-    }),
-    svgEl("line", {
-      x1: fmtNum(cx - shBot + 3.2),
-      y1: fmtNum(cy + 1.6),
-      x2: fmtNum(cx + shBot - 3.2),
-      y2: fmtNum(cy + 1.6),
-      stroke,
-      "stroke-width": 0.95,
-      "stroke-dasharray": "1.1 1.6",
-    }),
+    ...DB25_TOP_OFFSETS.map((dx) => renderContact(dx, -1.6)),
+    ...DB25_BOTTOM_OFFSETS.map((dx) => renderContact(dx, 1.6)),
   ].join("");
 }
 
@@ -2291,10 +2470,18 @@ function renderPowerConTrue1Shape(
   h: number,
   stroke: string,
   fill: string,
+  gender: PortGender = "male",
 ): string {
-  // Neutrik powerCON TRUE1 D-series (26.0 x 31.0 mm): rounded IP65 shroud + 3 heavy blade slots
+  // Neutrik powerCON TRUE1 D-series (26.0 x 31.0 mm): male NAC3MPX (solid blades) vs female NAC3FPX (hollow slots + release latch)
+  const isFemale = gender === "female";
+  const blades: ReadonlyArray<readonly [number, number, number, number]> = [
+    [-1.1, -5.6, 2.2, 4.4],
+    [-6.0, 2.1, 4.4, 2.2],
+    [1.6, 2.1, 4.4, 2.2],
+  ];
   return [
     renderDSeriesFlange(cx, cy, w, h, stroke, fill),
+    ...(isFemale ? [renderDSeriesReleaseLatch(cx, cy, stroke)] : []),
     svgEl("rect", {
       x: fmtNum(cx - 9.5),
       y: fmtNum(cy - 8.5),
@@ -2305,33 +2492,27 @@ function renderPowerConTrue1Shape(
       stroke,
       "stroke-width": 1.05,
     }),
-    svgEl("line", {
-      x1: fmtNum(cx),
-      y1: fmtNum(cy - 5.4),
-      x2: fmtNum(cx),
-      y2: fmtNum(cy - 1.2),
-      stroke,
-      "stroke-width": 1.1,
-      "stroke-linecap": "round",
-    }),
-    svgEl("line", {
-      x1: fmtNum(cx - 5.6),
-      y1: fmtNum(cy + 3.2),
-      x2: fmtNum(cx - 1.4),
-      y2: fmtNum(cy + 3.2),
-      stroke,
-      "stroke-width": 1.1,
-      "stroke-linecap": "round",
-    }),
-    svgEl("line", {
-      x1: fmtNum(cx + 1.4),
-      y1: fmtNum(cy + 3.2),
-      x2: fmtNum(cx + 5.6),
-      y2: fmtNum(cy + 3.2),
-      stroke,
-      "stroke-width": 1.1,
-      "stroke-linecap": "round",
-    }),
+    ...blades.map(([dx, dy, bw, bh]) =>
+      isFemale
+        ? svgEl("rect", {
+            x: fmtNum(cx + dx),
+            y: fmtNum(cy + dy),
+            width: fmtNum(bw),
+            height: fmtNum(bh),
+            rx: 0.4,
+            fill,
+            stroke,
+            "stroke-width": 0.9,
+          })
+        : svgEl("rect", {
+            x: fmtNum(cx + dx),
+            y: fmtNum(cy + dy),
+            width: fmtNum(bw),
+            height: fmtNum(bh),
+            rx: 0.4,
+            fill: stroke,
+          }),
+    ),
   ].join("");
 }
 
@@ -2341,6 +2522,7 @@ function renderConnectorGeometry(
   cy: number,
   stroke: string,
   fill: string,
+  gender?: PortGender,
 ): string {
   const spec = getPortStandard(connector);
   const w = spec.widthMm;
@@ -2371,15 +2553,51 @@ function renderConnectorGeometry(
     case "displayport":
       return renderDisplayPortShape(cx, cy, w, h, stroke, fill);
     case "smpte-311m":
-      return renderSmpte311mShape(cx, cy, w, h, spec.cutoutDiameterMm ?? 22.2, stroke, fill);
+      return renderSmpte311mShape(
+        cx,
+        cy,
+        w,
+        h,
+        spec.cutoutDiameterMm ?? 22.2,
+        stroke,
+        fill,
+        gender ?? spec.defaultGender,
+      );
     case "opticalcon":
       return renderOpticalConShape(cx, cy, w, h, stroke, fill);
     case "vga":
-      return renderVgaShape(cx, cy, w, h, spec.cutoutWidthMm ?? 20.5, stroke, fill);
+      return renderVgaShape(
+        cx,
+        cy,
+        w,
+        h,
+        spec.cutoutWidthMm ?? 20.5,
+        stroke,
+        fill,
+        gender ?? spec.defaultGender,
+      );
     case "db9":
-      return renderDb9Shape(cx, cy, w, h, spec.cutoutWidthMm ?? 20.5, stroke, fill);
+      return renderDb9Shape(
+        cx,
+        cy,
+        w,
+        h,
+        spec.cutoutWidthMm ?? 20.5,
+        stroke,
+        fill,
+        gender ?? spec.defaultGender,
+      );
     case "db25":
-      return renderDb25Shape(cx, cy, w, h, spec.cutoutWidthMm ?? 41.3, stroke, fill);
+      return renderDb25Shape(
+        cx,
+        cy,
+        w,
+        h,
+        spec.cutoutWidthMm ?? 41.3,
+        stroke,
+        fill,
+        gender ?? spec.defaultGender,
+      );
     case "usb-a":
       return renderUsbAShape(cx, cy, w, h, stroke, fill);
     case "usb-c":
@@ -2389,11 +2607,11 @@ function renderConnectorGeometry(
     case "mini-sas":
       return renderMiniSasShape(cx, cy, w, h, stroke, fill);
     case "xlr-3":
-      return renderXlr3Shape(cx, cy, w, h, stroke, fill);
+      return renderXlr3Shape(cx, cy, w, h, stroke, fill, gender ?? spec.defaultGender);
     case "xlr-4":
-      return renderXlr4Shape(cx, cy, w, h, stroke, fill);
+      return renderXlr4Shape(cx, cy, w, h, stroke, fill, gender ?? spec.defaultGender);
     case "xlr-5":
-      return renderXlr5Shape(cx, cy, w, h, stroke, fill);
+      return renderXlr5Shape(cx, cy, w, h, stroke, fill, gender ?? spec.defaultGender);
     case "trs":
       return renderTrsShape(cx, cy, w, stroke, fill);
     case "trs-3-5":
@@ -2411,7 +2629,7 @@ function renderConnectorGeometry(
     case "powercon-20a":
       return renderPowerCon20aShape(cx, cy, w, h, stroke, fill);
     case "powercon-true1":
-      return renderPowerConTrue1Shape(cx, cy, w, h, stroke, fill);
+      return renderPowerConTrue1Shape(cx, cy, w, h, stroke, fill, gender ?? spec.defaultGender);
     case "c8":
       return renderIecC8Shape(cx, cy, w, h, stroke, fill);
     case "c13":
@@ -2433,7 +2651,7 @@ function renderConnectorGeometry(
     case "dc-terminal":
       return renderDcTerminalShape(cx, cy, w, h, stroke, fill);
     case "sma":
-      return renderSmaShape(cx, cy, w, stroke, fill);
+      return renderSmaShape(cx, cy, w, stroke, fill, gender ?? spec.defaultGender);
     case "bnc":
       return renderBncShape(cx, cy, w, stroke, fill);
     case "micro-bnc":
@@ -2461,8 +2679,9 @@ function renderRotatedConnectorGeometry(
   rotationDeg: PortRotationDeg,
   stroke: string,
   fill: string,
+  gender?: PortGender,
 ): string {
-  const geom = renderConnectorGeometry(connector, cx, cy, stroke, fill);
+  const geom = renderConnectorGeometry(connector, cx, cy, stroke, fill, gender);
   if (rotationDeg === 0) {
     return geom;
   }
@@ -2484,16 +2703,30 @@ export function renderStandardPortSvg(options: RenderStandardPortSvgOptions): st
   const cx = options.cxMm ?? 0;
   const cy = options.cyMm ?? 0;
   const rotationDeg = normalizeRotationDeg(options.rotationDeg);
+  const explicitGender = normalizePortGender(options.gender);
+  const resolvedGender = resolvePortGender({
+    connector,
+    ...(explicitGender !== undefined ? { gender: explicitGender } : {}),
+  });
   const stroke = options.stroke ?? "var(--rack-port-stroke)";
   const fill = options.fill ?? "var(--rack-port-fill)";
   const dims = getPortEffectiveDimensions(connector, rotationDeg);
-  const inner = renderRotatedConnectorGeometry(connector, cx, cy, rotationDeg, stroke, fill);
+  const inner = renderRotatedConnectorGeometry(
+    connector,
+    cx,
+    cy,
+    rotationDeg,
+    stroke,
+    fill,
+    resolvedGender,
+  );
   const groupAttrs: Record<string, string | number | undefined> = {
     id: options.id ? sanitizeSvgId(options.id) : undefined,
     "data-connector": connector,
     "data-width-mm": fmtNum(dims.widthMm),
     "data-height-mm": fmtNum(dims.heightMm),
     "data-rotation-deg": rotationDeg !== 0 ? rotationDeg : undefined,
+    "data-gender": resolvedGender,
   };
 
   if (options.standalone) {
@@ -2521,6 +2754,7 @@ export function renderStandardPortSvg(options: RenderStandardPortSvgOptions): st
 export function renderPortIcon(port: ResolvedPort, tooltipText: string): string {
   const connector: PortConnector = port.connector ?? "rj45";
   const rotationDeg = normalizeRotationDeg(port.rotationDeg);
+  const resolvedGender = resolvePortGender({ ...port, connector });
   const stroke = portStrokeColor(port);
   const dims = getPortEffectiveDimensions(connector, rotationDeg);
   const hitRect = svgEl("rect", {
@@ -2540,15 +2774,17 @@ export function renderPortIcon(port: ResolvedPort, tooltipText: string): string 
       "data-port-cx": fmtNum(port.xMm),
       "data-port-cy": fmtNum(port.yMm),
       "data-rotation-deg": rotationDeg !== 0 ? rotationDeg : undefined,
+      "data-gender": resolvedGender,
       "data-tooltip": tooltipText,
     },
-    `${renderRotatedConnectorGeometry(connector, port.xMm, port.yMm, rotationDeg, stroke, "var(--rack-port-fill)")}${hitRect}${svgEl("title", {}, escapeXml(tooltipText))}`,
+    `${renderRotatedConnectorGeometry(connector, port.xMm, port.yMm, rotationDeg, stroke, "var(--rack-port-fill)", resolvedGender)}${hitRect}${svgEl("title", {}, escapeXml(tooltipText))}`,
   );
 }
 
 export function renderPortHitTarget(port: ResolvedPort, tooltipText: string): string {
   const connector: PortConnector = port.connector ?? "rj45";
   const rotationDeg = normalizeRotationDeg(port.rotationDeg);
+  const resolvedGender = resolvePortGender({ ...port, connector });
   const dims = getPortEffectiveDimensions(connector, rotationDeg);
   const portSvgId = sanitizeSvgId(`${port.deviceId}_${port.portId}`);
   const hitRect = svgEl("rect", {
@@ -2568,6 +2804,7 @@ export function renderPortHitTarget(port: ResolvedPort, tooltipText: string): st
       "data-device-id": sanitizeSvgId(port.deviceId),
       "data-device-key": sanitizeSvgId(`${port.deviceId}_${port.face}`),
       "data-rotation-deg": rotationDeg !== 0 ? rotationDeg : undefined,
+      "data-gender": resolvedGender,
       "data-tooltip": tooltipText,
       tabindex: "0",
       role: "img",

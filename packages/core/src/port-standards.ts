@@ -1,9 +1,19 @@
-import type { PortConnector, PortRotationDeg, PortShape, PortStandardSpec } from "./types.js";
+import type {
+  AudioSignalLevel,
+  AvProtocol,
+  CableCategory,
+  PortConnector,
+  PortDirection,
+  PortGender,
+  PortRotationDeg,
+  PortShape,
+  PortStandardSpec,
+} from "./types.js";
 
-export type { PortRotationDeg, PortShape, PortStandardSpec };
+export type { PortGender, PortRotationDeg, PortShape, PortStandardSpec };
 
 /** Schema version for the standardized physical port catalog and ports.json export. */
-export const PORT_STANDARDS_SCHEMA_VERSION = "2.0.0";
+export const PORT_STANDARDS_SCHEMA_VERSION = "2.2.0";
 
 /**
  * Authoritative real-world mechanical dimensions (in millimeters, 0° upright orientation)
@@ -25,6 +35,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 13.5,
     shape: "rect",
     allowRotation: true,
+    supportsGender: false,
     standard: "ANSI/TIA-1096-A / IEC 60603-7 (8P8C modular jack)",
   },
   console: {
@@ -38,6 +49,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 13.5,
     shape: "rect",
     allowRotation: true,
+    supportsGender: false,
     standard: "ANSI/TIA-1096-A / EIA/TIA-561 (RJ45 serial console)",
   },
   sfp: {
@@ -51,6 +63,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 11.5,
     shape: "rect",
     allowRotation: true,
+    supportsGender: false,
     standard: "INF-8074i / SFF-8432 (SFP bezel cage)",
   },
   "sfp+": {
@@ -64,6 +77,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 11.5,
     shape: "rect",
     allowRotation: true,
+    supportsGender: false,
     standard: "SFF-8432 / SFF-8431 (SFP+ bezel cage)",
   },
   sfp28: {
@@ -77,6 +91,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 11.5,
     shape: "rect",
     allowRotation: true,
+    supportsGender: false,
     standard: "SFF-8432 / SFF-8402 (SFP28 bezel cage)",
   },
   qsfp: {
@@ -90,6 +105,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 11.5,
     shape: "rect",
     allowRotation: true,
+    supportsGender: false,
     standard: "SFF-8436 / SFF-8661 (QSFP bezel cage)",
   },
   "qsfp+": {
@@ -103,6 +119,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 11.5,
     shape: "rect",
     allowRotation: true,
+    supportsGender: false,
     standard: "SFF-8436 / SFF-8661 (QSFP+ bezel cage)",
   },
   qsfp28: {
@@ -116,6 +133,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 11.5,
     shape: "rect",
     allowRotation: true,
+    supportsGender: false,
     standard: "SFF-8661 / SFF-8665 (QSFP28 bezel cage)",
   },
   "qsfp-dd": {
@@ -129,6 +147,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 12.0,
     shape: "rect",
     allowRotation: true,
+    supportsGender: false,
     standard: "QSFP-DD MSA Rev 6.3 / SFF-8679 (same 18.35 mm width as QSFP28)",
   },
   lc: {
@@ -142,6 +161,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 11.0,
     shape: "rect",
     allowRotation: true,
+    supportsGender: false,
     standard: "IEC 61754-20 (LC Duplex adapter, SC-simplex footprint)",
   },
   sc: {
@@ -155,6 +175,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 11.0,
     shape: "rect",
     allowRotation: true,
+    supportsGender: false,
     standard: "IEC 61754-4 (SC Duplex adapter)",
   },
   hdmi: {
@@ -168,6 +189,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 8.0,
     shape: "rect",
     allowRotation: true,
+    supportsGender: false,
     standard: "HDMI Spec 2.1 Type-A receptacle",
   },
   displayport: {
@@ -181,6 +203,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 8.5,
     shape: "rect",
     allowRotation: true,
+    supportsGender: false,
     standard: "VESA DisplayPort 2.1 standard receptacle",
   },
   vga: {
@@ -194,6 +217,8 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 14.5,
     shape: "d-sub",
     allowRotation: true,
+    supportsGender: true,
+    defaultGender: "female",
     standard: "DIN 41652 / MIL-DTL-24308 DE-15 (HD15, 24.99 mm mount pitch)",
   },
   "usb-a": {
@@ -207,6 +232,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 8.0,
     shape: "rect",
     allowRotation: true,
+    supportsGender: false,
     standard: "USB-IF USB 3.2 Type-A receptacle",
   },
   "usb-c": {
@@ -220,6 +246,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 6.0,
     shape: "rect",
     allowRotation: true,
+    supportsGender: false,
     standard: "USB-IF USB Type-C Spec 2.3 receptacle",
   },
   sata: {
@@ -233,6 +260,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 8.0,
     shape: "rect",
     allowRotation: true,
+    supportsGender: false,
     standard: "Serial ATA Rev 3.5a (eSATA / 7-pin receptacle)",
   },
   "mini-sas": {
@@ -246,6 +274,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 12.5,
     shape: "rect",
     allowRotation: true,
+    supportsGender: false,
     standard: "SFF-8088 / SFF-8644 (External Mini-SAS HD cage)",
   },
   c8: {
@@ -259,6 +288,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 14.5,
     shape: "rect",
     allowRotation: true,
+    supportsGender: false,
     standard: "IEC 60320-1 Sheet C8 (2-pole figure-8 inlet)",
   },
   c13: {
@@ -272,6 +302,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 22.0,
     shape: "rect",
     allowRotation: true,
+    supportsGender: false,
     standard: "IEC 60320-1 Sheet C13 (10A/15A snap-in outlet)",
   },
   c14: {
@@ -285,6 +316,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 22.0,
     shape: "rect",
     allowRotation: true,
+    supportsGender: false,
     standard: "IEC 60320-1 Sheet C14 (10A/15A snap-in inlet)",
   },
   c19: {
@@ -298,6 +330,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 27.0,
     shape: "rect",
     allowRotation: true,
+    supportsGender: false,
     standard: "IEC 60320-1 Sheet C19 (16A/20A snap-in outlet)",
   },
   c20: {
@@ -311,6 +344,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 26.5,
     shape: "rect",
     allowRotation: true,
+    supportsGender: false,
     standard: "IEC 60320-1 Sheet C20 (16A/20A snap-in inlet)",
   },
   "nema-5-15": {
@@ -324,6 +358,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 30.0,
     shape: "rect",
     allowRotation: true,
+    supportsGender: false,
     standard: "ANSI/NEMA WD 6 (15A 125V 5-15R single snap-in receptacle)",
   },
   "nema-5-20": {
@@ -337,6 +372,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 30.0,
     shape: "rect",
     allowRotation: true,
+    supportsGender: false,
     standard: "ANSI/NEMA WD 6 (20A 125V 5-20R single snap-in receptacle)",
   },
   "nema-l5-30": {
@@ -349,6 +385,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 42.0,
     shape: "circle",
     allowRotation: true,
+    supportsGender: false,
     standard: "ANSI/NEMA WD 6 (30A 125V locking L5-30 face; Ø39.6 mm nominal)",
   },
   "usp-rps": {
@@ -362,6 +399,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 14.0,
     shape: "rect",
     allowRotation: true,
+    supportsGender: false,
     standard: "Ubiquiti SmartPower RPS proprietary DC receptacle",
   },
   "dc-barrel": {
@@ -374,6 +412,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 13.0,
     shape: "circle",
     allowRotation: false,
+    supportsGender: false,
     standard: "IEC 60130-10 Type A (5.5×2.1 / 5.5×2.5 mm bulkhead jack)",
   },
   "dc-terminal": {
@@ -387,6 +426,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 14.0,
     shape: "rect",
     allowRotation: true,
+    supportsGender: false,
     standard: "IEC 60947-7-1 (2-pin 5.08 mm screw/barrier DC terminal)",
   },
   sma: {
@@ -399,6 +439,8 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 11.0,
     shape: "circle",
     allowRotation: false,
+    supportsGender: true,
+    defaultGender: "female",
     standard: "MIL-STD-348 / IEC 60169-15 (SMA bulkhead jack)",
   },
   bnc: {
@@ -411,6 +453,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 16.0,
     shape: "circle",
     allowRotation: false,
+    supportsGender: false,
     standard: "IEC 60169-8 / MIL-C-39012 (75Ω/50Ω BNC bulkhead jack)",
   },
   "micro-bnc": {
@@ -423,6 +466,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 8.5,
     shape: "circle",
     allowRotation: false,
+    supportsGender: false,
     standard: "Amphenol HD-BNC / Micro-BNC (12G-SDI high-density)",
   },
   "din-1-0-2-3": {
@@ -435,6 +479,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 9.0,
     shape: "circle",
     allowRotation: false,
+    supportsGender: false,
     standard: "DIN 47297 / IEC 61169-29 (DIN 1.0/2.3 miniature coax)",
   },
   db9: {
@@ -448,6 +493,8 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 14.5,
     shape: "d-sub",
     allowRotation: true,
+    supportsGender: true,
+    defaultGender: "male",
     standard: "DIN 41652 / IEC 60807-2 / MIL-DTL-24308 DE-9",
   },
   db25: {
@@ -461,6 +508,8 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 14.5,
     shape: "d-sub",
     allowRotation: true,
+    supportsGender: true,
+    defaultGender: "female",
     standard: "DIN 41652 / IEC 60807-2 / AES59-2012 DB-25",
   },
   "smpte-311m": {
@@ -473,6 +522,8 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 36.0,
     shape: "flange",
     allowRotation: true,
+    supportsGender: true,
+    defaultGender: "female",
     standard: "SMPTE ST 304M / ARIB BTA S-1005B (LEMO 3K.93C EDW flange)",
   },
   opticalcon: {
@@ -485,6 +536,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 32.0,
     shape: "flange",
     allowRotation: true,
+    supportsGender: false,
     standard: "Neutrik opticalCON D-series (NO2/NO4FDW-A)",
   },
   "xlr-3": {
@@ -497,6 +549,8 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 32.0,
     shape: "flange",
     allowRotation: true,
+    supportsGender: true,
+    defaultGender: "female",
     standard: "IEC 61076-2-103 / AES14 / Neutrik D-series (NC3FD-L-1)",
   },
   "xlr-4": {
@@ -509,6 +563,8 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 32.0,
     shape: "flange",
     allowRotation: true,
+    supportsGender: true,
+    defaultGender: "male",
     standard: "IEC 61076-2-103 / Neutrik D-series 4-pin (NC4MD-L-1)",
   },
   "xlr-5": {
@@ -521,6 +577,8 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 32.0,
     shape: "flange",
     allowRotation: true,
+    supportsGender: true,
+    defaultGender: "female",
     standard: "IEC 61076-2-103 / ANSI E1.11 DMX512-A / Neutrik D-series",
   },
   trs: {
@@ -533,6 +591,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 17.5,
     shape: "circle",
     allowRotation: false,
+    supportsGender: false,
     standard: 'EIA RS-453 / IEC 60603-11 (1/4" / 6.35 mm TRS panel jack)',
   },
   "trs-3-5": {
@@ -545,6 +604,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 10.0,
     shape: "circle",
     allowRotation: false,
+    supportsGender: false,
     standard: "IEC 60603-11 (3.5 mm miniature TRS bulkhead jack)",
   },
   ts: {
@@ -557,6 +617,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 17.5,
     shape: "circle",
     allowRotation: false,
+    supportsGender: false,
     standard: 'EIA RS-453 / IEC 60603-11 (1/4" / 6.35 mm TS panel jack)',
   },
   rca: {
@@ -569,6 +630,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 13.0,
     shape: "circle",
     allowRotation: false,
+    supportsGender: false,
     standard: "IEC 60268-11 / EIAJ RC-5231A (RCA/phono bulkhead jack)",
   },
   speakon: {
@@ -581,6 +643,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 32.0,
     shape: "flange",
     allowRotation: true,
+    supportsGender: false,
     standard: "IEC 61984 / Neutrik speakON D-series (NL4MP)",
   },
   phoenix: {
@@ -594,6 +657,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 11.0,
     shape: "rect",
     allowRotation: true,
+    supportsGender: false,
     standard: "IEC 61984 / Phoenix Contact MC/MSTB 3-pin Euroblock",
   },
   ethercon: {
@@ -606,6 +670,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 32.0,
     shape: "flange",
     allowRotation: true,
+    supportsGender: false,
     standard: "Neutrik etherCON D-series (NE8FDP, IEC 60603-7 inside D-flange)",
   },
   "powercon-20a": {
@@ -618,6 +683,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 32.0,
     shape: "flange",
     allowRotation: true,
+    supportsGender: false,
     standard: "IEC 61984 / Neutrik powerCON 20A D-series (NAC3MPA/B-1)",
   },
   "powercon-true1": {
@@ -630,6 +696,8 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 32.0,
     shape: "flange",
     allowRotation: true,
+    supportsGender: true,
+    defaultGender: "male",
     standard: "IEC 60320-1 / EN 60320-1 / Neutrik powerCON TRUE1 D-series",
   },
   other: {
@@ -643,6 +711,7 @@ export const PORT_STANDARDS: Readonly<Record<PortConnector, PortStandardSpec>> =
     minPitchYMm: 9.0,
     shape: "rect",
     allowRotation: true,
+    supportsGender: false,
     standard: "Generic / vendor-specific fallback receptacle",
   },
 };
@@ -656,6 +725,70 @@ export function getPortStandard(connector?: PortConnector): PortStandardSpec {
     return PORT_STANDARDS.other;
   }
   return PORT_STANDARDS[connector];
+}
+
+export interface PortGenderContext {
+  readonly connector?: PortConnector;
+  readonly gender?: PortGender;
+  readonly direction?: PortDirection;
+  readonly category?: CableCategory;
+  readonly signalLevel?: AudioSignalLevel;
+  readonly avProtocol?: AvProtocol;
+}
+
+/**
+ * Deterministically resolves the physical connector gender ("male" | "female")
+ * for gendered panel-mount connectors, returning undefined for single-gender connectors.
+ *
+ * Precedence:
+ * 1. Non-gendered connectors (`!spec.supportsGender`) -> `undefined`.
+ * 2. Explicit `ctx.gender` ("male" | "female") always wins.
+ * 3. Standards-accurate direction inference (AES14 XLR-3, ANSI E1.11 DMX vs audio XLR-5,
+ *    broadcast 12V DC XLR-4, Neutrik powerCON TRUE1).
+ * 4. Connector `defaultGender` fallback.
+ */
+export function resolvePortGender(ctx: PortGenderContext): PortGender | undefined {
+  const spec = getPortStandard(ctx.connector);
+  if (!spec.supportsGender) {
+    return undefined;
+  }
+  if (ctx.gender === "male" || ctx.gender === "female") {
+    return ctx.gender;
+  }
+  if (ctx.connector === "xlr-3") {
+    if (ctx.direction === "input") {
+      return "female";
+    }
+    if (ctx.direction === "output") {
+      return "male";
+    }
+  } else if (ctx.connector === "xlr-5") {
+    const isDmx =
+      ctx.category === "lighting" || ctx.signalLevel === "dmx" || ctx.avProtocol === "dmx";
+    if (isDmx) {
+      if (ctx.direction === "output") {
+        return "female";
+      }
+      if (ctx.direction === "input") {
+        return "male";
+      }
+    } else {
+      if (ctx.direction === "input") {
+        return "female";
+      }
+      if (ctx.direction === "output") {
+        return "male";
+      }
+    }
+  } else if (ctx.connector === "xlr-4" || ctx.connector === "powercon-true1") {
+    if (ctx.direction === "input") {
+      return "male";
+    }
+    if (ctx.direction === "output") {
+      return "female";
+    }
+  }
+  return spec.defaultGender;
 }
 
 export interface PortEffectiveDimensions {

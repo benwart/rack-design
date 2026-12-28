@@ -91,6 +91,7 @@ export interface ExternalEndpointSpec {
   readonly directionHint?: ExternalFlowDirection;
   readonly connector?: PortConnector;
   readonly direction?: PortDirection;
+  readonly gender?: PortGender;
 }
 
 export type CableEndpoint = PortRef | ExternalEndpointSpec;
@@ -189,6 +190,8 @@ export type PortConnector =
 
 export type PortDirection = "input" | "output" | "bidirectional";
 
+export type PortGender = "male" | "female";
+
 export type PortShape = "rect" | "circle" | "d-sub" | "flange";
 
 export type PortRotationDeg = 0 | 90 | 180 | 270;
@@ -205,6 +208,8 @@ export interface PortStandardSpec {
   readonly minPitchYMm: number;
   readonly shape: PortShape;
   readonly allowRotation: boolean;
+  readonly supportsGender?: boolean;
+  readonly defaultGender?: PortGender;
   readonly standard: string;
 }
 
@@ -232,6 +237,7 @@ export interface DevicePortSpec {
   readonly category?: CableCategory;
   readonly face?: ViewFace;
   readonly direction?: PortDirection;
+  readonly gender?: PortGender;
   readonly supportedCables?: readonly CableType[];
   readonly maxSpeedGbps?: number;
   readonly maxPowerWatts?: number;
@@ -516,6 +522,7 @@ export interface PortCoord {
   readonly connector?: PortConnector;
   readonly category?: CableCategory;
   readonly direction?: PortDirection;
+  readonly gender?: PortGender;
   readonly supportedCables?: readonly CableType[];
   readonly maxSpeedGbps?: number;
   readonly maxPowerWatts?: number;
@@ -557,6 +564,7 @@ export interface ResolvedPort {
   readonly connector?: PortConnector;
   readonly category?: CableCategory;
   readonly direction?: PortDirection;
+  readonly gender?: PortGender;
   readonly supportedCables?: readonly CableType[];
   readonly maxSpeedGbps?: number;
   readonly maxPowerWatts?: number;

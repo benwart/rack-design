@@ -444,12 +444,12 @@ cables:
       .filter((b): b is string => b !== undefined);
     expect(blocks.length).toBe(14);
 
-    // Every single block in docs/examples.md must be v2.1.0, valid, 0 errors/0 warnings
+    // Every single block in docs/examples.md must be v2.2.0, valid, 0 errors/0 warnings
     // (including 0 PORT_OVERLAP and 0 PORT_OUT_OF_BOUNDS), and unique SVG IDs
     const seenSvgIds = new Set<string>();
     const duplicateSvgIds: string[] = [];
     for (const [idx, block] of blocks.entries()) {
-      expect(block).toContain('schemaVersion: "2.1.0"');
+      expect(block).toContain('schemaVersion: "2.2.0"');
       const parsed = renderRack(block);
       expect(parsed.ok, `docs/examples.md block #${idx} should parse cleanly`).toBe(true);
       expect(
@@ -886,7 +886,7 @@ cables:
       return;
     }
 
-    expect(showcaseYaml).toContain('schemaVersion: "2.1.0"');
+    expect(showcaseYaml).toContain('schemaVersion: "2.2.0"');
     const result = renderRack(showcaseYaml, { view: "side-by-side" });
     expect(result.ok).toBe(true);
     expect(result.diagnostics).toEqual([]);
@@ -963,7 +963,7 @@ cables:
       return;
     }
 
-    expect(showcaseYaml).toContain('schemaVersion: "2.1.0"');
+    expect(showcaseYaml).toContain('schemaVersion: "2.2.0"');
     const result = renderRack(showcaseYaml, { view: "side-by-side" });
     expect(result.ok).toBe(true);
     expect(result.diagnostics).toEqual([]);
@@ -1163,7 +1163,7 @@ devices:
       unit: string;
       connectors: Record<string, { widthMm: number; heightMm: number }>;
     };
-    expect(portsJson.schemaVersion).toBe("2.0.0");
+    expect(portsJson.schemaVersion).toBe("2.2.0");
     expect(portsJson.unit).toBe("mm");
     expect(Object.keys(portsJson.connectors).length).toBe(50);
     expect(portsJson.connectors.rj45?.widthMm).toBe(PORT_STANDARDS.rj45.widthMm);
@@ -1300,6 +1300,30 @@ devices:
     expect(ex11.ok).toBe(true);
     expect(ex11.diagnostics).toEqual([]);
     expect(ex11.svg ?? "").not.toMatch(/<text[^>]*>\d+x<\/text>/);
+
+    // Example 11: XLR-3 mixer inputs render female and outputs render male
+    const ex11Svg = ex11.svg ?? "";
+    const mixerIn1 = ex11Svg.match(/<g[^>]*data-port-id="rd-av-mixer-3u_in-1"[^>]*>/)?.[0] ?? "";
+    const mixerOut1 = ex11Svg.match(/<g[^>]*data-port-id="rd-av-mixer-3u_out-1"[^>]*>/)?.[0] ?? "";
+    expect(mixerIn1).toContain('data-gender="female"');
+    expect(mixerIn1).toContain("XLR-3 (Female)");
+    expect(mixerOut1).toContain('data-gender="male"');
+    expect(mixerOut1).toContain("XLR-3 (Male)");
+
+    // Example 14: explicit gender overrides on DB9 RS-422 and XLR-5 intercom
+    const ex14Yaml = blocks[13];
+    const ex14 = renderRack(ex14Yaml as string, { view: "side-by-side" });
+    expect(ex14.ok).toBe(true);
+    expect(ex14.ports?.get("bc-deck-ctrl:rs422-1")?.gender).toBe("female");
+    expect(ex14.ports?.get("bc-intercom:ic-1")?.gender).toBe("male");
+    expect(ex14.ports?.get("bc-deck-ctrl:ic-in")?.gender).toBe("female");
+    expect(ex14.svg ?? "").toContain('data-port-id="rd-bc-deck-ctrl_rs422-1" data-connector="db9"');
+    expect(
+      ex14.svg?.match(/<g[^>]*data-port-id="rd-bc-deck-ctrl_rs422-1"[^>]*>/)?.[0] ?? "",
+    ).toContain('data-gender="female"');
+    expect(ex14.svg?.match(/<g[^>]*data-port-id="rd-bc-intercom_ic-1"[^>]*>/)?.[0] ?? "").toContain(
+      'data-gender="male"',
+    );
 
     const ex11ExternalIds = [
       "c-av-ptz-ext",

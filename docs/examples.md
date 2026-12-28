@@ -7,7 +7,7 @@ This page showcases valid, diagnostic-free rack configurations — from 800 mm v
 Upgrading to an **800 mm** cabinet provides generous vertical ducts on both sides, keeping channel fill well below the 40% TIA-569 threshold while separating power on the right from data on the left.
 
 ```rack
-schemaVersion: "2.1.0"
+schemaVersion: "2.2.0"
 name: Spacious 800mm Rack (Clean Fill)
 model: generic-open-cabinet
 uTotal: 8
@@ -81,7 +81,7 @@ cables:
 Adding `fromAdapter: usb-c-to-hdmi` and `fromAdapter: "sfp+-to-rj45"` bridges the port connectors to the cables, clearing `PORT_CABLE_INCOMPATIBLE` errors and rendering inline **ADP** coupler badges with hover tooltips.
 
 ```rack
-schemaVersion: "2.1.0"
+schemaVersion: "2.2.0"
 name: Cable Adapters Demo (Zero Errors)
 model: generic-open-cabinet
 uTotal: 8
@@ -148,7 +148,7 @@ cables:
 A 2U GPU/compute node with a full-height **2-slot GPU** (`generic-gpu-2slot`), a low-profile **dual-port 10G SFP+ NIC** (`generic-nic-2x10g-sfp+`), cabled add-in card ports (`srv-gpu:slot-3/sfp1` and `srv-gpu:slot-1/hdmi1`), and validated 3.5" SAS/SATA storage bays (including a 2.5" SSD mounted with `adapter: 2.5-to-3.5-caddy`) renders cleanly with **0 errors and 0 warnings**.
 
 ```rack
-schemaVersion: "2.1.0"
+schemaVersion: "2.2.0"
 name: PCIe Add-In Cards & Validated Storage Slots (Zero Errors)
 model: generic-open-cabinet
 uTotal: 9
@@ -277,7 +277,7 @@ cables:
 Compact networking gear (`325 mm` switch with an `extended-ear` mount kit), two `210 mm` half-width switches sharing a single 1U with `rack-ears`, and a 1U 4-bay modular carrier tray (`generic-1u-module-tray-4bay`) populated with `generic-mini-kvm` and `generic-mini-compute` modules with live cable routing to `<deviceId>:<bayId>/<portId>` ports.
 
 ```rack
-schemaVersion: "2.1.0"
+schemaVersion: "2.2.0"
 name: Sub-Width & Carrier Tray Rack (800mm)
 model: generic-open-cabinet
 uTotal: 6
@@ -388,7 +388,7 @@ cables:
 A complete full-height 42U 800mm datacenter cabinet organized bottom-to-top: 4U online UPS and dual 1U/0U PDUs at the bottom, 4U 24-bay SAS JBOD and 2U storage server cabled via Mini-SAS (`sata-sas`), GPU and NVMe compute nodes with PCIe cards and rear sliding CMAs in the middle, and edge routing, 48P core switching, compact OOB switching with an extended-ear mount kit, patch panel, and 4-bay IP-KVM carrier tray at the top.
 
 ```rack
-schemaVersion: "2.1.0"
+schemaVersion: "2.2.0"
 name: Production 42U Full-Stack Datacenter Rack (800mm)
 model: generic-42u-solid-rack
 uTotal: 42
@@ -758,7 +758,7 @@ cables:
 Open rack shelves render bottom mounting support ears, a solid metal deck, and open-air usable headroom above the deck. Here a **2U four-post shelf** (`85.9 mm` usable vertical clearance) holds a `50 mm` tall mini desktop (`generic-mini-desktop-tall`) side-by-side with an ISP modem (`generic-isp-modem`), while a **1U cantilever shelf** (`41.45 mm` usable clearance) holds a `36 mm` low-profile mini desktop (`generic-mini-desktop`), with live rear Ethernet and power cabling to `<shelfId>:<itemId>/<portId>` ports and **0 errors, 0 warnings**.
 
 ```rack
-schemaVersion: "2.1.0"
+schemaVersion: "2.2.0"
 name: Rack Shelves & Desktop Devices (Zero Errors)
 model: generic-open-cabinet
 uTotal: 10
@@ -849,7 +849,7 @@ cables:
 A 1U **24-bay blank keystone patch panel** (`ubiquiti-uacc-rack-panel-patch-blank-24`) uses dual-face (`face: "both"`) module bays so installed jacks appear on both the front and rear views. Using bay range shorthand, bays `ks-1`–`ks-12` are populated with a 12-pack of Cat6 RJ45 keystones (`keystone-cat6-rj45`), bays `ks-13`–`ks-16` hold blank inserts (`keystone-blank`), and bays `ks-17`–`ks-24` remain empty for future expansion — with clean front patch cords and rear structured runs and **0 errors, 0 warnings**.
 
 ```rack
-schemaVersion: "2.1.0"
+schemaVersion: "2.2.0"
 name: Modular 24-Bay Keystone Patch Panel (800mm)
 model: generic-open-cabinet
 uTotal: 6
@@ -920,7 +920,7 @@ cables:
 This example starts from `model: generic-42u-solid-rack` (trimmed to `12U`, `800 mm` wide, `1000 mm` deep) and layers inline `enclosure` overrides: a lockable **mesh** front door, split **perforated** rear doors, **solid** left and right side panels, and a **solid** top panel with 4x 120 mm exhaust fans. Toggle **Panels** and **Doors** in the toolbar to inspect how top-z enclosure layers cover interior hardware and cables on `2x2` and `4-wide` views, with **0 errors and 0 warnings**.
 
 ```rack
-schemaVersion: "2.1.0"
+schemaVersion: "2.2.0"
 name: Enclosed 12U Rack (2x2 Multi-View)
 model: generic-42u-solid-rack
 uTotal: 12
@@ -1031,7 +1031,7 @@ cables:
 This example combines high-speed optical and twinax uplinks (`sfp28`, `qsfp28`, `qsfp-dd` over `fiber-om3-om4` and `dac-twinax`), redundant DC power (`usp-rps` and `dc-barrel` over `power-dc`), PTPv2 GNSS timing (`sma` and `bnc` over `coax`), device-level `power` and thermal metadata, port `direction` (`input` / `output`), and rear hot-swap `psu` and `fan` module bays — rendering cleanly with **0 errors and 0 warnings**.
 
 ```rack
-schemaVersion: "2.1.0"
+schemaVersion: "2.2.0"
 name: Enterprise Core & PTP Timing Rack (800mm)
 model: generic-open-cabinet
 uTotal: 10
@@ -1351,7 +1351,7 @@ cables:
 Using built-in cable catalog slugs (`generic-usb-c-to-db9-serial-1.8m` and `generic-hdmi-aoc-5m`) inherits `type`, outer diameter, bend radius, connector pairing, and `unidirectional` directionality automatically — connecting a USB-C management console to a `db9` RS-232 port and routing a unidirectional 48 Gbps HDMI Active Optical Cable from a `direction: output` source to a `direction: input` sink with **0 errors and 0 warnings**.
 
 ```rack
-schemaVersion: "2.1.0"
+schemaVersion: "2.2.0"
 name: Serial RS-232 & Unidirectional HDMI AOC Showcase (800mm)
 model: generic-open-cabinet
 uTotal: 8
@@ -1447,7 +1447,7 @@ cables:
 A 12U 800mm rack combining a compact **0U vertical port-bearing PDU** (`generic-pdu-0u-8p` with inline `nema-l5-30` inlet and `nema-5-20` outlet overrides), a **2U Online UPS** with full VA/Wh/runtime/voltage/amperage metadata and `nema-l5-30` / `nema-5-20` outlets (`outletBank`, `switched`, `batteryBacked`, `surgeProtected`), a **2U hybrid storage server** with multi-array `driveBays` (front combo `3.5"`/`2.5"` hot-swap bays + rear `m.2` NVMe bays with an explicit bounding box), and a **2U shelf** holding a compact M.2 edge NAS with `manufacturer`, `driveBays`, `power`, and a `c8` figure-8 AC inlet — rendering with **0 errors and 0 warnings**.
 
 ```rack
-schemaVersion: "2.1.0"
+schemaVersion: "2.2.0"
 name: 0U PDU, AC Connectors & Hybrid M.2 Storage Showcase (800mm)
 model: generic-open-cabinet
 uTotal: 12
@@ -1660,7 +1660,7 @@ cables:
 A 12U 800mm church broadcast and live production rack combining all six built-in generic AV devices — a **2U 4K 12G-SDI video switcher** (`generic-av-video-switcher-2u`), **1U 12x12 SDI router** (`generic-av-video-router-1u`), **3U digital audio mixer** (`generic-av-audio-mixer-3u`), **1U quad wireless mic receiver** (`generic-av-wireless-rx-1u`), **1U 4-universe DMX/sACN node** (`generic-av-dmx-node-1u`), and **1U sequenced AV power conditioner** (`generic-av-power-conditioner-1u`) — paired with a **24-bay keystone I/O panel** (12G-SDI BNC and 90°-rotated HDMI keystones) and a **16-port Neutrik D-series panel** (`generic-dseries-panel-16` with `dseries-xlr-3` and `dseries-ethercon`), rear lacing bar and velcro support, and custom external runs to off-rack production gear (**Stage Box A**, **PTZ Cam 1**, **FOH Console**, and **Sanctuary Lighting Truss**) with **0 errors and 0 warnings**.
 
 ```rack
-schemaVersion: "2.1.0"
+schemaVersion: "2.2.0"
 name: Church Broadcast & Live AV Production Rack (800mm)
 model: generic-open-cabinet
 uTotal: 12
@@ -1847,7 +1847,7 @@ cables:
 An 8U 800mm cabinet demonstrating **commercial imperial cable length ladders** (`cableLengthUnit: imperial`, `autoSnapStandardLength: true`), rack-wide **service loop policies** (`serviceLoopPolicy: { factoryMm: 100, fieldMm: 300 }`), dedicated **slack storage spools** (`slack-spool`), horizontal **lacing bars** (`lacing-bar`), **hook-and-loop velcro straps** (`velcro`), and **cabinet cable entries** (`enclosure.cableEntries`) with explicit in-cabinet slack (`inRackSlack: 800mm`) on an external trunk. In-cabinet standard patch cords route continuous stadium wraps on `len-spool-front` or velcro-secured vertical hairpins (`c-len-fiber-srv`), while custom field-terminated external runs exit cleanly through roof/floor collars with **0 errors and 0 warnings**.
 
 ```rack
-schemaVersion: "2.1.0"
+schemaVersion: "2.2.0"
 name: Standard Cable Lengths, Service Loops & Velcro Slack Management (800mm)
 model: generic-open-cabinet
 uTotal: 8
@@ -1989,7 +1989,7 @@ cables:
 A 10U 800mm broadcast production rack showcasing an **M.2 2280 capture card** (`formFactor: m.2`) installed in a native M.2 slot with **Micro-BNC** 12G-SDI inputs, a dense **20-port** broadcast router module (`> 16` ports, enabled by `MAX_MODULE_PORTS = 32`) with **DIN 1.0/2.3** 12G-SDI, **MADI** optical audio, **RS-422** deck control (`serial-rs422`), and **XLR-4** 12V DC power (`power-dc`), alongside **SMPTE 2110** 25G IP media switching, **XLR-5** broadcast intercom (`category: audio`, zero DMX warnings), **3.5mm TRS** cue monitoring (`trs-3-5`), and **DB25 GPI/Tally** contact-closure signaling (`gpi-tally-db25`) — rendering cleanly with **0 errors and 0 warnings**.
 
 ```rack
-schemaVersion: "2.1.0"
+schemaVersion: "2.2.0"
 name: Broadcast IP & M.2 Capture Rack (800mm)
 model: generic-open-cabinet
 uTotal: 10
@@ -2250,6 +2250,7 @@ devices:
             face: rear
             connector: db9
             category: data
+            gender: female
           - portId: dc-in
             face: rear
             connector: xlr-4
@@ -2266,6 +2267,7 @@ devices:
         face: rear
         connector: xlr-5
         category: audio
+        gender: male
         signalLevel: line
         balanced: true
         dxMm: 80
@@ -2293,6 +2295,7 @@ devices:
         face: rear
         connector: db9
         category: data
+        gender: female
         dxMm: 80
         dyMm: 22
       - portId: gpi-1
@@ -2305,6 +2308,7 @@ devices:
         face: rear
         connector: xlr-5
         category: audio
+        gender: female
         signalLevel: line
         balanced: true
         dxMm: 240

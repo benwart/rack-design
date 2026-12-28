@@ -3,7 +3,7 @@ import {
   SUPPORTED_SCHEMA_MAJOR,
   SUPPORTED_SCHEMA_MINOR,
 } from "../standards.js";
-import type { PortRotationDeg } from "../types.js";
+import type { PortGender, PortRotationDeg } from "../types.js";
 
 export const MAX_YAML_BYTES = 256 * 1024;
 export const MAX_YAML_ALIAS_COUNT = 25;
@@ -220,6 +220,10 @@ export function isNonNegativeFiniteInRange(value: number, max: number): boolean 
 
 export function isValidPortRotationDeg(value: number): value is PortRotationDeg {
   return value === 0 || value === 90 || value === 180 || value === 270;
+}
+
+export function isValidPortGender(value: string): value is PortGender {
+  return value === "male" || value === "female";
 }
 
 /**
