@@ -1,3 +1,10 @@
+## [1.17.0](https://github.com/benwart/rack-design/compare/v1.16.1...v1.17.0) (2026-12-28)
+
+### Features
+
+* **core:** support M.2 cards, 32-port caps, Pro-AV connectors, protocols & compatibility ([41d9aa8](https://github.com/benwart/rack-design/commit/41d9aa84edab31a7390409d12bc5180302c5bc97472d1a1d9e6b31d35d560b39))
+* **render,zensical:** add M.2 card rendering, 4 Pro-AV port icons & annotator connectors ([93a122a](https://github.com/benwart/rack-design/commit/93a122acb4e602ac7bb13cd45065b557f24c3aba0ff55447541f36377abe8a10))
+
 ## [1.16.1](https://github.com/benwart/rack-design/compare/v1.16.0...v1.16.1) (2026-12-28)
 
 ### Bug Fixes
