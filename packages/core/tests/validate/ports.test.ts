@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { renderRack } from "../../src/index.js";
 import { BUILTIN_DEVICES, createDefaultRegistry, resolvePorts } from "../../src/registry/index.js";
-import type { RackSpec } from "../../src/types.js";
-import { validatePorts } from "../../src/validate/ports.js";
+import type { RackSpec, ResolvedPort } from "../../src/types.js";
+import { MAX_PORT_OVERLAP_DIAGNOSTICS, validatePorts } from "../../src/validate/ports.js";
 
 describe("validatePorts (PORT_OVERLAP & PORT_OUT_OF_BOUNDS)", () => {
   it("emits PORT_OVERLAP error when two port centers coincide (< 1 mm)", () => {
@@ -180,5 +180,46 @@ devices:
     const dRes = renderRack(dSeriesYaml);
     expect(dRes.ok).toBe(true);
     expect(dRes.diagnostics).toEqual([]);
+  });
+
+  it("caps PORT_OVERLAP diagnostics and completes quickly on 250+ coincident ports", () => {
+    const rack: RackSpec = {
+      schemaVersion: "2.0.0",
+      uTotal: 4,
+      widthMm: 600,
+      devices: [
+        {
+          id: "dev-1",
+          uStart: 1,
+          uHeight: 1,
+          face: "front",
+        },
+      ],
+      hardware: [],
+      cables: [],
+    };
+    const ports = new Map<string, ResolvedPort>();
+    for (let i = 0; i < 300; i++) {
+      const key = `dev-1:p${i}`;
+      ports.set(key, {
+        key,
+        deviceId: "dev-1",
+        portId: `p${i}`,
+        face: "front",
+        xMm: 200,
+        yMm: 22,
+        exitDir: "left",
+        connector: "rj45",
+        rotationDeg: 0,
+      });
+    }
+
+    const start = Date.now();
+    const diags = validatePorts(rack, { ports });
+    const elapsedMs = Date.now() - start;
+
+    const overlaps = diags.filter((d) => d.code === "PORT_OVERLAP");
+    expect(overlaps.length).toBe(MAX_PORT_OVERLAP_DIAGNOSTICS);
+    expect(elapsedMs).toBeLessThan(100);
   });
 });

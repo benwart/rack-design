@@ -6,6 +6,7 @@ import {
   PORT_STANDARDS,
   PORT_STANDARDS_SCHEMA_VERSION,
 } from "../src/port-standards.js";
+import type { PortConnector } from "../src/types.js";
 
 describe("PORT_STANDARDS and ports.json export", () => {
   it("defines all 50 PortConnector types with positive mm dimensions and cutout <= envelope", () => {
@@ -57,6 +58,8 @@ describe("PORT_STANDARDS and ports.json export", () => {
     expect(hdmi270).toEqual(hdmi90);
 
     expect(getPortStandard(undefined)).toEqual(PORT_STANDARDS.other);
+    expect(getPortStandard("__proto__" as PortConnector)).toEqual(PORT_STANDARDS.other);
+    expect(getPortStandard("toString" as PortConnector)).toEqual(PORT_STANDARDS.other);
     expect(getPortEffectiveDimensions(undefined, 90)).toEqual({
       widthMm: PORT_STANDARDS.other.heightMm,
       heightMm: PORT_STANDARDS.other.widthMm,

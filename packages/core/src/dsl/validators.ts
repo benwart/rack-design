@@ -9,6 +9,7 @@ export const MAX_YAML_BYTES = 256 * 1024;
 export const MAX_YAML_ALIAS_COUNT = 25;
 export const MAX_SCHEMA_VERSION_LEN = 32;
 export const MAX_DEVICES = 200;
+export const MAX_DEVICE_PORTS = 128;
 export const MAX_HARDWARE = 200;
 export const MAX_CABLES = 1000;
 export const MAX_DRIVE_BAYS = 64;

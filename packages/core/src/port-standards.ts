@@ -652,10 +652,10 @@ export const PORT_CONNECTOR_TYPES: readonly PortConnector[] = Object.keys(
 ) as PortConnector[];
 
 export function getPortStandard(connector?: PortConnector): PortStandardSpec {
-  if (!connector) {
+  if (!connector || !Object.hasOwn(PORT_STANDARDS, connector)) {
     return PORT_STANDARDS.other;
   }
-  return PORT_STANDARDS[connector] ?? PORT_STANDARDS.other;
+  return PORT_STANDARDS[connector];
 }
 
 export interface PortEffectiveDimensions {

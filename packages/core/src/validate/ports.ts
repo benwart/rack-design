@@ -33,6 +33,8 @@ import type {
 const COINCIDENT_CENTER_MM = 1.0;
 const OVERLAP_EPSILON_MM = 0.05;
 const BOUNDS_TOLERANCE_MM = 0.5;
+export const MAX_PORT_OVERLAP_DIAGNOSTICS = 64;
+const MAX_PORT_OVERLAP_COMPARISONS = 50_000;
 
 interface BoundsBox {
   readonly label: string;
@@ -241,19 +243,47 @@ export function validatePorts(
     byDeviceFace.set(groupKey, list);
   }
 
-  for (const group of byDeviceFace.values()) {
-    for (let i = 0; i < group.length; i++) {
-      const a = group[i];
-      if (!a) {
+  let overlapDiagCount = 0;
+  let comparisonCount = 0;
+
+  groupLoop: for (const group of byDeviceFace.values()) {
+    const entries = group.map((port) => {
+      const dim = getPortEffectiveDimensions(port.connector, port.rotationDeg);
+      const halfW = dim.widthMm / 2;
+      return {
+        port,
+        dim,
+        minX: port.xMm - halfW,
+        maxX: port.xMm + halfW,
+      };
+    });
+    entries.sort((a, b) => a.minX - b.minX);
+
+    for (let i = 0; i < entries.length; i++) {
+      const entryA = entries[i];
+      if (!entryA) {
         continue;
       }
-      const dimA = getPortEffectiveDimensions(a.connector, a.rotationDeg);
+      const { port: a, dim: dimA, maxX: maxXA } = entryA;
+      const xBreakThreshold = Math.max(maxXA - OVERLAP_EPSILON_MM, a.xMm + COINCIDENT_CENTER_MM);
 
-      for (let j = i + 1; j < group.length; j++) {
-        const b = group[j];
-        if (!b) {
+      for (let j = i + 1; j < entries.length; j++) {
+        if (
+          overlapDiagCount >= MAX_PORT_OVERLAP_DIAGNOSTICS ||
+          comparisonCount >= MAX_PORT_OVERLAP_COMPARISONS
+        ) {
+          break groupLoop;
+        }
+        const entryB = entries[j];
+        if (!entryB) {
           continue;
         }
+        if (entryB.minX >= xBreakThreshold) {
+          break;
+        }
+        comparisonCount++;
+
+        const { port: b, dim: dimB } = entryB;
         const dx = Math.abs(a.xMm - b.xMm);
         const dy = Math.abs(a.yMm - b.yMm);
         const dist = Math.hypot(dx, dy);
@@ -276,10 +306,10 @@ export function validatePorts(
             location: loc,
             ...posFields,
           });
+          overlapDiagCount++;
           continue;
         }
 
-        const dimB = getPortEffectiveDimensions(b.connector, b.rotationDeg);
         const overlapX = (dimA.widthMm + dimB.widthMm) / 2 - dx;
         const overlapY = (dimA.heightMm + dimB.heightMm) / 2 - dy;
         if (overlapX > OVERLAP_EPSILON_MM && overlapY > OVERLAP_EPSILON_MM) {
@@ -290,6 +320,7 @@ export function validatePorts(
             location: loc,
             ...posFields,
           });
+          overlapDiagCount++;
         }
       }
     }

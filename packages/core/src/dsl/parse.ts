@@ -101,6 +101,7 @@ import {
   MAX_CABLES,
   MAX_CARD_PORTS,
   MAX_DEVICE_DEPTH_MM,
+  MAX_DEVICE_PORTS,
   MAX_DEVICES,
   MAX_DMX_UNIVERSE,
   MAX_DRIVE_BAY_ARRAYS,
@@ -3110,7 +3111,20 @@ function parseDevices(
       "rear_image_href",
       "rearImage",
     ]);
-    const ports = parsePortCoords(ctx, getFieldNode(item, ["ports"]));
+    const portsNode = getFieldNode(item, ["ports"]);
+    let ports: PortCoord[] | undefined;
+    if (portsNode) {
+      if (isSeq(portsNode) && portsNode.items.length > MAX_DEVICE_PORTS) {
+        addError(
+          ctx,
+          "MAX_DEVICE_PORTS_EXCEEDED",
+          `Device port count (${portsNode.items.length}) exceeds maximum of ${MAX_DEVICE_PORTS}`,
+          portsNode,
+        );
+      } else {
+        ports = parsePortCoords(ctx, portsNode);
+      }
+    }
     const driveBays = parseDriveBays(ctx, getFieldNode(item, ["driveBays", "drive_bays"]));
     const pcieSlots = parsePcieSlots(ctx, getFieldNode(item, ["pcieSlots", "pcie_slots"]));
     const cards = parseInstalledCards(ctx, getFieldNode(item, ["cards"]));

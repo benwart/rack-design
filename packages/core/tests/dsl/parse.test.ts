@@ -1787,4 +1787,24 @@ cables:
     expect(res.spec?.devices[0]?.ports?.[2]?.avProtocol).toBe("madi");
     expect(res.spec?.cables.map((c) => c.type)).toEqual(["serial-rs422", "gpi-tally-db25"]);
   });
+
+  it("rejects devices[].ports exceeding MAX_DEVICE_PORTS", () => {
+    const portLines = Array.from(
+      { length: 129 },
+      (_, i) => `      - id: p${i}\n        face: front`,
+    ).join("\n");
+    const res = parseRackYaml(`
+schemaVersion: "2.0.0"
+uTotal: 4
+widthMm: 600
+devices:
+  - id: dev-1
+    uStart: 1
+    uHeight: 1
+    ports:
+${portLines}
+`);
+    expect(res.ok).toBe(false);
+    expect(res.diagnostics.some((d) => d.code === "MAX_DEVICE_PORTS_EXCEEDED")).toBe(true);
+  });
 });
