@@ -1053,9 +1053,23 @@ function renderSideCables(params: {
     ];
 
     if (planned.segment?.tiePoints) {
+      const sideMinY = Math.min(planned.fromAnchor.y, planned.toAnchor.y);
+      const sideMaxY = Math.max(planned.fromAnchor.y, planned.toAnchor.y);
       for (const tp of planned.segment.tiePoints) {
+        if (tp.orientation === "vertical") continue;
+        if (tp.yMm < sideMinY || tp.yMm > sideMaxY) continue;
         const tieX = tp.face === "front" ? frontTrunkX : rearTrunkX;
-        cableChildren.push(renderCableTiePoint({ ...tp, xMm: tieX }, planned.cable.id));
+        cableChildren.push(
+          renderCableTiePoint(
+            {
+              ...tp,
+              xMm: tieX,
+              orientation: "horizontal",
+              spanMm: Math.max(8, coreWidth + 3),
+            },
+            planned.cable.id,
+          ),
+        );
       }
     }
 
@@ -1134,8 +1148,22 @@ function renderSideCables(params: {
     ];
 
     if (ext.segment?.tiePoints) {
+      const sideMinY = Math.min(ext.rackAnchor.y, exitPoint.y);
+      const sideMaxY = Math.max(ext.rackAnchor.y, exitPoint.y);
       for (const tp of ext.segment.tiePoints) {
-        extChildren.push(renderCableTiePoint({ ...tp, xMm: trunkX }, ext.cable.id));
+        if (tp.orientation === "vertical") continue;
+        if (tp.yMm < sideMinY || tp.yMm > sideMaxY) continue;
+        extChildren.push(
+          renderCableTiePoint(
+            {
+              ...tp,
+              xMm: trunkX,
+              orientation: "horizontal",
+              spanMm: Math.max(8, coreWidth + 3),
+            },
+            ext.cable.id,
+          ),
+        );
       }
     }
 

@@ -5,6 +5,13 @@ export interface Point2D {
   readonly y: number;
 }
 
+export interface StraightSegment {
+  readonly x1: number;
+  readonly y1: number;
+  readonly x2: number;
+  readonly y2: number;
+}
+
 export interface FilletInput {
   readonly points: readonly Point2D[];
   readonly minBendRadiusMm: number;
@@ -20,6 +27,7 @@ export interface FilletResult {
   readonly svgPathD: string;
   readonly pathLengthMm: number;
   readonly diagnostics: readonly Diagnostic[];
+  readonly straightSegments: readonly StraightSegment[];
 }
 
 const EPSILON = 1e-6;
@@ -107,9 +115,10 @@ export function computeSCurveLengthMm(start: Point2D, end: Point2D): number {
 export function filletPolyline(input: FilletInput): FilletResult {
   const pts = simplifyOrthogonalPolyline(input.points);
   const diagnostics: Diagnostic[] = [];
+  const straightSegments: StraightSegment[] = [];
 
   if (pts.length === 0) {
-    return { svgPathD: "", pathLengthMm: 0, diagnostics };
+    return { svgPathD: "", pathLengthMm: 0, diagnostics, straightSegments };
   }
 
   const first = pts[0] as Point2D;
@@ -118,15 +127,21 @@ export function filletPolyline(input: FilletInput): FilletResult {
       svgPathD: `M ${formatCoord(first.x)} ${formatCoord(first.y)}`,
       pathLengthMm: 0,
       diagnostics,
+      straightSegments,
     };
   }
 
   if (pts.length === 2) {
     const second = pts[1] as Point2D;
+    const len = segmentLength(first, second);
+    if (len > EPSILON) {
+      straightSegments.push({ x1: first.x, y1: first.y, x2: second.x, y2: second.y });
+    }
     return {
       svgPathD: `M ${formatCoord(first.x)} ${formatCoord(first.y)} L ${formatCoord(second.x)} ${formatCoord(second.y)}`,
-      pathLengthMm: Number(segmentLength(first, second).toFixed(2)),
+      pathLengthMm: Number(len.toFixed(2)),
       diagnostics,
+      straightSegments,
     };
   }
 
@@ -211,7 +226,11 @@ export function filletPolyline(input: FilletInput): FilletResult {
     }
 
     if (actualRadius <= EPSILON) {
-      pathLengthMm += Math.hypot(curr.x - curX, curr.y - curY);
+      const segLen = Math.hypot(curr.x - curX, curr.y - curY);
+      if (segLen > EPSILON) {
+        straightSegments.push({ x1: curX, y1: curY, x2: curr.x, y2: curr.y });
+      }
+      pathLengthMm += segLen;
       curX = curr.x;
       curY = curr.y;
       commands.push(`L ${formatCoord(curr.x)} ${formatCoord(curr.y)}`);
@@ -233,7 +252,11 @@ export function filletPolyline(input: FilletInput): FilletResult {
     const dot = Math.min(1, Math.max(-1, uxIn * uxOut + uyIn * uyOut));
     const turnAngle = Math.acos(dot);
 
-    pathLengthMm += Math.hypot(inX - curX, inY - curY) + turnAngle * actualRadius;
+    const preArcLen = Math.hypot(inX - curX, inY - curY);
+    if (preArcLen > EPSILON) {
+      straightSegments.push({ x1: curX, y1: curY, x2: inX, y2: inY });
+    }
+    pathLengthMm += preArcLen + turnAngle * actualRadius;
     curX = outX;
     curY = outY;
 
@@ -244,12 +267,17 @@ export function filletPolyline(input: FilletInput): FilletResult {
   }
 
   const last = pts[pts.length - 1] as Point2D;
-  pathLengthMm += Math.hypot(last.x - curX, last.y - curY);
+  const finalLen = Math.hypot(last.x - curX, last.y - curY);
+  if (finalLen > EPSILON) {
+    straightSegments.push({ x1: curX, y1: curY, x2: last.x, y2: last.y });
+  }
+  pathLengthMm += finalLen;
   commands.push(`L ${formatCoord(last.x)} ${formatCoord(last.y)}`);
 
   return {
     svgPathD: commands.join(" "),
     pathLengthMm: Number(pathLengthMm.toFixed(2)),
     diagnostics,
+    straightSegments,
   };
 }

@@ -1169,4 +1169,116 @@ devices:
     expect(portsJson.connectors.rj45?.widthMm).toBe(PORT_STANDARDS.rj45.widthMm);
     expect(portsJson.connectors["xlr-3"]?.heightMm).toBe(PORT_STANDARDS["xlr-3"].heightMm);
   });
+
+  it("places every bundle tie strictly on actual straight cable segments (zero floating ties) across all 14 docs/examples.md racks", async () => {
+    interface ParsedLine {
+      readonly x1: number;
+      readonly y1: number;
+      readonly x2: number;
+      readonly y2: number;
+    }
+
+    function parseStraightLineSegments(svgPathD: string): ParsedLine[] {
+      const tokens = svgPathD.match(/[MLAC]|-?\d+(?:\.\d+)?/g) ?? [];
+      const lines: ParsedLine[] = [];
+      let i = 0;
+      let x = 0;
+      let y = 0;
+      const num = (): number => Number(tokens[i++]);
+      while (i < tokens.length) {
+        const cmd = tokens[i++];
+        if (cmd === "M") {
+          x = num();
+          y = num();
+        } else if (cmd === "L") {
+          const nx = num();
+          const ny = num();
+          if (Math.hypot(nx - x, ny - y) > 1e-4) {
+            lines.push({ x1: x, y1: y, x2: nx, y2: ny });
+          }
+          x = nx;
+          y = ny;
+        } else if (cmd === "A") {
+          // A rx ry x-axis-rotation large-arc-flag sweep-flag x y
+          i += 5;
+          x = num();
+          y = num();
+        } else if (cmd === "C") {
+          // C x1 y1 x2 y2 x y
+          i += 4;
+          x = num();
+          y = num();
+        }
+      }
+      return lines;
+    }
+
+    const examplesMd = await readDocFile("docs/examples.md");
+    const blocks = [...examplesMd.matchAll(/```rack\n([\s\S]*?)```/g)].map((m) => m[1] ?? "");
+    expect(blocks.length).toBe(14);
+
+    let totalTiesChecked = 0;
+    for (let idx = 0; idx < blocks.length; idx++) {
+      const res = renderRack(blocks[idx] as string);
+      expect(res.ok, `Example #${idx + 1} failed to render`).toBe(true);
+      const ties = res.routeResult?.bundleTies ?? [];
+      const segments = res.routeResult?.segments ?? [];
+
+      for (const tie of ties) {
+        totalTiesChecked += 1;
+        expect(tie.cableIds.length).toBeGreaterThanOrEqual(1);
+        const halfSpan = tie.spanMm / 2 + 0.05;
+
+        for (const cableId of tie.cableIds) {
+          const matchingSegs = segments.filter((s) => s.cableId === cableId && s.face === tie.face);
+          expect(
+            matchingSegs.length,
+            `Example #${idx + 1}: tie references missing cable ${cableId} on ${tie.face}`,
+          ).toBeGreaterThan(0);
+
+          // Category separation check: never mix power with non-power
+          for (const seg of matchingSegs) {
+            const segGroup = seg.category === "power" ? "power" : "data";
+            expect(segGroup).toBe(tie.categoryGroup);
+          }
+
+          // Every cable in tie.cableIds must have an actual straight segment covering the tie station
+          const onStraightSegment = matchingSegs.some((seg) => {
+            const lines = parseStraightLineSegments(seg.svgPathD);
+            return lines.some((ln) => {
+              if (tie.orientation === "horizontal") {
+                if (Math.abs(ln.x1 - ln.x2) > 0.05) return false;
+                const x = (ln.x1 + ln.x2) / 2;
+                const yLo = Math.min(ln.y1, ln.y2);
+                const yHi = Math.max(ln.y1, ln.y2);
+                return (
+                  tie.yMm > yLo + 0.5 &&
+                  tie.yMm < yHi - 0.5 &&
+                  x >= tie.xMm - halfSpan &&
+                  x <= tie.xMm + halfSpan
+                );
+              }
+              if (Math.abs(ln.y1 - ln.y2) > 0.05) return false;
+              const y = (ln.y1 + ln.y2) / 2;
+              const xLo = Math.min(ln.x1, ln.x2);
+              const xHi = Math.max(ln.x1, ln.x2);
+              return (
+                tie.xMm > xLo + 0.5 &&
+                tie.xMm < xHi - 0.5 &&
+                y >= tie.yMm - halfSpan &&
+                y <= tie.yMm + halfSpan
+              );
+            });
+          });
+          expect(
+            onStraightSegment,
+            `Example #${idx + 1}: tie (${tie.xMm}, ${tie.yMm}) does not lie on straight segment of ${cableId}`,
+          ).toBe(true);
+        }
+      }
+    }
+
+    // Example #12 (Church Broadcast) has real multi-cable bundles with ties verified above
+    expect(totalTiesChecked).toBeGreaterThanOrEqual(3);
+  });
 });

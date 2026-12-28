@@ -1031,52 +1031,177 @@ export function renderSlackSpool(params: {
   );
 }
 
-export function renderCableTiePoint(tiePoint: CableTiePoint, cableId: string): string {
+function formatCableTieTooltip(
+  tiePoint: CableTiePoint,
+  cableIds: readonly string[],
+  anchored: boolean,
+): string {
   const isVelcro = tiePoint.kind === "velcro";
-  const tooltip = isVelcro ? `Velcro strap \u2022 ${cableId}` : `Zip tie \u2022 ${cableId}`;
-  const parts = isVelcro
-    ? [
+  const cableList = cableIds.join(", ");
+  if (anchored) {
+    const kindPrefix = isVelcro ? "Velcro" : "Zip-tie";
+    const anchorTarget =
+      tiePoint.anchorKind === "lacing-bar" || tiePoint.orientation === "vertical"
+        ? "bar anchor"
+        : "rail anchor";
+    return cableList.length > 0
+      ? `${kindPrefix} ${anchorTarget} - ${cableList}`
+      : `${kindPrefix} ${anchorTarget}`;
+  }
+  const kindLabel = isVelcro ? "Velcro strap" : "Zip tie";
+  if (cableIds.length >= 2) {
+    const catLabel = tiePoint.categoryGroup ? `${tiePoint.categoryGroup} ` : "";
+    return `${kindLabel} - ${cableIds.length} ${catLabel}cables (${cableList})`;
+  }
+  return cableList.length > 0 ? `${kindLabel} - ${cableList}` : kindLabel;
+}
+
+export function renderCableTiePoint(tiePoint: CableTiePoint, fallbackCableId?: string): string {
+  const isVelcro = tiePoint.kind === "velcro";
+  const orientation = tiePoint.orientation ?? "horizontal";
+  const isHorizontal = orientation === "horizontal";
+  const spanMm = Math.max(6, tiePoint.spanMm ?? (isVelcro ? 8 : 7));
+  const halfSpan = spanMm / 2;
+  const cableIds =
+    tiePoint.cableIds && tiePoint.cableIds.length > 0
+      ? tiePoint.cableIds
+      : fallbackCableId !== undefined
+        ? [fallbackCableId]
+        : [];
+  const anchored = tiePoint.anchored === true;
+  const tooltip = formatCableTieTooltip(tiePoint, cableIds, anchored);
+  const thickness = isVelcro ? 3.4 : 2.0;
+  const halfThick = thickness / 2;
+  const parts: string[] = [];
+
+  if (isVelcro) {
+    // Main hook-and-loop wrap band
+    parts.push(
+      svgEl("rect", {
+        class: "rack-tie-band",
+        x: fmtNum(isHorizontal ? tiePoint.xMm - halfSpan : tiePoint.xMm - halfThick),
+        y: fmtNum(isHorizontal ? tiePoint.yMm - halfThick : tiePoint.yMm - halfSpan),
+        width: fmtNum(isHorizontal ? spanMm : thickness),
+        height: fmtNum(isHorizontal ? thickness : spanMm),
+        rx: 1.2,
+        fill: "var(--rack-velcro-bg)",
+        "fill-opacity": 0.92,
+        stroke: "var(--rack-velcro-stroke)",
+        "stroke-width": 0.65,
+      }),
+    );
+
+    // Subtle overlap buckle fold tab near the trailing end
+    const tabLen = Math.min(2.8, spanMm * 0.28);
+    const tabThick = thickness + 0.7;
+    if (isHorizontal) {
+      parts.push(
         svgEl("rect", {
-          x: fmtNum(tiePoint.xMm - 4),
-          y: fmtNum(tiePoint.yMm - 1.6),
-          width: 8,
-          height: 3.2,
-          rx: 1.1,
-          fill: "var(--rack-velcro-bg)",
-          "fill-opacity": 0.8,
-          stroke: "var(--rack-velcro-stroke)",
-          "stroke-width": 0.6,
+          class: "rack-tie-buckle",
+          x: fmtNum(tiePoint.xMm + halfSpan - tabLen - 0.8),
+          y: fmtNum(tiePoint.yMm - tabThick / 2),
+          width: fmtNum(tabLen),
+          height: fmtNum(tabThick),
+          rx: 0.7,
+          fill: "var(--rack-velcro-stroke)",
+          "fill-opacity": 0.9,
         }),
-      ]
-    : [
+      );
+    } else {
+      parts.push(
         svgEl("rect", {
-          x: fmtNum(tiePoint.xMm - 3.5),
-          y: fmtNum(tiePoint.yMm - 1.0),
-          width: 7,
-          height: 2.0,
-          rx: 0.4,
-          fill: "var(--rack-hw-detail)",
-          "fill-opacity": 0.85,
-          stroke: "var(--rack-hw-stroke)",
-          "stroke-width": 0.5,
+          class: "rack-tie-buckle",
+          x: fmtNum(tiePoint.xMm - tabThick / 2),
+          y: fmtNum(tiePoint.yMm + halfSpan - tabLen - 0.8),
+          width: fmtNum(tabThick),
+          height: fmtNum(tabLen),
+          rx: 0.7,
+          fill: "var(--rack-velcro-stroke)",
+          "fill-opacity": 0.9,
         }),
+      );
+    }
+  } else {
+    // Nylon zip-tie band + locking head block
+    parts.push(
+      svgEl("rect", {
+        class: "rack-tie-band",
+        x: fmtNum(isHorizontal ? tiePoint.xMm - halfSpan : tiePoint.xMm - halfThick),
+        y: fmtNum(isHorizontal ? tiePoint.yMm - halfThick : tiePoint.yMm - halfSpan),
+        width: fmtNum(isHorizontal ? spanMm : thickness),
+        height: fmtNum(isHorizontal ? thickness : spanMm),
+        rx: 0.4,
+        fill: "var(--rack-hw-detail)",
+        "fill-opacity": 0.9,
+        stroke: "var(--rack-hw-stroke)",
+        "stroke-width": 0.55,
+      }),
+    );
+    const headLen = 2.2;
+    const headThick = thickness + 1.4;
+    if (isHorizontal) {
+      parts.push(
         svgEl("rect", {
-          x: fmtNum(tiePoint.xMm + 2.5),
-          y: fmtNum(tiePoint.yMm - 1.6),
-          width: 2.0,
-          height: 3.2,
-          rx: 0.4,
+          class: "rack-tie-head",
+          x: fmtNum(tiePoint.xMm + halfSpan - headLen + 0.5),
+          y: fmtNum(tiePoint.yMm - headThick / 2),
+          width: fmtNum(headLen),
+          height: fmtNum(headThick),
+          rx: 0.45,
           fill: "var(--rack-hw-stroke)",
         }),
-      ];
+      );
+    } else {
+      parts.push(
+        svgEl("rect", {
+          class: "rack-tie-head",
+          x: fmtNum(tiePoint.xMm - headThick / 2),
+          y: fmtNum(tiePoint.yMm + halfSpan - headLen + 0.5),
+          width: fmtNum(headThick),
+          height: fmtNum(headLen),
+          rx: 0.45,
+          fill: "var(--rack-hw-stroke)",
+        }),
+      );
+    }
+  }
 
+  // Distinct compact saddle/anchor clip indicator when anchored to a rack rail or lacing bar
+  if (anchored) {
+    const clipSize = 2.4;
+    parts.push(
+      svgEl("rect", {
+        class: "rack-tie-anchor",
+        x: fmtNum(tiePoint.xMm - clipSize / 2),
+        y: fmtNum(tiePoint.yMm - clipSize / 2),
+        width: fmtNum(clipSize),
+        height: fmtNum(clipSize),
+        rx: 0.6,
+        fill: "var(--rack-cable-halo)",
+        stroke: isVelcro ? "var(--rack-velcro-stroke)" : "var(--rack-hw-stroke)",
+        "stroke-width": 0.7,
+      }),
+    );
+  }
+
+  const sanitizedIds = cableIds.map((id) => sanitizeSvgId(id));
   return svgEl(
     "g",
     {
       class: "rack-tie-point",
       "data-tie-kind": tiePoint.kind,
-      "data-cable-id": sanitizeSvgId(cableId),
+      "data-tie-orientation": orientation,
+      "data-tie-span": fmtNum(spanMm),
+      "data-tie-count": cableIds.length,
+      "data-tie-anchored": anchored ? "true" : "false",
+      ...(tiePoint.categoryGroup ? { "data-tie-category": tiePoint.categoryGroup } : {}),
+      ...(sanitizedIds.length === 1 ? { "data-cable-id": sanitizedIds[0] } : {}),
+      ...(sanitizedIds.length > 0 ? { "data-cable-ids": sanitizedIds.join(" ") } : {}),
       "data-tooltip": tooltip,
+      tabindex: "0",
+      role: "img",
+      "aria-label": tooltip,
+      "pointer-events": "all",
     },
     parts.join(""),
   );

@@ -18,6 +18,7 @@ import { computeZeroUPduGeometry } from "../registry/zero-u-pdu-layout.js";
 import { buildPortIndex, lookupPort } from "../router/corridors.js";
 import {
   CLEAR_OPENING_MM,
+  cableStrokeWidthMm,
   MOUNTING_PITCH_MM,
   PANEL_WIDTH_MM,
   rackHeightMm,
@@ -1362,7 +1363,7 @@ function renderCableSegment(
   }
   const rawColor = isValidColor(segment.color) ? segment.color : "#2e4fa2";
   const color = resolveCableColorCss(rawColor);
-  const coreWidth = Math.max(1.5, Math.min(10, segment.odMm * 0.65));
+  const coreWidth = cableStrokeWidthMm(segment.odMm);
   const haloWidth = coreWidth + 2.6;
 
   const parts: string[] = [
@@ -1396,14 +1397,6 @@ function renderCableSegment(
 
   if (segment.slackLoop && segment.slackLoop.face === segment.face) {
     parts.push(renderSlackLoop(segment.slackLoop, segment.cableId, color));
-  }
-
-  if (segment.tiePoints) {
-    for (const tp of segment.tiePoints) {
-      if (tp.face === segment.face) {
-        parts.push(renderCableTiePoint(tp, segment.cableId));
-      }
-    }
   }
 
   if (segment.externalExit) {
@@ -1662,6 +1655,7 @@ export function composeRackSvg(
     layerContent.set(layer, []);
   }
   const portHitTargetsMarkup: string[] = [];
+  const cableTiesMarkup: string[] = [];
   const uLabelsMarkup: string[] = [];
 
   const framesMarkup: string[] = [];
@@ -2020,7 +2014,49 @@ export function composeRackSvg(
       layerContent.get(layer)?.push(wrap(items.join("")));
     }
 
+    // Deduplicated bundle ties rendered above all cable layers on this face
     if (routeResult) {
+      const cableLayerById = new Map<string, SvgLayerName>();
+      for (const seg of routeResult.segments) {
+        if (seg.face === offset.face) {
+          cableLayerById.set(seg.cableId, layerForCableCategory(seg.category));
+        }
+      }
+      const isTieVisible = (cableIds: readonly string[] | undefined): boolean => {
+        if (!cableIds || cableIds.length === 0) {
+          return true;
+        }
+        return cableIds.some((id) => {
+          const layer = cableLayerById.get(id);
+          return layer === undefined || !hiddenSet.has(layer);
+        });
+      };
+
+      const faceTieParts: string[] = [];
+      if (routeResult.bundleTies !== undefined) {
+        for (const tie of routeResult.bundleTies) {
+          if (tie.face !== offset.face) continue;
+          if (!isTieVisible(tie.cableIds)) continue;
+          faceTieParts.push(renderCableTiePoint(tie));
+        }
+      } else {
+        const seenLegacy = new Set<string>();
+        for (const seg of routeResult.segments) {
+          if (seg.face !== offset.face || !seg.tiePoints) continue;
+          if (hiddenSet.has(layerForCableCategory(seg.category))) continue;
+          for (const tp of seg.tiePoints) {
+            if (tp.face !== offset.face) continue;
+            const key = `${tp.kind}:${tp.orientation ?? "horizontal"}:${tp.xMm}:${tp.yMm}:${tp.spanMm ?? ""}:${(tp.cableIds ?? [seg.cableId]).join(",")}`;
+            if (seenLegacy.has(key)) continue;
+            seenLegacy.add(key);
+            faceTieParts.push(renderCableTiePoint(tp, seg.cableId));
+          }
+        }
+      }
+      if (faceTieParts.length > 0) {
+        cableTiesMarkup.push(wrap(faceTieParts.join("")));
+      }
+
       // Diagnostics located on this face
       const diagItems = routeResult.diagnostics
         .filter((d) => d.location && (d.location.face ?? "front") === offset.face)
@@ -2081,6 +2117,19 @@ export function composeRackSvg(
       );
     }
     if (layer === "enclosure-panels") {
+      if (cableTiesMarkup.length > 0) {
+        rootChildren.push(
+          svgEl(
+            "g",
+            {
+              class: "rack-cable-ties",
+              "data-layer": "cable-ties",
+              display: hiddenSet.has("cable-management") ? "none" : undefined,
+            },
+            cableTiesMarkup.join(""),
+          ),
+        );
+      }
       rootChildren.push(
         svgEl("g", { "data-layer": "port-hit-targets" }, portHitTargetsMarkup.join("")),
       );

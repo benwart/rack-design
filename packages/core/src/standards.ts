@@ -174,6 +174,12 @@ export function cableCrossSectionAreaMm2(odMm: number): number {
   return (Math.PI / 4) * odMm * odMm;
 }
 
+/** Visual SVG stroke width (mm) for a cable jacket of outer diameter `odMm`. */
+export function cableStrokeWidthMm(odMm: number): number {
+  const safeOd = Number.isFinite(odMm) && odMm > 0 ? odMm : 1;
+  return Math.max(1.5, Math.min(10, safeOd * 0.65));
+}
+
 /**
  * Authoritative physical defaults for all 30 cable types from
  * EIA/TIA-568, ITU-T G.652/G.657, SFF-8431, MIL-C-17, TIA/EIA-232-F,

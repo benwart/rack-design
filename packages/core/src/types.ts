@@ -783,11 +783,30 @@ export interface SlackLoopPlacement {
   readonly slackMm: number;
 }
 
+export type CableTieOrientation = "horizontal" | "vertical";
+
+export type CableTieCategoryGroup = "power" | "data";
+
+export type CableTieAnchorKind = "rail" | "lacing-bar";
+
 export interface CableTiePoint {
   readonly kind: "velcro" | "zip-tie";
   readonly xMm: number;
   readonly yMm: number;
   readonly face: ViewFace;
+  readonly orientation?: CableTieOrientation;
+  readonly spanMm?: number;
+  readonly categoryGroup?: CableTieCategoryGroup;
+  readonly cableIds?: readonly string[];
+  readonly anchored?: boolean;
+  readonly anchorKind?: CableTieAnchorKind;
+}
+
+export interface BundleTie extends CableTiePoint {
+  readonly orientation: CableTieOrientation;
+  readonly spanMm: number;
+  readonly categoryGroup: CableTieCategoryGroup;
+  readonly cableIds: readonly string[];
 }
 
 export interface CableLengthSummary {
@@ -871,6 +890,7 @@ export interface RouteResult {
   readonly diagnostics: readonly Diagnostic[];
   readonly channelFills: readonly ChannelFillSummary[];
   readonly cableSummaries?: readonly CableLengthSummary[];
+  readonly bundleTies?: readonly BundleTie[];
 }
 
 export type RouterFn = (input: RouteInput) => RouteResult;

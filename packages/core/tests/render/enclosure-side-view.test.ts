@@ -1259,7 +1259,12 @@ cables:
     type: audio-xlr
     from: mix-1:out-1
     to: sw-vid:audio-in-1
-    label: Main Mix
+    label: Main Mix L
+  - id: c-xlr-2
+    type: audio-xlr
+    from: mix-1:out-2
+    to: sw-vid:audio-in-2
+    label: Main Mix R
   - id: c-dmx-ext
     type: dmx
     from: dmx-1:dmx-1

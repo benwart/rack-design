@@ -1,0 +1,448 @@
+import { cableStrokeWidthMm, PANEL_WIDTH_MM, U_HEIGHT_MM, uToTopYMm } from "../standards.js";
+import type {
+  BundleTie,
+  CableCategory,
+  CableManagementItem,
+  CableTieCategoryGroup,
+  ViewFace,
+} from "../types.js";
+import type { StraightSegment } from "./fillets.js";
+import type { HorizontalCorridor, RackLayout, VerticalCorridor } from "./geometry.js";
+
+/** Vertical bundle-tie station spacing: 4U = 177.8 mm (within BICSI/TIA-569 150-220 mm). */
+export const VERTICAL_STATION_STEP_U = 4;
+
+/** Horizontal bundle-tie station spacing: 140 mm (within 120-160 mm). */
+export const HORIZONTAL_STATION_STEP_MM = 140;
+
+/** Minimum straight-segment clearance (mm) from corner fillets / breakouts. */
+export const TIE_END_CLEARANCE_MM = 4;
+
+/** Maximum edge-to-edge gap (mm) between adjacent same-category cables in one bundle. */
+export const BUNDLE_CLUSTER_MAX_GAP_MM = 8;
+
+/** Strap overhang (mm) beyond the outermost cable edges on each side. */
+export const TIE_WRAP_OVERHANG_MM = 1.5;
+
+/** Maximum distance (mm) from a rack rail / vertical manager edge for a single-wire rail anchor. */
+export const RAIL_ANCHOR_REACH_MM = 32;
+
+const ORTHO_EPS = 1e-3;
+const CORRIDOR_X_TOL = 0.5;
+
+export interface TieEligibleLeg {
+  readonly legKey: string;
+  readonly cableId: string;
+  readonly category: CableCategory;
+  readonly face: ViewFace;
+  readonly odMm: number;
+  readonly straightSegments: readonly StraightSegment[];
+  readonly verticalCorridor?: VerticalCorridor;
+  readonly startCorridor?: HorizontalCorridor;
+  readonly endCorridor?: HorizontalCorridor;
+}
+
+export interface BundleTiesResult {
+  readonly bundleTies: readonly BundleTie[];
+  readonly tiePointsByLegKey: ReadonlyMap<string, readonly BundleTie[]>;
+}
+
+interface StationCrossing {
+  readonly legKey: string;
+  readonly cableId: string;
+  readonly categoryGroup: CableTieCategoryGroup;
+  readonly pos: number;
+  readonly halfStroke: number;
+}
+
+interface HorizontalTieBand {
+  readonly id: string;
+  readonly face: ViewFace;
+  readonly yTop: number;
+  readonly yBottom: number;
+  readonly pinchKind: "velcro" | "zip-tie";
+  readonly isLacingBar: boolean;
+}
+
+function toCategoryGroup(category: CableCategory): CableTieCategoryGroup {
+  return category === "power" ? "power" : "data";
+}
+
+function round2(n: number): number {
+  const val = Math.round(n * 100) / 100;
+  return Object.is(val, -0) ? 0 : val;
+}
+
+function computeVerticalStations(uTotal: number, totalHeightMm: number): readonly number[] {
+  if (uTotal <= 2) {
+    return [round2(totalHeightMm / 2)];
+  }
+  const stations: number[] = [];
+  for (let u = 2; u <= uTotal - 1; u += VERTICAL_STATION_STEP_U) {
+    const yMid = uToTopYMm(uTotal, u, 1) + U_HEIGHT_MM / 2;
+    stations.push(round2(yMid));
+  }
+  return stations.sort((a, b) => a - b);
+}
+
+function computeHorizontalStations(layout: RackLayout): readonly number[] {
+  const midX = layout.panelLeftX + PANEL_WIDTH_MM / 2;
+  const minX = layout.panelLeftX + 24;
+  const maxX = layout.panelRightX - 24;
+  const stations: number[] = [round2(midX)];
+  for (let offset = HORIZONTAL_STATION_STEP_MM; ; offset += HORIZONTAL_STATION_STEP_MM) {
+    const left = midX - offset;
+    const right = midX + offset;
+    if (left < minX && right > maxX) {
+      break;
+    }
+    if (left >= minX) {
+      stations.push(round2(left));
+    }
+    if (right <= maxX) {
+      stations.push(round2(right));
+    }
+  }
+  return stations.sort((a, b) => a - b);
+}
+
+function clusterCrossings(crossings: readonly StationCrossing[]): readonly StationCrossing[][] {
+  if (crossings.length === 0) {
+    return [];
+  }
+  const sorted = crossings
+    .slice()
+    .sort((a, b) => a.pos - b.pos || (a.cableId < b.cableId ? -1 : a.cableId > b.cableId ? 1 : 0));
+
+  const clusters: StationCrossing[][] = [];
+  let current: StationCrossing[] = [sorted[0] as StationCrossing];
+
+  for (let i = 1; i < sorted.length; i++) {
+    const prev = current[current.length - 1] as StationCrossing;
+    const curr = sorted[i] as StationCrossing;
+    const edgeGap = curr.pos - curr.halfStroke - (prev.pos + prev.halfStroke);
+    if (curr.categoryGroup !== prev.categoryGroup || edgeGap > BUNDLE_CLUSTER_MAX_GAP_MM) {
+      clusters.push(current);
+      current = [curr];
+    } else {
+      current.push(curr);
+    }
+  }
+  clusters.push(current);
+  return clusters;
+}
+
+function matchesFace(itemFace: ViewFace | "both" | undefined, target: ViewFace): boolean {
+  return itemFace === undefined || itemFace === "both" || itemFace === target;
+}
+
+function lacingBarPinchKind(
+  pinchItems: readonly CableManagementItem[],
+  face: ViewFace,
+  uStart: number,
+  uHeight: number,
+): "velcro" | "zip-tie" {
+  const uEnd = uStart + uHeight - 1;
+  for (const item of pinchItems) {
+    if (!matchesFace(item.face, face)) continue;
+    if (item.kind !== "zip-tie") continue;
+    if (item.uStart !== undefined) {
+      const h = item.uHeight ?? 1;
+      const itemEnd = item.uStart + h - 1;
+      if (item.uStart <= uEnd && uStart <= itemEnd) {
+        return "zip-tie";
+      }
+    } else if (item.side === undefined) {
+      return "zip-tie";
+    }
+  }
+  return "velcro";
+}
+
+function collectHorizontalBands(
+  layout: RackLayout,
+  legs: readonly TieEligibleLeg[],
+): readonly HorizontalTieBand[] {
+  const bands: HorizontalTieBand[] = [];
+  const faces: readonly ViewFace[] = ["front", "rear"];
+
+  // 1. Lacing bars always act as tie-down bands on their mounted face and U range.
+  for (const item of layout.rack.hardware) {
+    if (item.kind !== "lacing-bar") continue;
+    const uStart = item.uStart;
+    const uHeight = item.uHeight ?? 1;
+    if (
+      uStart === undefined ||
+      !Number.isInteger(uStart) ||
+      !Number.isInteger(uHeight) ||
+      uStart < 1 ||
+      uHeight < 1 ||
+      uStart + uHeight - 1 > layout.rack.uTotal
+    ) {
+      continue;
+    }
+    const yTop = uToTopYMm(layout.rack.uTotal, uStart, uHeight);
+    const yBottom = yTop + uHeight * U_HEIGHT_MM;
+    for (const face of faces) {
+      if (!matchesFace(item.face, face)) continue;
+      bands.push({
+        id: `lacing:${item.id}:${face}`,
+        face,
+        yTop,
+        yBottom,
+        pinchKind: lacingBarPinchKind(layout.pinchItems, face, uStart, uHeight),
+        isLacingBar: true,
+      });
+    }
+  }
+
+  // 2. Pinched horizontal corridors (finger-duct, d-ring, seam) not already inside a lacing bar.
+  const seenCorridors = new Set<string>();
+  const maybeAddCorridor = (corridor: HorizontalCorridor | undefined): void => {
+    if (!corridor?.pinchKind) return;
+    const key = `${corridor.face}:${corridor.id}`;
+    if (seenCorridors.has(key)) return;
+    seenCorridors.add(key);
+
+    const overlapsLacingBar = bands.some(
+      (b) =>
+        b.isLacingBar &&
+        b.face === corridor.face &&
+        corridor.centerY >= b.yTop - 0.5 &&
+        corridor.centerY <= b.yBottom + 0.5,
+    );
+    if (overlapsLacingBar) return;
+
+    bands.push({
+      id: `hcorr:${key}`,
+      face: corridor.face,
+      yTop: corridor.centerY - U_HEIGHT_MM / 2,
+      yBottom: corridor.centerY + U_HEIGHT_MM / 2,
+      pinchKind: corridor.pinchKind,
+      isLacingBar: false,
+    });
+  };
+
+  for (const leg of legs) {
+    maybeAddCorridor(leg.startCorridor);
+    maybeAddCorridor(leg.endCorridor);
+  }
+
+  return bands;
+}
+
+function isAdjacentToRailOrManager(
+  xMm: number,
+  corridor: VerticalCorridor,
+  layout: RackLayout,
+): boolean {
+  const railEdgeX = corridor.side === "left" ? layout.panelLeftX : layout.panelRightX;
+  if (Math.abs(xMm - railEdgeX) <= RAIL_ANCHOR_REACH_MM) {
+    return true;
+  }
+  const hasVerticalDuct = layout.rack.hardware.some(
+    (item) =>
+      item.kind === "vertical-duct" &&
+      matchesFace(item.face, corridor.face) &&
+      (item.side === undefined || item.side === "both" || item.side === corridor.side),
+  );
+  if (hasVerticalDuct) {
+    const ductInnerEdgeX =
+      corridor.side === "left" ? layout.panelLeftX - 8 : layout.panelRightX + 8;
+    if (Math.abs(xMm - ductInnerEdgeX) <= RAIL_ANCHOR_REACH_MM) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function computeBundleTies(
+  layout: RackLayout,
+  legs: readonly TieEligibleLeg[],
+): BundleTiesResult {
+  const bundleTies: BundleTie[] = [];
+  const tiePointsByLegKey = new Map<string, BundleTie[]>();
+
+  const recordTie = (tie: BundleTie, legKeys: readonly string[]): void => {
+    bundleTies.push(tie);
+    for (const legKey of legKeys) {
+      const list = tiePointsByLegKey.get(legKey) ?? [];
+      list.push(tie);
+      tiePointsByLegKey.set(legKey, list);
+    }
+  };
+
+  // --- 1. Vertical corridors (horizontal straps wrapping vertical bundles) ---
+  const verticalStations = computeVerticalStations(layout.rack.uTotal, layout.totalHeightMm);
+
+  for (const corridor of layout.verticalCorridors.values()) {
+    if (!corridor.pinchKind) {
+      continue;
+    }
+    const faceLegs = legs.filter((leg) => leg.face === corridor.face);
+    if (faceLegs.length === 0) {
+      continue;
+    }
+
+    for (const stationY of verticalStations) {
+      const crossingsByCable = new Map<string, StationCrossing>();
+
+      for (const leg of faceLegs) {
+        if (crossingsByCable.has(leg.cableId)) continue;
+        const halfStroke = cableStrokeWidthMm(leg.odMm) / 2;
+
+        for (const seg of leg.straightSegments) {
+          if (Math.abs(seg.x1 - seg.x2) > ORTHO_EPS) continue;
+          const x = (seg.x1 + seg.x2) / 2;
+          if (x < corridor.minX - CORRIDOR_X_TOL || x > corridor.maxX + CORRIDOR_X_TOL) {
+            continue;
+          }
+          const yLo = Math.min(seg.y1, seg.y2);
+          const yHi = Math.max(seg.y1, seg.y2);
+          if (stationY >= yLo + TIE_END_CLEARANCE_MM && stationY <= yHi - TIE_END_CLEARANCE_MM) {
+            crossingsByCable.set(leg.cableId, {
+              legKey: leg.legKey,
+              cableId: leg.cableId,
+              categoryGroup: toCategoryGroup(leg.category),
+              pos: x,
+              halfStroke,
+            });
+            break;
+          }
+        }
+      }
+
+      if (crossingsByCable.size === 0) continue;
+
+      for (const cluster of clusterCrossings([...crossingsByCable.values()])) {
+        const categoryGroup = (cluster[0] as StationCrossing).categoryGroup;
+        if (cluster.length >= 2) {
+          const minEdge = Math.min(...cluster.map((c) => c.pos - c.halfStroke));
+          const maxEdge = Math.max(...cluster.map((c) => c.pos + c.halfStroke));
+          const spanMm = round2(maxEdge - minEdge + 2 * TIE_WRAP_OVERHANG_MM);
+          const xMm = round2((minEdge + maxEdge) / 2);
+          recordTie(
+            {
+              kind: corridor.pinchKind,
+              orientation: "horizontal",
+              xMm,
+              yMm: stationY,
+              spanMm,
+              face: corridor.face,
+              categoryGroup,
+              cableIds: cluster.map((c) => c.cableId),
+              anchored: false,
+            },
+            cluster.map((c) => c.legKey),
+          );
+        } else {
+          const solo = cluster[0] as StationCrossing;
+          if (isAdjacentToRailOrManager(solo.pos, corridor, layout)) {
+            const spanMm = round2(Math.max(8, solo.halfStroke * 2 + 2 * TIE_WRAP_OVERHANG_MM));
+            recordTie(
+              {
+                kind: corridor.pinchKind,
+                orientation: "horizontal",
+                xMm: round2(solo.pos),
+                yMm: stationY,
+                spanMm,
+                face: corridor.face,
+                categoryGroup,
+                cableIds: [solo.cableId],
+                anchored: true,
+                anchorKind: "rail",
+              },
+              [solo.legKey],
+            );
+          }
+        }
+      }
+    }
+  }
+
+  // --- 2. Horizontal corridors & lacing bars (vertical straps wrapping horizontal bundles) ---
+  const horizontalStations = computeHorizontalStations(layout);
+  const horizontalBands = collectHorizontalBands(layout, legs);
+
+  for (const band of horizontalBands) {
+    const faceLegs = legs.filter((leg) => leg.face === band.face);
+    if (faceLegs.length === 0) {
+      continue;
+    }
+
+    for (const stationX of horizontalStations) {
+      const crossingsByCable = new Map<string, StationCrossing>();
+
+      for (const leg of faceLegs) {
+        if (crossingsByCable.has(leg.cableId)) continue;
+        const halfStroke = cableStrokeWidthMm(leg.odMm) / 2;
+
+        for (const seg of leg.straightSegments) {
+          if (Math.abs(seg.y1 - seg.y2) > ORTHO_EPS) continue;
+          const y = (seg.y1 + seg.y2) / 2;
+          if (y < band.yTop - 0.5 || y > band.yBottom + 0.5) {
+            continue;
+          }
+          const xLo = Math.min(seg.x1, seg.x2);
+          const xHi = Math.max(seg.x1, seg.x2);
+          if (stationX >= xLo + TIE_END_CLEARANCE_MM && stationX <= xHi - TIE_END_CLEARANCE_MM) {
+            crossingsByCable.set(leg.cableId, {
+              legKey: leg.legKey,
+              cableId: leg.cableId,
+              categoryGroup: toCategoryGroup(leg.category),
+              pos: y,
+              halfStroke,
+            });
+            break;
+          }
+        }
+      }
+
+      if (crossingsByCable.size === 0) continue;
+
+      for (const cluster of clusterCrossings([...crossingsByCable.values()])) {
+        const categoryGroup = (cluster[0] as StationCrossing).categoryGroup;
+        if (cluster.length >= 2) {
+          const minEdge = Math.min(...cluster.map((c) => c.pos - c.halfStroke));
+          const maxEdge = Math.max(...cluster.map((c) => c.pos + c.halfStroke));
+          const spanMm = round2(maxEdge - minEdge + 2 * TIE_WRAP_OVERHANG_MM);
+          const yMm = round2((minEdge + maxEdge) / 2);
+          recordTie(
+            {
+              kind: band.pinchKind,
+              orientation: "vertical",
+              xMm: stationX,
+              yMm,
+              spanMm,
+              face: band.face,
+              categoryGroup,
+              cableIds: cluster.map((c) => c.cableId),
+              anchored: false,
+            },
+            cluster.map((c) => c.legKey),
+          );
+        } else if (band.isLacingBar) {
+          const solo = cluster[0] as StationCrossing;
+          const spanMm = round2(Math.max(8, solo.halfStroke * 2 + 2 * TIE_WRAP_OVERHANG_MM));
+          recordTie(
+            {
+              kind: band.pinchKind,
+              orientation: "vertical",
+              xMm: stationX,
+              yMm: round2(solo.pos),
+              spanMm,
+              face: band.face,
+              categoryGroup,
+              cableIds: [solo.cableId],
+              anchored: true,
+              anchorKind: "lacing-bar",
+            },
+            [solo.legKey],
+          );
+        }
+      }
+    }
+  }
+
+  return { bundleTies, tiePointsByLegKey };
+}

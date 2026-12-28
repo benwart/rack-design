@@ -1,16 +1,10 @@
 import { type ResolvedCableSpec, resolveCableSpec } from "../registry/cables.js";
-import {
-  CABLE_DEFAULTS,
-  EXCESS_SLACK_WARN_MM,
-  U_HEIGHT_MM,
-  VELCRO_MAX_SPACING_MM,
-} from "../standards.js";
+import { CABLE_DEFAULTS, EXCESS_SLACK_WARN_MM, U_HEIGHT_MM } from "../standards.js";
 import type {
   CableLengthMode,
   CableLengthSummary,
   CableSpec,
   CableTermination,
-  CableTiePoint,
   Diagnostic,
   ExitDirection,
   ExternalEndpointSpec,
@@ -49,6 +43,7 @@ import {
   computeSCurveLengthMm,
   filletPolyline,
   type Point2D,
+  type StraightSegment,
 } from "./fillets.js";
 import {
   buildRackLayout,
@@ -59,6 +54,18 @@ import {
   type VerticalCorridor,
   type VerticalSide,
 } from "./geometry.js";
+import { computeBundleTies } from "./ties.js";
+
+export {
+  BUNDLE_CLUSTER_MAX_GAP_MM,
+  computeBundleTies,
+  HORIZONTAL_STATION_STEP_MM,
+  RAIL_ANCHOR_REACH_MM,
+  TIE_END_CLEARANCE_MM,
+  TIE_WRAP_OVERHANG_MM,
+  VERTICAL_STATION_STEP_U,
+} from "./ties.js";
+
 import { assignCorridorTracks, type TrackInterval } from "./tracks.js";
 
 const DIRECT_PATCH_MIN_DY_MM = 0.5 * U_HEIGHT_MM;
@@ -451,44 +458,6 @@ function makeVirtualExternalPort(ext: ExternalEndpointSpec, anchor: ResolvedPort
   };
 }
 
-function collectLegTiePoints(
-  leg: PlannedLeg,
-  trackOffsets: ReadonlyMap<string, number>,
-): CableTiePoint[] {
-  const points: CableTiePoint[] = [];
-  if (leg.verticalCorridor?.pinchKind) {
-    const vOffset = trackOffsets.get(`${leg.legKey}:v`) ?? 0;
-    const xMm = Math.min(
-      Math.max(leg.verticalCorridor.centerX + vOffset, leg.verticalCorridor.minX),
-      leg.verticalCorridor.maxX,
-    );
-    const y1 = leg.startCorridor?.centerY ?? leg.start.point.y;
-    const y2 = leg.endCorridor?.centerY ?? leg.end.point.y;
-    const span = Math.abs(y2 - y1);
-    const count = Math.max(1, Math.floor(span / VELCRO_MAX_SPACING_MM));
-    const minY = Math.min(y1, y2);
-    for (let i = 1; i <= count; i++) {
-      const yMm = minY + (span * i) / (count + 1);
-      points.push({
-        kind: leg.verticalCorridor.pinchKind,
-        xMm: Number(xMm.toFixed(2)),
-        yMm: Number(yMm.toFixed(2)),
-        face: leg.face,
-      });
-    }
-  }
-  if (leg.startCorridor?.pinchKind && !leg.verticalCorridor) {
-    const hsOffset = trackOffsets.get(`${leg.legKey}:hs`) ?? 0;
-    points.push({
-      kind: leg.startCorridor.pinchKind,
-      xMm: Number(((leg.start.point.x + leg.end.point.x) / 2).toFixed(2)),
-      yMm: Number((leg.startCorridor.centerY + hsOffset).toFixed(2)),
-      face: leg.face,
-    });
-  }
-  return points;
-}
-
 export function routeCables(input: RouteInput): RouteResult {
   const layout = buildRackLayout(input.rack, input.hardware);
   const portIndex = buildPortIndex(input.ports);
@@ -841,7 +810,7 @@ export function routeCables(input: RouteInput): RouteResult {
     readonly routedSide?: VerticalSide;
     readonly svgPathD: string;
     readonly pathLengthMm: number;
-    readonly tiePoints: readonly CableTiePoint[];
+    readonly straightSegments: readonly StraightSegment[];
   }
 
   const rawSegments: RawSegment[] = [];
@@ -849,13 +818,24 @@ export function routeCables(input: RouteInput): RouteResult {
 
   for (const leg of plannedLegs) {
     const routedSide = leg.verticalCorridor?.side ?? leg.portalSide;
-    const tiePoints = collectLegTiePoints(leg, trackOffsets);
     let svgPathD: string;
     let pathLengthMm: number;
+    let straightSegments: readonly StraightSegment[];
 
     if (leg.directSCurve) {
       svgPathD = buildVerticalSCurvePath(leg.start.point, leg.end.point);
       pathLengthMm = computeSCurveLengthMm(leg.start.point, leg.end.point);
+      straightSegments =
+        Math.abs(leg.end.point.x - leg.start.point.x) <= 1e-6
+          ? [
+              {
+                x1: leg.start.point.x,
+                y1: leg.start.point.y,
+                x2: leg.end.point.x,
+                y2: leg.end.point.y,
+              },
+            ]
+          : [];
     } else {
       const polyline = buildLegPolyline(leg, layout, trackOffsets);
       const filleted = filletPolyline({
@@ -871,6 +851,7 @@ export function routeCables(input: RouteInput): RouteResult {
       diagnostics.push(...filleted.diagnostics);
       svgPathD = filleted.svgPathD;
       pathLengthMm = filleted.pathLengthMm;
+      straightSegments = filleted.straightSegments;
     }
 
     const raw: RawSegment = {
@@ -878,13 +859,30 @@ export function routeCables(input: RouteInput): RouteResult {
       ...(routedSide !== undefined ? { routedSide } : {}),
       svgPathD,
       pathLengthMm,
-      tiePoints,
+      straightSegments,
     };
     rawSegments.push(raw);
     const list = rawSegmentsByCableId.get(leg.cableId) ?? [];
     list.push(raw);
     rawSegmentsByCableId.set(leg.cableId, list);
   }
+
+  const { bundleTies, tiePointsByLegKey } = computeBundleTies(
+    layout,
+    rawSegments.map((raw) => ({
+      legKey: raw.leg.legKey,
+      cableId: raw.leg.cableId,
+      category: raw.leg.category,
+      face: raw.leg.face,
+      odMm: raw.leg.odMm,
+      straightSegments: raw.straightSegments,
+      ...(raw.leg.verticalCorridor !== undefined
+        ? { verticalCorridor: raw.leg.verticalCorridor }
+        : {}),
+      ...(raw.leg.startCorridor !== undefined ? { startCorridor: raw.leg.startCorridor } : {}),
+      ...(raw.leg.endCorridor !== undefined ? { endCorridor: raw.leg.endCorridor } : {}),
+    })),
+  );
 
   const cableSummaries: CableLengthSummary[] = [];
   const summaryByCableId = new Map<string, CableLengthSummary>();
@@ -1101,6 +1099,7 @@ export function routeCables(input: RouteInput): RouteResult {
     if (slackLoop) {
       emittedSlackForCable.add(raw.leg.cableId);
     }
+    const legTies = tiePointsByLegKey.get(raw.leg.legKey);
     segments.push({
       cableId: raw.leg.cableId,
       category: raw.leg.category,
@@ -1123,7 +1122,7 @@ export function routeCables(input: RouteInput): RouteResult {
         : {}),
       ...(raw.leg.externalExit !== undefined ? { externalExit: raw.leg.externalExit } : {}),
       ...(slackLoop !== undefined ? { slackLoop } : {}),
-      ...(raw.tiePoints.length > 0 ? { tiePoints: raw.tiePoints } : {}),
+      ...(legTies && legTies.length > 0 ? { tiePoints: legTies } : {}),
     });
   }
 
@@ -1135,5 +1134,6 @@ export function routeCables(input: RouteInput): RouteResult {
     diagnostics,
     channelFills: fillOutput.channelFills,
     cableSummaries,
+    bundleTies,
   };
 }
