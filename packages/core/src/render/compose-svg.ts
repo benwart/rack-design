@@ -273,7 +273,7 @@ function computeViewLayout(
     };
   }
 
-  // 2x2 grid: top row front/right, bottom row left/rear, centered in colW = max(W, D)
+  // 2x2 grid: top row front/right, bottom row rear/left, centered in colW = max(W, D)
   const colW = Math.max(widthMm, depthMm);
   const row2Y = H + rackH + RG + H;
   return {
@@ -285,8 +285,13 @@ function computeViewLayout(
         offsetY: H,
         widthMm: depthMm,
       },
-      { face: "left", offsetX: M + (colW - depthMm) / 2, offsetY: row2Y, widthMm: depthMm },
-      { face: "rear", offsetX: M + colW + G + (colW - widthMm) / 2, offsetY: row2Y, widthMm },
+      { face: "rear", offsetX: M + (colW - widthMm) / 2, offsetY: row2Y, widthMm },
+      {
+        face: "left",
+        offsetX: M + colW + G + (colW - depthMm) / 2,
+        offsetY: row2Y,
+        widthMm: depthMm,
+      },
     ],
     totalWidth: 2 * M + 2 * colW + G,
     totalHeight: 2 * H + 2 * rackH + RG + F,
