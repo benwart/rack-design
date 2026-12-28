@@ -1,13 +1,15 @@
 import { isValidColor } from "../dsl/validators.js";
 import type { ResolvedRackEnclosure } from "../registry/rack-models.js";
+import type { ResolvedCabinetEntry } from "../router/entries.js";
 import type {
+  ElevationFace,
   EnclosureFanSpec,
   EnclosureMaterial,
   EnclosurePanelSpec,
   SideFace,
   ViewMode,
 } from "../types.js";
-import { fmtNum, svgEl } from "./svg-escape.js";
+import { fmtNum, sanitizeSvgId, svgEl } from "./svg-escape.js";
 
 export interface EnclosureDefIds {
   readonly scopeId: string;
@@ -968,4 +970,250 @@ export function renderDoorEdgeProfile(params: {
       "stroke-width": 1,
     }),
   );
+}
+
+function formatCabinetEntryTooltip(entry: ResolvedCabinetEntry): string {
+  const title = entry.spec.label ?? entry.id;
+  return `${title} \u2022 ${entry.edge} \u2022 ${entry.kind} \u2022 ${entry.purpose}`;
+}
+
+function renderEntryCollarGeometry(params: {
+  readonly entry: ResolvedCabinetEntry;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly horizontal: boolean;
+}): string {
+  const { entry, x, y, width, height, horizontal } = params;
+  const rx = entry.kind === "grommet" || entry.kind === "conduit" ? 2.5 : 1.2;
+  const strokeDash = entry.kind === "knockout" ? "2.5 1.5" : undefined;
+  const parts: string[] = [
+    svgEl("rect", {
+      x: fmtNum(x),
+      y: fmtNum(y),
+      width: fmtNum(width),
+      height: fmtNum(height),
+      rx: fmtNum(rx),
+      fill: "var(--rack-hw-fill)",
+      stroke: "var(--rack-enclosure-bezel-stroke)",
+      "stroke-width": 1,
+      ...(strokeDash ? { "stroke-dasharray": strokeDash } : {}),
+    }),
+    svgEl("rect", {
+      x: fmtNum(x + 1.2),
+      y: fmtNum(y + 1.2),
+      width: fmtNum(Math.max(2, width - 2.4)),
+      height: fmtNum(Math.max(2, height - 2.4)),
+      rx: fmtNum(Math.max(0.6, rx - 0.8)),
+      fill: entry.kind === "grommet" ? "var(--rack-enclosure-bezel)" : "var(--rack-hw-recess)",
+      "fill-opacity": entry.kind === "grommet" ? 0.65 : 0.9,
+    }),
+  ];
+
+  if (entry.kind === "brush") {
+    const span = horizontal ? width - 4 : height - 4;
+    const count = Math.min(24, Math.max(2, Math.floor(span / 3.5)));
+    if (count > 0 && span > 2) {
+      const step = span / (count + 1);
+      for (let i = 1; i <= count; i++) {
+        if (horizontal) {
+          const tx = x + 2 + i * step;
+          parts.push(
+            svgEl("line", {
+              x1: fmtNum(tx),
+              y1: fmtNum(y + 1.2),
+              x2: fmtNum(tx),
+              y2: fmtNum(y + height - 1.2),
+              stroke: "var(--rack-hw-detail)",
+              "stroke-width": 0.7,
+              "stroke-opacity": 0.85,
+            }),
+          );
+        } else {
+          const ty = y + 2 + i * step;
+          parts.push(
+            svgEl("line", {
+              x1: fmtNum(x + 1.2),
+              y1: fmtNum(ty),
+              x2: fmtNum(x + width - 1.2),
+              y2: fmtNum(ty),
+              stroke: "var(--rack-hw-detail)",
+              "stroke-width": 0.7,
+              "stroke-opacity": 0.85,
+            }),
+          );
+        }
+      }
+    }
+  } else if (entry.kind === "conduit") {
+    if (horizontal) {
+      parts.push(
+        svgEl("line", {
+          x1: fmtNum(x),
+          y1: fmtNum(y - 1),
+          x2: fmtNum(x),
+          y2: fmtNum(y + height + 1),
+          stroke: "var(--rack-hw-stroke)",
+          "stroke-width": 1.3,
+        }),
+        svgEl("line", {
+          x1: fmtNum(x + width),
+          y1: fmtNum(y - 1),
+          x2: fmtNum(x + width),
+          y2: fmtNum(y + height + 1),
+          stroke: "var(--rack-hw-stroke)",
+          "stroke-width": 1.3,
+        }),
+      );
+    } else {
+      parts.push(
+        svgEl("line", {
+          x1: fmtNum(x - 1),
+          y1: fmtNum(y),
+          x2: fmtNum(x + width + 1),
+          y2: fmtNum(y),
+          stroke: "var(--rack-hw-stroke)",
+          "stroke-width": 1.3,
+        }),
+        svgEl("line", {
+          x1: fmtNum(x - 1),
+          y1: fmtNum(y + height),
+          x2: fmtNum(x + width + 1),
+          y2: fmtNum(y + height),
+          stroke: "var(--rack-hw-stroke)",
+          "stroke-width": 1.3,
+        }),
+      );
+    }
+  }
+
+  if (entry.purpose === "power") {
+    parts.push(
+      svgEl("circle", {
+        cx: fmtNum(x + width - 2.6),
+        cy: fmtNum(y + height / 2),
+        r: 1.2,
+        fill: "var(--rack-port-power)",
+      }),
+    );
+  }
+
+  return parts.join("");
+}
+
+/**
+ * Renders cabinet cable entry/exit openings (brush, grommet, knockout, conduit)
+ * on front, rear, and side elevation views using theme-adaptive tokens and zero duplicate IDs.
+ */
+export function renderCabinetCableEntries(params: {
+  readonly entries: readonly ResolvedCabinetEntry[];
+  readonly face: ElevationFace;
+  readonly widthMm: number;
+  readonly heightMm: number;
+  readonly frontTrunkX?: number;
+  readonly rearTrunkX?: number;
+}): string {
+  const { entries, face, widthMm, heightMm, frontTrunkX, rearTrunkX } = params;
+  if (entries.length === 0) {
+    return "";
+  }
+
+  const isSide = face === "left" || face === "right";
+  const parts: string[] = [];
+
+  for (const entry of entries) {
+    let x: number;
+    let y: number;
+    let w: number;
+    let h: number;
+    let horizontal: boolean;
+
+    if (isSide) {
+      if (entry.side !== face) {
+        continue;
+      }
+      const defaultFrontX = face === "left" ? widthMm - 40 : 40;
+      const defaultRearX = face === "left" ? 40 : widthMm - 40;
+      const fX = frontTrunkX ?? defaultFrontX;
+      const rX = rearTrunkX ?? defaultRearX;
+      const anchorX =
+        entry.face === "front"
+          ? fX
+          : entry.face === "rear"
+            ? rX
+            : entry.purpose === "power"
+              ? rX
+              : fX;
+
+      if (entry.edge === "top" || entry.edge === "bottom") {
+        w = Math.min(Math.max(16, entry.widthMm * 0.65), 48);
+        h = 6;
+        x = Math.min(Math.max(2, anchorX - w / 2), Math.max(2, widthMm - w - 2));
+        y = entry.edge === "top" ? -4 : heightMm - 2;
+        horizontal = true;
+      } else if (entry.edge === "rear") {
+        w = 6;
+        h = Math.min(Math.max(14, entry.widthMm * 0.65), 40);
+        x = face === "left" ? -4 : widthMm - 2;
+        y = Math.min(Math.max(2, entry.centerY - h / 2), Math.max(2, heightMm - h - 2));
+        horizontal = false;
+      } else {
+        // Side panel entry opening (left edge on left view, right edge on right view)
+        w = Math.min(Math.max(14, entry.widthMm * 0.55), 36);
+        h = Math.max(10, entry.maxY - entry.minY);
+        x = Math.min(Math.max(4, anchorX - w / 2), Math.max(4, widthMm - w - 4));
+        y = Math.min(Math.max(2, entry.centerY - h / 2), Math.max(2, heightMm - h - 2));
+        horizontal = true;
+      }
+    } else {
+      if (entry.face !== "both" && entry.face !== face) {
+        continue;
+      }
+      if (entry.edge === "rear" && face !== "rear") {
+        continue;
+      }
+
+      if (entry.edge === "top" || entry.edge === "bottom") {
+        w = Math.max(10, entry.maxX - entry.minX);
+        h = 6;
+        x = entry.minX;
+        y = entry.edge === "top" ? -4 : heightMm - 2;
+        horizontal = true;
+      } else if (entry.edge === "left" || entry.edge === "right") {
+        w = 6;
+        h = Math.max(10, entry.maxY - entry.minY);
+        x = entry.edge === "left" ? -4 : widthMm - 2;
+        y = entry.minY;
+        horizontal = false;
+      } else {
+        w = Math.max(12, entry.maxX - entry.minX);
+        h = 8;
+        x = entry.minX;
+        y = Math.min(Math.max(2, entry.centerY - h / 2), Math.max(2, heightMm - h - 2));
+        horizontal = true;
+      }
+    }
+
+    const tooltip = formatCabinetEntryTooltip(entry);
+    parts.push(
+      svgEl(
+        "g",
+        {
+          class: "rack-cabinet-entry",
+          "data-cabinet-entry": sanitizeSvgId(entry.id),
+          "data-entry-edge": entry.edge,
+          "data-entry-kind": entry.kind,
+          "data-entry-purpose": entry.purpose,
+          "data-tooltip": tooltip,
+          role: "img",
+          "aria-label": tooltip,
+          "pointer-events": "all",
+        },
+        renderEntryCollarGeometry({ entry, x, y, width: w, height: h, horizontal }),
+      ),
+    );
+  }
+
+  return parts.join("");
 }

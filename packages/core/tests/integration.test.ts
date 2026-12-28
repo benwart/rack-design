@@ -444,12 +444,12 @@ cables:
       .filter((b): b is string => b !== undefined);
     expect(blocks.length).toBe(14);
 
-    // Every single block in docs/examples.md must be v2.0.0, valid, 0 errors/0 warnings
+    // Every single block in docs/examples.md must be v2.1.0, valid, 0 errors/0 warnings
     // (including 0 PORT_OVERLAP and 0 PORT_OUT_OF_BOUNDS), and unique SVG IDs
     const seenSvgIds = new Set<string>();
     const duplicateSvgIds: string[] = [];
     for (const [idx, block] of blocks.entries()) {
-      expect(block).toContain('schemaVersion: "2.0.0"');
+      expect(block).toContain('schemaVersion: "2.1.0"');
       const parsed = renderRack(block);
       expect(parsed.ok, `docs/examples.md block #${idx} should parse cleanly`).toBe(true);
       expect(
@@ -886,7 +886,7 @@ cables:
       return;
     }
 
-    expect(showcaseYaml).toContain('schemaVersion: "2.0.0"');
+    expect(showcaseYaml).toContain('schemaVersion: "2.1.0"');
     const result = renderRack(showcaseYaml, { view: "side-by-side" });
     expect(result.ok).toBe(true);
     expect(result.diagnostics).toEqual([]);
@@ -963,7 +963,7 @@ cables:
       return;
     }
 
-    expect(showcaseYaml).toContain('schemaVersion: "2.0.0"');
+    expect(showcaseYaml).toContain('schemaVersion: "2.1.0"');
     const result = renderRack(showcaseYaml, { view: "side-by-side" });
     expect(result.ok).toBe(true);
     expect(result.diagnostics).toEqual([]);
@@ -1284,5 +1284,76 @@ devices:
 
     // Example #12 (Church Broadcast) has real multi-cable bundles with ties verified above
     expect(totalTiesChecked).toBeGreaterThanOrEqual(3);
+  });
+
+  it("verifies Example 11 (Church Broadcast) and Example 12 (Lengths & Slack) render clean continuous slack, cabinet entries, and non-overlapping external badges", async () => {
+    const examplesMd = await readDocFile("docs/examples.md");
+    const blocks = [...examplesMd.matchAll(/```rack\n([\s\S]*?)```/g)].map((m) => m[1] ?? "");
+
+    const ex11Yaml = blocks[11];
+    const ex12Yaml = blocks[12];
+    expect(ex11Yaml).toContain("Church Broadcast");
+    expect(ex12Yaml).toContain("Standard Cable Lengths");
+
+    // Example 11: zero stacked coils on external runs, non-overlapping Stage Box A / FOH Console badges
+    const ex11 = renderRack(ex11Yaml as string, { view: "side-by-side" });
+    expect(ex11.ok).toBe(true);
+    expect(ex11.diagnostics).toEqual([]);
+    expect(ex11.svg ?? "").not.toMatch(/<text[^>]*>\d+x<\/text>/);
+
+    const ex11ExternalIds = [
+      "c-av-ptz-ext",
+      "c-av-aes50-stage",
+      "c-av-foh-ext",
+      "c-av-dmx-truss",
+      "c-av-pwr-dmx",
+    ];
+    for (const extId of ex11ExternalIds) {
+      const segs = (ex11.routeResult?.segments ?? []).filter((s) => s.cableId === extId);
+      expect(segs.length).toBeGreaterThan(0);
+      for (const seg of segs) {
+        expect(seg.slackLoop).toBeUndefined();
+        expect(seg.excessSlackMm ?? 0).toBe(0);
+      }
+    }
+
+    const stageExit = ex11.routeResult?.segments.find(
+      (s) => s.cableId === "c-av-aes50-stage",
+    )?.externalExit;
+    const fohExit = ex11.routeResult?.segments.find(
+      (s) => s.cableId === "c-av-foh-ext",
+    )?.externalExit;
+    expect(stageExit?.badgeXMm).toBeDefined();
+    expect(fohExit?.badgeXMm).toBeDefined();
+    expect(Math.abs((stageExit?.badgeXMm ?? 0) - (fohExit?.badgeXMm ?? 0))).toBeGreaterThanOrEqual(
+      40,
+    );
+
+    // Example 12: continuous spool wrap, vertical hairpin, cabinet entries, and external inRackSlack
+    const ex12 = renderRack(ex12Yaml as string, { view: "4-wide" });
+    expect(ex12.ok).toBe(true);
+    expect(ex12.diagnostics).toEqual([]);
+    const ex12Svg = ex12.svg ?? "";
+    expect(ex12Svg).not.toMatch(/<text[^>]*>\d+x<\/text>/);
+    expect(ex12Svg).toContain('data-slack-method="spool-racetrack"');
+    expect(ex12Svg).toContain('data-slack-method="vertical-hairpin"');
+    expect(ex12Svg).toContain('data-cabinet-entry="rd-entry-roof-data"');
+    expect(ex12Svg).toContain('data-cabinet-entry="rd-entry-floor-power"');
+    expect(ex12Svg).toContain("Roof Data Brush Entry");
+
+    const spoolPatchSeg = ex12.routeResult?.segments.find(
+      (s) => s.cableId === "c-len-spool-patch" && s.slackLoop !== undefined,
+    );
+    expect(spoolPatchSeg?.slackLoop?.method).toBe("spool-racetrack");
+    expect(spoolPatchSeg?.slackLoop?.svgPathD).toBeDefined();
+
+    const fiberSeg = ex12.routeResult?.segments.find(
+      (s) => s.cableId === "c-len-fiber-srv" && s.slackLoop !== undefined,
+    );
+    expect(fiberSeg?.slackLoop).toBeDefined();
+
+    const extTrunkSeg = ex12.routeResult?.segments.find((s) => s.cableId === "c-len-ext-trunk");
+    expect(extTrunkSeg?.externalExit?.entryId).toBe("entry-roof-data");
+    expect(extTrunkSeg?.slackLoop).toBeDefined();
   });
 });

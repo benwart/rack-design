@@ -7,6 +7,7 @@ import {
   resolveShelfItems,
 } from "../registry/shelf-layout.js";
 import { buildPortIndex, lookupPort, preferredVerticalSide } from "../router/corridors.js";
+import { type ResolvedCabinetEntry, resolveCabinetEntries } from "../router/entries.js";
 import { filletPolyline, type Point2D } from "../router/fillets.js";
 import { buildRackLayout, type RackLayout } from "../router/geometry.js";
 import { assignCorridorTracks, type TrackInterval } from "../router/tracks.js";
@@ -114,6 +115,24 @@ export function computeSideViewGeometry(
     rearSetbackMm,
     frontRailX,
     rearLimitX,
+  };
+}
+
+export function computeSideBaseTrunks(geom: SideViewGeometry): {
+  readonly frontDir: 1 | -1;
+  readonly rearDir: 1 | -1;
+  readonly baseFrontTrunkX: number;
+  readonly baseRearTrunkX: number;
+} {
+  const frontDir: 1 | -1 = geom.face === "left" ? 1 : -1;
+  const rearDir: 1 | -1 = geom.face === "left" ? -1 : 1;
+  const baseFrontOffset = Math.min(28, Math.max(14, geom.frontSetbackMm * 0.45));
+  const baseRearOffset = Math.min(36, Math.max(18, geom.rearSetbackMm * 0.45));
+  return {
+    frontDir,
+    rearDir,
+    baseFrontTrunkX: geom.frontRailX + frontDir * baseFrontOffset,
+    baseRearTrunkX: geom.rearLimitX + rearDir * baseRearOffset,
   };
 }
 
@@ -535,6 +554,9 @@ interface PlannedSideExternalCable {
   readonly rackAnchor: Point2D;
   readonly exitEdge: ExternalExitEdge;
   readonly exitLabel: string;
+  readonly flow: "ingress" | "egress";
+  readonly entryId?: string;
+  readonly targetFace: "front" | "rear";
   readonly segment?: RoutedSegment;
 }
 
@@ -654,6 +676,7 @@ function formatSideCableTooltip(
   cable: CableSpec,
   resolved?: ResolvedCableSpec,
   segment?: RoutedSegment,
+  entryById?: ReadonlyMap<string, ResolvedCabinetEntry>,
 ): string {
   const parts: string[] = [cable.label ?? cable.id];
   if (resolved?.catalog) {
@@ -671,6 +694,17 @@ function formatSideCableTooltip(
   }
   if (segment?.excessSlackMm !== undefined && segment.excessSlackMm > 0) {
     parts.push(`Excess slack: ${formatSideLengthMm(segment.excessSlackMm)}`);
+  }
+  if (segment?.slackLoop) {
+    const methodText =
+      segment.slackLoop.method === "vertical-hairpin"
+        ? "vertical hairpin"
+        : segment.slackLoop.method === "spool-racetrack"
+          ? `spool wrap, ${segment.slackLoop.loopCount} ${segment.slackLoop.loopCount === 1 ? "pass" : "passes"}`
+          : segment.slackLoop.method === "lacing-fold"
+            ? `lacing-bar fold, ${segment.slackLoop.loopCount} ${segment.slackLoop.loopCount === 1 ? "pass" : "passes"}`
+            : `${segment.slackLoop.loopCount} ${segment.slackLoop.loopCount === 1 ? "pass" : "passes"}`;
+    parts.push(`Slack: ${methodText} (${formatSideLengthMm(segment.slackLoop.slackMm)})`);
   }
   const avSpecs: string[] = [];
   if (resolved?.sdiStandard !== undefined) {
@@ -694,7 +728,20 @@ function formatSideCableTooltip(
     parts.push(avSpecs.join(", "));
   }
   if (segment?.externalExit) {
-    parts.push(`External (${segment.externalExit.edge}): ${segment.externalExit.label}`);
+    const dir =
+      segment.externalExit.flow === "ingress"
+        ? "Ingress"
+        : segment.externalExit.flow === "egress"
+          ? "Egress"
+          : "External";
+    const entryName = segment.externalExit.entryId
+      ? (entryById?.get(segment.externalExit.entryId)?.spec.label ?? segment.externalExit.entryId)
+      : undefined;
+    parts.push(
+      entryName
+        ? `${dir} (${segment.externalExit.edge}, ${entryName}): ${segment.externalExit.label}`
+        : `${dir} (${segment.externalExit.edge}): ${segment.externalExit.label}`,
+    );
   }
   if (resolved?.unidirectional) {
     parts.push("Unidirectional (source \u2192 sink)");
@@ -708,16 +755,49 @@ function formatSideCableTooltip(
   return parts.join(" \u2022 ");
 }
 
+function resolveSideHairpinReturnX(
+  trunkX: number,
+  dir: 1 | -1,
+  odMm: number,
+  depthMm: number,
+): number {
+  const sep = Math.max(4, Math.min(8, odMm + 2));
+  const primary = trunkX + dir * sep;
+  if (primary >= 4 && primary <= depthMm - 4) {
+    return primary;
+  }
+  const alt = trunkX - dir * sep;
+  return Math.min(Math.max(alt, 4), depthMm - 4);
+}
+
 function buildSideCablePolyline(params: {
   readonly planned: PlannedSideCable;
   readonly frontTrunkX: number;
   readonly rearTrunkX: number;
+  readonly frontDir: 1 | -1;
+  readonly rearDir: 1 | -1;
+  readonly depthMm: number;
   readonly passthroughY: number | undefined;
 }): readonly Point2D[] {
-  const { planned, frontTrunkX, rearTrunkX, passthroughY } = params;
+  const { planned, frontTrunkX, rearTrunkX, frontDir, rearDir, depthMm, passthroughY } = params;
   const { fromPort, toPort, fromAnchor, toAnchor } = planned;
+  const hairpin =
+    planned.segment?.slackLoop?.method === "vertical-hairpin"
+      ? planned.segment.slackLoop
+      : undefined;
 
   if (fromPort.face === "front" && toPort.face === "front") {
+    if (hairpin) {
+      const returnX = resolveSideHairpinReturnX(frontTrunkX, frontDir, planned.odMm, depthMm);
+      return [
+        fromAnchor,
+        { x: frontTrunkX, y: fromAnchor.y },
+        { x: frontTrunkX, y: hairpin.yMm },
+        { x: returnX, y: hairpin.yMm },
+        { x: returnX, y: toAnchor.y },
+        toAnchor,
+      ];
+    }
     return [
       fromAnchor,
       { x: frontTrunkX, y: fromAnchor.y },
@@ -727,6 +807,17 @@ function buildSideCablePolyline(params: {
   }
 
   if (fromPort.face === "rear" && toPort.face === "rear") {
+    if (hairpin) {
+      const returnX = resolveSideHairpinReturnX(rearTrunkX, rearDir, planned.odMm, depthMm);
+      return [
+        fromAnchor,
+        { x: rearTrunkX, y: fromAnchor.y },
+        { x: rearTrunkX, y: hairpin.yMm },
+        { x: returnX, y: hairpin.yMm },
+        { x: returnX, y: toAnchor.y },
+        toAnchor,
+      ];
+    }
     return [
       fromAnchor,
       { x: rearTrunkX, y: fromAnchor.y },
@@ -737,12 +828,65 @@ function buildSideCablePolyline(params: {
 
   const passY = passthroughY ?? (fromAnchor.y + toAnchor.y) / 2;
   if (fromPort.face === "front") {
+    if (hairpin && hairpin.face === "front") {
+      const returnX = resolveSideHairpinReturnX(frontTrunkX, frontDir, planned.odMm, depthMm);
+      return [
+        fromAnchor,
+        { x: frontTrunkX, y: fromAnchor.y },
+        { x: frontTrunkX, y: hairpin.yMm },
+        { x: returnX, y: hairpin.yMm },
+        { x: returnX, y: passY },
+        { x: rearTrunkX, y: passY },
+        { x: rearTrunkX, y: toAnchor.y },
+        toAnchor,
+      ];
+    }
+    if (hairpin && hairpin.face === "rear") {
+      const returnX = resolveSideHairpinReturnX(rearTrunkX, rearDir, planned.odMm, depthMm);
+      return [
+        fromAnchor,
+        { x: frontTrunkX, y: fromAnchor.y },
+        { x: frontTrunkX, y: passY },
+        { x: rearTrunkX, y: passY },
+        { x: rearTrunkX, y: hairpin.yMm },
+        { x: returnX, y: hairpin.yMm },
+        { x: returnX, y: toAnchor.y },
+        toAnchor,
+      ];
+    }
     return [
       fromAnchor,
       { x: frontTrunkX, y: fromAnchor.y },
       { x: frontTrunkX, y: passY },
       { x: rearTrunkX, y: passY },
       { x: rearTrunkX, y: toAnchor.y },
+      toAnchor,
+    ];
+  }
+
+  if (hairpin && hairpin.face === "rear") {
+    const returnX = resolveSideHairpinReturnX(rearTrunkX, rearDir, planned.odMm, depthMm);
+    return [
+      fromAnchor,
+      { x: rearTrunkX, y: fromAnchor.y },
+      { x: rearTrunkX, y: hairpin.yMm },
+      { x: returnX, y: hairpin.yMm },
+      { x: returnX, y: passY },
+      { x: frontTrunkX, y: passY },
+      { x: frontTrunkX, y: toAnchor.y },
+      toAnchor,
+    ];
+  }
+  if (hairpin && hairpin.face === "front") {
+    const returnX = resolveSideHairpinReturnX(frontTrunkX, frontDir, planned.odMm, depthMm);
+    return [
+      fromAnchor,
+      { x: rearTrunkX, y: fromAnchor.y },
+      { x: rearTrunkX, y: passY },
+      { x: frontTrunkX, y: passY },
+      { x: frontTrunkX, y: hairpin.yMm },
+      { x: returnX, y: hairpin.yMm },
+      { x: returnX, y: toAnchor.y },
       toAnchor,
     ];
   }
@@ -759,6 +903,7 @@ function buildSideCablePolyline(params: {
 
 function renderSideCables(params: {
   readonly rack: RackSpec;
+  readonly config: ResolvedRackConfiguration;
   readonly geom: SideViewGeometry;
   readonly ports: ReadonlyMap<string, ResolvedPort>;
   readonly routeResult?: RouteResult;
@@ -773,9 +918,12 @@ function renderSideCables(params: {
   readonly audio: string;
   readonly lighting: string;
 } {
-  const { rack, geom, ports, routeResult, deviceSpans, shelfItemSpans, resolveCable } = params;
+  const { rack, config, geom, ports, routeResult, deviceSpans, shelfItemSpans, resolveCable } =
+    params;
   const portIndex = buildPortIndex(ports);
   const layout = buildRackLayout(rack, rack.hardware);
+  const resolvedEntries = resolveCabinetEntries(layout, config.enclosure);
+  const entryById = new Map<string, ResolvedCabinetEntry>(resolvedEntries.map((e) => [e.id, e]));
   const segmentsByCableId = new Map<string, RoutedSegment[]>();
   if (routeResult) {
     for (const seg of routeResult.segments) {
@@ -785,12 +933,7 @@ function renderSideCables(params: {
     }
   }
 
-  const frontDir = geom.face === "left" ? 1 : -1;
-  const rearDir = -frontDir;
-  const baseFrontOffset = Math.min(28, Math.max(14, geom.frontSetbackMm * 0.45));
-  const baseRearOffset = Math.min(36, Math.max(18, geom.rearSetbackMm * 0.45));
-  const baseFrontTrunkX = geom.frontRailX + frontDir * baseFrontOffset;
-  const baseRearTrunkX = geom.rearLimitX + rearDir * baseRearOffset;
+  const { frontDir, rearDir, baseFrontTrunkX, baseRearTrunkX } = computeSideBaseTrunks(geom);
 
   const visibleCables: PlannedSideCable[] = [];
   const visibleExternalCables: PlannedSideExternalCable[] = [];
@@ -837,9 +980,28 @@ function renderSideCables(params: {
         ? resolvedCable.color
         : defaults.defaultColor;
       const color = resolveCableColorCss(rawColor);
-      const exitEdge: ExternalExitEdge =
-        segments?.[0]?.externalExit?.edge ?? extSpec.exit ?? "bottom";
-      const exitLabel = segments?.[0]?.externalExit?.label ?? extSpec.label;
+      const extSeg = segments?.find((s) => s.externalExit !== undefined) ?? segments?.[0];
+      const exitEdge: ExternalExitEdge = extSeg?.externalExit?.edge ?? extSpec.exit ?? "bottom";
+      const exitLabel = extSeg?.externalExit?.label ?? extSpec.label;
+      const flow: "ingress" | "egress" =
+        extSeg?.externalExit?.flow ?? extSpec.directionHint ?? (fromExt ? "ingress" : "egress");
+      const entryId = extSeg?.externalExit?.entryId ?? extSpec.entryId;
+      const matchedEntry = entryId ? entryById.get(entryId) : undefined;
+      const targetFace: "front" | "rear" =
+        matchedEntry && matchedEntry.face !== "both" ? matchedEntry.face : rackPort.face;
+      const exitY = exitEdge === "top" ? 0 : exitEdge === "bottom" ? rackH : rackAnchor.y;
+      const interval: TrackInterval = {
+        id: `ext:${cable.id}`,
+        start: rackAnchor.y,
+        end: exitY,
+        odMm: resolvedCable.odMm,
+        destSortKey: exitY,
+      };
+      if (targetFace === "front") {
+        frontIntervals.push(interval);
+      } else {
+        rearIntervals.push(interval);
+      }
       visibleExternalCables.push({
         cable,
         resolved: resolvedCable,
@@ -851,7 +1013,10 @@ function renderSideCables(params: {
         rackAnchor,
         exitEdge,
         exitLabel,
-        ...(segments?.[0] !== undefined ? { segment: segments[0] } : {}),
+        flow,
+        ...(entryId !== undefined ? { entryId } : {}),
+        targetFace,
+        ...(extSeg !== undefined ? { segment: extSeg } : {}),
       });
       continue;
     }
@@ -1018,6 +1183,9 @@ function renderSideCables(params: {
       planned,
       frontTrunkX,
       rearTrunkX,
+      frontDir,
+      rearDir,
+      depthMm: geom.depthMm,
       passthroughY,
     });
     const filleted = filletPolyline({
@@ -1032,7 +1200,12 @@ function renderSideCables(params: {
 
     const coreWidth = Math.max(1.5, Math.min(10, planned.odMm * 0.65));
     const haloWidth = coreWidth + 2.6;
-    const tooltipText = formatSideCableTooltip(planned.cable, planned.resolved, planned.segment);
+    const tooltipText = formatSideCableTooltip(
+      planned.cable,
+      planned.resolved,
+      planned.segment,
+      entryById,
+    );
     const cableChildren: string[] = [
       svgEl("path", {
         d: filleted.svgPathD,
@@ -1090,24 +1263,118 @@ function renderSideCables(params: {
     );
   }
 
+  const preparedExternals: Array<{
+    readonly ext: PlannedSideExternalCable;
+    readonly trunkX: number;
+    readonly exitPoint: Point2D;
+    readonly polyline: readonly Point2D[];
+  }> = [];
+
   for (const ext of visibleExternalCables) {
-    const trunkX = ext.rackPort.face === "front" ? baseFrontTrunkX : baseRearTrunkX;
+    const trackKey = `ext:${ext.cable.id}`;
+    const trackOffset =
+      ext.targetFace === "front"
+        ? (frontTracks.get(trackKey)?.offsetMm ?? 0)
+        : (rearTracks.get(trackKey)?.offsetMm ?? 0);
+    const trunkDir: 1 | -1 = ext.targetFace === "front" ? frontDir : rearDir;
+    const rawTrunkX =
+      ext.targetFace === "front"
+        ? baseFrontTrunkX + frontDir * trackOffset
+        : baseRearTrunkX + rearDir * trackOffset;
+    const trunkX = Math.min(Math.max(rawTrunkX, 8), geom.depthMm - 8);
+    const hairpin =
+      ext.segment?.slackLoop?.method === "vertical-hairpin" ? ext.segment.slackLoop : undefined;
+
     let exitPoint: Point2D;
     let polyline: readonly Point2D[];
-    if (ext.exitEdge === "top") {
-      exitPoint = { x: trunkX, y: 0 };
-      polyline = [ext.rackAnchor, { x: trunkX, y: ext.rackAnchor.y }, exitPoint];
-    } else if (ext.exitEdge === "bottom") {
-      exitPoint = { x: trunkX, y: rackH };
-      polyline = [ext.rackAnchor, { x: trunkX, y: ext.rackAnchor.y }, exitPoint];
+    if (ext.exitEdge === "top" || ext.exitEdge === "bottom") {
+      const edgeY = ext.exitEdge === "top" ? 0 : rackH;
+      if (hairpin) {
+        const returnX = resolveSideHairpinReturnX(trunkX, trunkDir, ext.odMm, geom.depthMm);
+        exitPoint = { x: returnX, y: edgeY };
+        polyline = [
+          ext.rackAnchor,
+          { x: trunkX, y: ext.rackAnchor.y },
+          { x: trunkX, y: hairpin.yMm },
+          { x: returnX, y: hairpin.yMm },
+          exitPoint,
+        ];
+      } else {
+        exitPoint = { x: trunkX, y: edgeY };
+        polyline = [ext.rackAnchor, { x: trunkX, y: ext.rackAnchor.y }, exitPoint];
+      }
     } else if (ext.exitEdge === "rear") {
       exitPoint = { x: geom.face === "left" ? 0 : geom.depthMm, y: ext.rackAnchor.y };
-      polyline = [ext.rackAnchor, exitPoint];
+      if (hairpin) {
+        const returnX = resolveSideHairpinReturnX(trunkX, trunkDir, ext.odMm, geom.depthMm);
+        polyline = [
+          ext.rackAnchor,
+          { x: trunkX, y: ext.rackAnchor.y },
+          { x: trunkX, y: hairpin.yMm },
+          { x: returnX, y: hairpin.yMm },
+          { x: returnX, y: exitPoint.y },
+          exitPoint,
+        ];
+      } else {
+        polyline = [ext.rackAnchor, exitPoint];
+      }
     } else {
       exitPoint = { x: trunkX, y: ext.rackAnchor.y };
       polyline = [ext.rackAnchor, exitPoint];
     }
 
+    preparedExternals.push({ ext, trunkX, exitPoint, polyline });
+  }
+
+  // Spread side-view external badges per edge to prevent overlap
+  const sideBadgeCoords = new Map<
+    string,
+    { readonly badgeXMm: number; readonly badgeYMm: number }
+  >();
+  const extByEdge = new Map<ExternalExitEdge, typeof preparedExternals>();
+  for (const item of preparedExternals) {
+    const list = extByEdge.get(item.ext.exitEdge) ?? [];
+    list.push(item);
+    extByEdge.set(item.ext.exitEdge, list);
+  }
+  for (const [edge, list] of extByEdge.entries()) {
+    if (edge === "top" || edge === "bottom") {
+      const sorted = list
+        .slice()
+        .sort(
+          (a, b) => a.exitPoint.x - b.exitPoint.x || a.ext.cable.id.localeCompare(b.ext.cable.id),
+        );
+      let prevRight = -Infinity;
+      const badgeYMm = edge === "top" ? -11 : rackH + 11;
+      for (const item of sorted) {
+        const halfW = Math.min(44, Math.max(24, item.ext.exitLabel.length * 2.4 + 10));
+        let bx = item.exitPoint.x;
+        if (bx - halfW < prevRight + 6) {
+          bx = prevRight + 6 + halfW;
+        }
+        prevRight = bx + halfW;
+        sideBadgeCoords.set(item.ext.cable.id, { badgeXMm: bx, badgeYMm });
+      }
+    } else if (edge === "rear") {
+      const sorted = list
+        .slice()
+        .sort(
+          (a, b) => a.exitPoint.y - b.exitPoint.y || a.ext.cable.id.localeCompare(b.ext.cable.id),
+        );
+      let prevBottom = -Infinity;
+      const badgeXMm = geom.face === "left" ? -12 : geom.depthMm + 12;
+      for (const item of sorted) {
+        let by = item.exitPoint.y;
+        if (by - 9 < prevBottom + 6) {
+          by = prevBottom + 6 + 9;
+        }
+        prevBottom = by + 9;
+        sideBadgeCoords.set(item.ext.cable.id, { badgeXMm, badgeYMm: by });
+      }
+    }
+  }
+
+  for (const { ext, trunkX, exitPoint, polyline } of preparedExternals) {
     const filleted = filletPolyline({
       points: polyline,
       minBendRadiusMm: ext.minBendRadiusMm,
@@ -1120,13 +1387,19 @@ function renderSideCables(params: {
 
     const coreWidth = Math.max(1.5, Math.min(10, ext.odMm * 0.65));
     const haloWidth = coreWidth + 2.6;
+    const badgePos = sideBadgeCoords.get(ext.cable.id);
     const exitMarker: ExternalExitMarker = {
       edge: ext.exitEdge,
       xMm: exitPoint.x,
       yMm: exitPoint.y,
       label: ext.exitLabel,
+      flow: ext.flow,
+      ...(ext.entryId !== undefined ? { entryId: ext.entryId } : {}),
+      ...(badgePos !== undefined
+        ? { badgeXMm: badgePos.badgeXMm, badgeYMm: badgePos.badgeYMm }
+        : {}),
     };
-    const tooltipText = formatSideCableTooltip(ext.cable, ext.resolved, ext.segment);
+    const tooltipText = formatSideCableTooltip(ext.cable, ext.resolved, ext.segment, entryById);
     const extChildren: string[] = [
       svgEl("path", {
         d: filleted.svgPathD,
@@ -1648,6 +1921,7 @@ export function renderSideViewContents(params: {
 
   const sideCables = renderSideCables({
     rack,
+    config,
     geom,
     ports,
     ...(routeResult ? { routeResult } : {}),

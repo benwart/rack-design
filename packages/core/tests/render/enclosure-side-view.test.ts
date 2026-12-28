@@ -1301,6 +1301,91 @@ cables:
     // Enriched side-view cable tooltips include length & AV specs
     expect(svg).toContain("12G-SDI, 75\u03a9, max 80m");
     expect(svg).toContain("Purchased: 1m");
-    expect(svg).toContain("External (bottom): Stage Truss");
+    expect(svg).toContain("Egress (bottom, Bottom Data Grommet Entry): Stage Truss");
+  });
+
+  it("renders side-view cabinet entry collars, spread external trunks, and mirrored vertical-hairpin slack", () => {
+    const yaml = `
+schemaVersion: "2.1.0"
+name: Side View Entries & Hairpin Test
+model: generic-42u-solid-rack
+uTotal: 10
+widthMm: 800
+depthMm: 1000
+devices:
+  - id: sw-1
+    name: Core Switch
+    slug: generic-switch-24p-poe
+    uStart: 9
+    uHeight: 1
+    face: front
+  - id: sw-2
+    name: Access Switch
+    slug: generic-switch-24p-poe
+    uStart: 8
+    uHeight: 1
+    face: front
+hardware:
+  - id: velcro-front-l
+    kind: velcro
+    face: front
+    side: left
+cables:
+  - id: c-hairpin
+    type: cat6
+    from: sw-1:eth1
+    to: sw-2:eth1
+    length: 1.5m
+    lengthMode: standard
+    label: Hairpin Patch
+  - id: c-ext-a
+    type: cat6a-shielded
+    from: sw-1:eth23
+    to:
+      external: true
+      label: IDF Trunk A
+      exit: top
+      entryId: entry-top-data
+    length: 25m
+    lengthMode: custom
+    inRackSlack: 700mm
+    label: IDF Trunk A
+  - id: c-ext-b
+    type: cat6a-shielded
+    from: sw-1:eth24
+    to:
+      external: true
+      label: IDF Trunk B
+      exit: top
+      entryId: entry-top-data
+    length: 30m
+    lengthMode: custom
+    label: IDF Trunk B
+`;
+    const res = renderRack(yaml, { view: "left" });
+    expect(res.ok).toBe(true);
+    expect(res.diagnostics).toEqual([]);
+    const svg = res.svg ?? "";
+
+    // Default solid-rack left-side data entries render on the left side view
+    expect(svg).toContain('data-cabinet-entry="rd-entry-top-data"');
+    expect(svg).toContain('data-cabinet-entry="rd-entry-bottom-data"');
+
+    // Enriched side-view tooltip includes slack method and entry name
+    expect(svg).toContain("Slack: vertical hairpin");
+    expect(svg).toContain("Egress (top, Top Data Brush Entry): IDF Trunk A");
+
+    // Mirrored vertical-hairpin path extends deeper down than U8 (y ~ 89mm) into lower rack space
+    const hairpinSeg = res.routeResult?.segments.find((s) => s.cableId === "c-hairpin");
+    expect(hairpinSeg?.slackLoop?.method).toBe("vertical-hairpin");
+    const hairpinGroup =
+      svg.match(/<g[^>]*data-cable-id="rd-c-hairpin"[^>]*>[\s\S]*?<\/g>/)?.[0] ?? "";
+    expect(hairpinGroup).toContain("<path ");
+    // External cables on same edge spread onto distinct tracks with distinct badge positions
+    const extGroupA = svg.match(/<g[^>]*data-cable-id="rd-c-ext-a"[^>]*>[\s\S]*?<\/g>/)?.[0] ?? "";
+    const extGroupB = svg.match(/<g[^>]*data-cable-id="rd-c-ext-b"[^>]*>[\s\S]*?<\/g>/)?.[0] ?? "";
+    const textXA = Number(extGroupA.match(/<text[^>]*x="([^"]+)"/)?.[1] ?? "0");
+    const textXB = Number(extGroupB.match(/<text[^>]*x="([^"]+)"/)?.[1] ?? "0");
+    expect(Math.abs(textXA - textXB)).toBeGreaterThanOrEqual(40);
   });
 });

@@ -1,15 +1,15 @@
 # DSL Reference
 
-<div class="rack-dsl-version-picker" data-dsl-version-picker data-dsl-version="2.0.0"><span>DSL Schema: <code>v2.0.0</code> (latest)</span></div>
+<div class="rack-dsl-version-picker" data-dsl-version-picker data-dsl-version="2.1.0"><span>DSL Schema: <code>v2.1.0</code> (latest)</span></div>
 
 Rack diagrams are authored inside ` ```rack ` fenced blocks in Markdown or passed directly to `renderRack(yamlSource, options)`.
 
 ## Schema Versioning (`schemaVersion`)
 
-Rack YAML documents use **Semantic Versioning (SemVer)** via top-level `schemaVersion` (aliases: `schema_version`, `version`). The current canonical schema version is `"2.0.0"`.
+Rack YAML documents use **Semantic Versioning (SemVer)** via top-level `schemaVersion` (aliases: `schema_version`, `version`). The current canonical schema version is `"2.1.0"`.
 
 ```yaml
-schemaVersion: "2.0.0"
+schemaVersion: "2.1.0"
 name: Core Lab 12U (800mm)
 model: generic-open-cabinet
 uTotal: 12
@@ -17,17 +17,17 @@ widthMm: 800
 depthMm: 1000
 ```
 
-- **Graceful Omission Fallback**: When `schemaVersion` is omitted, the parser silently defaults to `"2.0.0"` with **0 errors and 0 warnings**, while applying v2.0.0 standardized physical port dimensions and validation.
-- **Short Form Normalization**: `"2.0"` is normalized to `"2.0.0"`.
-- **Major Compatibility (`2.x`)**: Major version `2` is dispatched to the v2 parser. Explicit `1.x` documents (`"1.0.0"`, `"1.1.0"`) or other unsupported major versions fail with `UNSUPPORTED_SCHEMA_MAJOR` and a migration hint pointing to `v2.0.0` and the archived [v1.1.0 reference](dsl/v1.1.md).
-- **Minor & Patch Compatibility**: Matching minor versions (`"2.0.0"`) and patch releases (`"2.0.1"`) pass with **0 diagnostics**. Newer minor versions on the same major (such as `"2.1.0"`) emit a non-blocking `NEWER_SCHEMA_MINOR` warning while continuing to render.
+- **Graceful Omission Fallback**: When `schemaVersion` is omitted, the parser silently defaults to `"2.1.0"` with **0 errors and 0 warnings**, while applying v2.x standardized physical port dimensions and validation.
+- **Short Form Normalization**: `"2.1"` is normalized to `"2.1.0"`, and `"2.0"` is normalized to `"2.0.0"`.
+- **Major Compatibility (`2.x`)**: Major version `2` is dispatched to the v2 parser. Explicit `1.x` documents (`"1.0.0"`, `"1.1.0"`) or other unsupported major versions fail with `UNSUPPORTED_SCHEMA_MAJOR` and a migration hint pointing to `v2.1.0` and the archived [v1.1.0 reference](dsl/v1.1.md).
+- **Minor & Patch Compatibility**: Matching and earlier minor versions on the same major (`"2.0.0"`, `"2.1.0"`) and patch releases (`"2.1.1"`) pass with **0 diagnostics**. Newer minor versions on the same major (such as `"2.2.0"`) emit a non-blocking `NEWER_SCHEMA_MINOR` warning while continuing to render.
 - **Strict Format & Bounds**: Values must be `major.minor` or `major.minor.patch` non-negative integers (`<= 32` characters, no `v` prefix, no control characters).
 
 | Code | Severity | Meaning |
 | :--- | :--- | :--- |
-| `INVALID_SCHEMA_VERSION` | `error` | Malformed non-SemVer value (e.g. `"v2"`, `"abc"`, `"2.0.0.1"`, negative numbers, non-string/non-number, or `> 32` chars) |
+| `INVALID_SCHEMA_VERSION` | `error` | Malformed non-SemVer value (e.g. `"v2"`, `"abc"`, `"2.1.0.1"`, negative numbers, non-string/non-number, or `> 32` chars) |
 | `UNSUPPORTED_SCHEMA_MAJOR` | `error` | Breaking major schema version mismatch (e.g. `"1.0.0"`, `"1.1.0"`, or `"3.0.0"` when only `2.x` is supported) |
-| `NEWER_SCHEMA_MINOR` | `warning` | Same supported major (`2`), but minor exceeds supported minor (`2.0.x`); newer optional features may be ignored |
+| `NEWER_SCHEMA_MINOR` | `warning` | Same supported major (`2`), but minor exceeds supported minor (`2.1.x`); newer optional features may be ignored |
 
 ## Migrating from v1.x to v2.0.0
 
@@ -43,7 +43,7 @@ depthMm: 1000
 
 | Field | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `schemaVersion` | `string` | No | SemVer DSL schema version (default: `"2.0.0"`; aliases: `schema_version`, `version`) |
+| `schemaVersion` | `string` | No | SemVer DSL schema version (default: `"2.1.0"`; `"2.0.0"` fully compatible; aliases: `schema_version`, `version`) |
 | `name` | `string` | No | Rack title rendered as `<title>` and `aria-label` |
 | `model` | `string` | No | Built-in or registered rack model slug (e.g. `generic-42u-solid-rack`, `generic-open-cabinet`) |
 | `uTotal` | `number` | Yes* | Total rack units (`1`–`60`; aliases: `u_total`, `units`, `uHeight`, `u_height`). Optional when `model` is set (inherits model default) |
@@ -53,7 +53,7 @@ depthMm: 1000
 | `sideCableClearanceMm` | `number` | No | Symmetric per-side cable clearance in millimeters (`<= 500`); overridden by `leftCableClearanceMm` / `rightCableClearanceMm` |
 | `color` | `string` | No | Cabinet frame color override (hex, CSS named color, or CSS variable) |
 | `finish` | `RackFinish` | No | Cabinet surface finish (`matte-black`, `powder-coated`, `anodized-silver`, `brushed-aluminum`, `raw-steel`, `white`) |
-| `enclosure` | `RackEnclosureSpec` | No | Per-face door and panel overrides (`frontDoor`, `rearDoor`, `leftPanel`, `rightPanel`, `topPanel`) |
+| `enclosure` | `RackEnclosureSpec` | No | Per-face door/panel overrides (`frontDoor`, `rearDoor`, `leftPanel`, `rightPanel`, `topPanel`) and `cableEntries` |
 | `view` | `ViewMode` | No | Default initial view mode (`front`, `rear`, `left`, `right`, `side-by-side`, `4-wide`, `2x2`) |
 | `cableLengthUnit` | `"metric" \| "imperial"` | No | Commercial cable length ladder unit (`cable_length_unit`, default `"metric"`) |
 | `autoSnapStandardLength` | `boolean` | No | Snap standard-mode cables up to the next commercial ladder length (`auto_snap_standard_length`, default `true`) |
@@ -109,6 +109,43 @@ enclosure:
 ```
 
 In the rendered SVG, `enclosure-panels` and `enclosure-doors` sit above all interior device, cable, label, and port hit-target layers so solid/mesh/glass panels and doors realistically occlude interior gear when visible. Toggling **Panels** or **Doors** off in the toolbar reveals the full interior and restores interior port hover targets.
+
+### Cabinet Cable Entries (`enclosure.cableEntries`)
+
+`enclosure.cableEntries` (introduced in `v2.1.0`, max `16` per rack) declares roof, floor, side, or rear cable ingress/egress openings so external trunks route cleanly through physical collars with TIA-569 fill accounting and power/data separation. Enclosed models such as `generic-42u-solid-rack` ship four default separated entries (`entry-top-data`, `entry-top-power`, `entry-bottom-data`, `entry-bottom-power`).
+
+| Field | Type | Required | Description |
+| :--- | :--- | :---: | :--- |
+| `id` | `string` | Yes | Unique cabinet entry identifier (referenced by `external.entryId`) |
+| `edge` | `"top" \| "bottom" \| "left" \| "right" \| "rear"` | Yes | Cabinet edge where the opening sits |
+| `kind` | `"brush" \| "grommet" \| "knockout" \| "conduit"` | No | Collar style (default `"brush"` for top/bottom, `"grommet"` for left/right/rear) |
+| `side` | `"left" \| "right"` | No | Side-channel alignment (defaults to data/power side by `purpose`) |
+| `face` | `"front" \| "rear" \| "both"` | No | Eligible elevation face (default `"rear"` for `power`, `"both"` otherwise) |
+| `uStart` | `number` | No | Optional U anchor (`1..uTotal`) for `left`, `right`, or `rear` entries |
+| `widthMm` | `number` | No | Opening width in mm (clamped to side channel width) |
+| `areaMm2` | `number` | No | TIA-569 cross-sectional area in mm² for `CHANNEL_OVERFILL` checks (default `2400`) |
+| `purpose` | `"any" \| "data" \| "power"` | No | Enforces power vs. data separation (`POWER_DATA_ENTRY_MISMATCH` on conflict) |
+| `label` | `string` | No | Optional tooltip label |
+
+```yaml
+enclosure:
+  cableEntries:
+    - id: roof-data-brush
+      edge: top
+      side: left
+      kind: brush
+      purpose: data
+      areaMm2: 3200
+      label: Roof Data Brush Entry
+    - id: floor-power-grommet
+      edge: bottom
+      side: right
+      kind: grommet
+      purpose: power
+      face: rear
+      areaMm2: 2400
+      label: Floor Power Grommet
+```
 
 ### Device Depth (`device.depthMm`) & Depth Diagnostics
 
@@ -443,10 +480,22 @@ Cables support explicit or auto-snapped commercial lengths, connector-replacemen
 | `lengthMode` | `length_mode`, `lengthSpec` | `"standard" \| "custom"` | Commercial ladder snapping (`"standard"`, default for in-cabinet runs) vs exact custom run (`"custom"`, default when either endpoint is external) |
 | `termination` | — | `"factory" \| "field"` | Connector termination style (default `"field"` for external runs, `"factory"` for in-cabinet patch cords) |
 | `serviceLoopMm` | `service_loop_mm`, `serviceLoop` | `number \| string` | Connector-replacement service loop allowance (`<= 5000 mm`; accepts `"300mm"` / `"1ft"`) |
-| `slackHardwareId` | `slack_hardware_id` | `string` | Explicit `slack-spool`, `lacing-bar`, or duct hardware ID for storing excess slack coils |
+| `inRackSlackMm` | `in_rack_slack_mm`, `inRackSlack`, `in_rack_slack` | `number \| string` | Explicit in-cabinet service-loop slack for external ingress/egress runs (`[0, 10000]` mm; accepts `"800mm"` / `"3ft"`) |
+| `slackHardwareId` | `slack_hardware_id` | `string` | Explicit `slack-spool`, `lacing-bar`, or duct hardware ID for storing excess slack |
 | `maxDistanceM` | `max_distance_m` | `number` | Optional per-cable maximum rated distance override in meters |
 
 Specifying more than one length field (`length`, `lengthMm`, `lengthM`, `lengthFt`) on the same cable emits `CONFLICTING_CABLE_LENGTH`.
+
+### Professional Routed & Secured Slack (`v2.1.0`)
+
+- **Trigger rule**:
+  - **In-rack `lengthMode: custom`** cables are cut to exact length and emit zero slack loops.
+  - **In-rack `lengthMode: standard`** cables (auto-snapped, catalog slugs, or explicit standard lengths) route dressed slack whenever excess length is `>= 250 mm` (or `>= 100 mm` when `slackHardwareId` is explicitly set).
+  - **External ingress/egress runs (`external: true`)** never treat their off-rack building length (e.g. `35m`–`75ft`) as in-rack slack; they route in-cabinet slack only when `inRackSlack` / `inRackSlackMm` (or `serviceLoopMm >= 250 mm`) is explicitly declared.
+- **Routing methods** (all continuous, cable-colored with halo, zero stacked center badges, and velcro-secured):
+  1. **`spool-racetrack`**: Nested stadium wrap bands around a dedicated `slack-spool` (distinct radial lanes per cable, capped at 3 visible turns).
+  2. **`vertical-hairpin`**: Continuous U-loop spliced directly into the cable's vertical side-channel polyline (default when `velcro` / `vertical-duct` or `inRackSlack` is present), mirrored on side views.
+  3. **`lacing-fold`**: Compact horizontal dressed folds partitioned by category (data/AV left, power right) inside a `lacing-bar`, `finger-duct`, or `d-ring` slot.
 
 ### External Off-Rack Endpoints (`from` / `to`)
 
@@ -461,17 +510,22 @@ cables:
       external: true
       label: Stage Box A
       exit: bottom
+      entryId: entry-bottom-data
+      directionHint: egress
       connector: ethercon
     length: 45m
     lengthMode: custom
     termination: field
+    inRackSlack: 800mm
 ```
 
 | Field | Type | Required | Description |
 | :--- | :--- | :---: | :--- |
 | `external` | `true` | Yes | Marks the endpoint as an off-rack run |
-| `label` | `string` | Yes | Destination label rendered on the external exit badge (e.g. `"Stage Box A"`, `"PTZ Cam 1"`) |
+| `label` | `string` | Yes | Destination label rendered on the collision-free external badge (e.g. `"Stage Box A"`, `"PTZ Cam 1"`) |
 | `exit` | `"top" \| "bottom" \| "left" \| "right" \| "rear"` | No | Cabinet exit edge (default `"bottom"`) |
+| `entryId` | `string` | No | Explicit `enclosure.cableEntries[].id` opening to route through (`entry_id`) |
+| `directionHint` | `"ingress" \| "egress"` | No | Optional arrow-direction override (`direction_hint`; inferred automatically from `from` vs `to`) |
 | `connector` | `PortConnector` | No | Optional remote connector for compatibility checks |
 | `direction` | `"input" \| "output" \| "bidirectional"` | No | Optional remote signal direction for unidirectional checks |
 
@@ -636,6 +690,9 @@ The router validates every cable automatically and surfaces diagnostics in both 
 | `SLACK_BEND_RADIUS_VIOLATION` | `warning` | Allocated slack manager width is narrower than `2 × minBendRadiusMm` for the cable |
 | `ZIP_TIE_ON_SENSITIVE_CABLE` | `warning` | Sensitive cable (`cat6*`, fiber, DAC, coax, SDI, SMPTE fiber) passes through a `zip-tie` pinched corridor |
 | `MISSING_VELCRO_SUPPORT` | `warning` | Explicit excess slack (`> 600 mm`) or `rack.serviceLoopPolicy` is set, but no `velcro`, `lacing-bar`, or `slack-spool` exists on that face |
+| `UNKNOWN_CABLE_ENTRY` | `error` | External endpoint `entryId` does not match any declared `enclosure.cableEntries[].id` |
+| `POWER_DATA_ENTRY_MISMATCH` | `warning` | Power cable explicitly targets a `purpose: "data"` entry, or a non-power cable targets a `purpose: "power"` entry |
+| `ENCLOSURE_ENTRY_BLOCKED` | `warning` | External cable exits through a `"solid"` enclosure panel (`topPanel`, `leftPanel`, `rightPanel`) with no declared `cableEntries` opening on that edge |
 
 ## Sub-Width Devices, Mount Kits & Shared-U Placement
 

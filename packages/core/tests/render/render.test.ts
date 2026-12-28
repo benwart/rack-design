@@ -18,6 +18,7 @@ import {
   THEME_PALETTE,
 } from "../../src/render/index.js";
 import { formatPortTooltip } from "../../src/render/port-icons.js";
+import { routeCables } from "../../src/router/index.js";
 import { CABLE_DEFAULTS, CABLE_TYPES } from "../../src/standards.js";
 import type {
   CableCatalogSpec,
@@ -3137,5 +3138,188 @@ describe("v2.0.0 Wave 2A: true-scale 50-connector SVG glyphs, renderStandardPort
     ]);
     // 420 - 12.55 / 2 - 4 = 409.725
     expect(vgaVertical.end).toBeCloseTo(409.725, 2);
+  });
+
+  it("renders continuous path slack (spool-racetrack & vertical-hairpin) with zero Nx text badges inside the cable semantic layer", () => {
+    const rack: RackSpec = {
+      schemaVersion: "2.1.0",
+      uTotal: 8,
+      widthMm: 800,
+      devices: [
+        {
+          id: "pp",
+          name: "Patch Panel",
+          slug: "generic-patch-panel-24p",
+          uStart: 8,
+          uHeight: 1,
+          face: "front",
+        },
+        {
+          id: "sw",
+          name: "Core Switch",
+          slug: "generic-switch-24p-poe",
+          uStart: 7,
+          uHeight: 1,
+          face: "front",
+        },
+      ],
+      hardware: [
+        {
+          id: "spool-1",
+          kind: "slack-spool",
+          face: "front",
+          side: "left",
+          uStart: 5,
+          uHeight: 1,
+          label: "Front Spool",
+        },
+        {
+          id: "velcro-l",
+          kind: "velcro",
+          face: "front",
+          side: "left",
+        },
+      ],
+      cables: [
+        {
+          id: "c-spool",
+          type: "cat6",
+          from: { deviceId: "pp", portId: "p1" },
+          to: { deviceId: "sw", portId: "eth1" },
+          lengthMm: 1800,
+          lengthMode: "standard",
+          slackHardwareId: "spool-1",
+        },
+        {
+          id: "c-hairpin",
+          type: "cat6",
+          from: { deviceId: "pp", portId: "p2" },
+          to: { deviceId: "sw", portId: "eth2" },
+          lengthMm: 1200,
+          lengthMode: "standard",
+        },
+      ],
+    };
+
+    const ports = resolvePorts(rack);
+    const routeResult = routeCables({ rack, ports, hardware: rack.hardware, cables: rack.cables });
+    const svg = composeRackSvg(rack, ports, { view: "front", routeResult });
+
+    // Zero stacked Nx text badges anywhere in SVG
+    expect(svg).not.toMatch(/<text[^>]*>\d+x<\/text>/);
+
+    // Spool wrap renders continuous halo + cable <path> with data-slack-method & data-tooltip
+    const spoolGroup =
+      svg.match(
+        /<g[^>]*class="rack-slack-loop"[^>]*data-cable-id="rd-c-spool"[^>]*>[\s\S]*?<\/g>/,
+      )?.[0] ?? "";
+    expect(spoolGroup).toContain('data-slack-method="spool-racetrack"');
+    expect(spoolGroup).toContain('data-tooltip="Spool wrap');
+    expect(spoolGroup).toContain('aria-label="Spool wrap');
+    expect(spoolGroup).toContain('stroke="var(--rack-cable-halo)"');
+    expect(spoolGroup).toContain("<path ");
+    expect(spoolGroup).not.toContain("<text");
+
+    // Slack lives inside cables-data semantic layer so layer toggles hide slack with its cable
+    const dataLayer = svg.match(/<g[^>]*data-layer="cables-data"[^>]*>[\s\S]*?<\/g><g/)?.[0] ?? "";
+    expect(dataLayer).toContain('data-slack-method="spool-racetrack"');
+  });
+
+  it("renders cabinet cable entries (brush, grommet, knockout, conduit) and collision-free ingress/egress external badges with leader ticks", () => {
+    const rack: RackSpec = {
+      schemaVersion: "2.1.0",
+      uTotal: 8,
+      widthMm: 800,
+      enclosure: {
+        cableEntries: [
+          {
+            id: "top-data",
+            edge: "top",
+            side: "left",
+            kind: "brush",
+            purpose: "data",
+            label: "Roof Data Brush",
+          },
+          {
+            id: "bot-pwr",
+            edge: "bottom",
+            side: "right",
+            kind: "grommet",
+            purpose: "power",
+            face: "rear",
+            label: "Floor Power Grommet",
+          },
+          {
+            id: "side-ko",
+            edge: "left",
+            uStart: 4,
+            kind: "knockout",
+            purpose: "any",
+          },
+          {
+            id: "side-cond",
+            edge: "right",
+            uStart: 4,
+            kind: "conduit",
+            purpose: "data",
+          },
+        ],
+      },
+      devices: [
+        {
+          id: "sw",
+          name: "Switch",
+          slug: "generic-switch-24p-poe",
+          uStart: 6,
+          uHeight: 1,
+          face: "front",
+        },
+      ],
+      hardware: [],
+      cables: [
+        {
+          id: "c-ingress",
+          type: "cat6a-shielded",
+          from: { external: true, label: "ISP Feed", exit: "top", entryId: "top-data" },
+          to: { deviceId: "sw", portId: "eth1" },
+          lengthMm: 20000,
+          lengthMode: "custom",
+        },
+        {
+          id: "c-egress",
+          type: "cat6a-shielded",
+          from: { deviceId: "sw", portId: "eth2" },
+          to: { external: true, label: "Desk Drop", exit: "top", entryId: "top-data" },
+          lengthMm: 25000,
+          lengthMode: "custom",
+        },
+      ],
+    };
+
+    const ports = resolvePorts(rack);
+    const routeResult = routeCables({ rack, ports, hardware: rack.hardware, cables: rack.cables });
+    const svg = composeRackSvg(rack, ports, { view: "side-by-side", routeResult });
+
+    // Cabinet entries render on front & rear views with proper kind/purpose attributes
+    expect(svg).toContain('data-cabinet-entry="rd-top-data"');
+    expect(svg).toContain('data-entry-kind="brush"');
+    expect(svg).toContain('data-cabinet-entry="rd-bot-pwr"');
+    expect(svg).toContain('data-entry-kind="grommet"');
+    expect(svg).toContain('data-entry-kind="knockout"');
+    expect(svg).toContain('data-entry-kind="conduit"');
+
+    // Ingress arrow points down into top edge (\u2193); egress arrow points up out of top edge (\u2191)
+    expect(svg).toContain('data-external-flow="ingress"');
+    expect(svg).toContain("\u2193 ISP Feed");
+    expect(svg).toContain('data-external-flow="egress"');
+    expect(svg).toContain("\u2191 Desk Drop");
+
+    // Leader tick lines connect entry points to collision-free badges
+    const extBadge =
+      svg.match(
+        /<g[^>]*class="rack-external-exit"[^>]*data-cable-id="rd-c-egress"[^>]*>[\s\S]*?<\/g>/,
+      )?.[0] ?? "";
+    expect(extBadge).toContain("<line ");
+    expect(extBadge).toContain('data-entry-id="rd-top-data"');
   });
 });

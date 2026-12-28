@@ -16,6 +16,8 @@ import {
 } from "../registry/subwidth-layout.js";
 import { computeZeroUPduGeometry } from "../registry/zero-u-pdu-layout.js";
 import { buildPortIndex, lookupPort } from "../router/corridors.js";
+import { type ResolvedCabinetEntry, resolveCabinetEntries } from "../router/entries.js";
+import { buildRackLayout } from "../router/geometry.js";
 import {
   CLEAR_OPENING_MM,
   cableStrokeWidthMm,
@@ -79,6 +81,7 @@ import {
   computeEnclosureScopeId,
   createEnclosureDefIds,
   hasVisibleEnclosure,
+  renderCabinetCableEntries,
   renderDoorEdgeProfile,
   renderEnclosureSurface,
   renderTopPanelCapStrip,
@@ -95,6 +98,8 @@ import {
 } from "./port-icons.js";
 import { renderRackShelf } from "./shelves.js";
 import {
+  computeSideBaseTrunks,
+  computeSideViewGeometry,
   formatDevicePowerSummary,
   renderSideRackFrame,
   renderSideULabels,
@@ -1228,6 +1233,7 @@ function formatCableTooltip(
   segment: RoutedSegment,
   cable?: CableSpec,
   resolved?: ResolvedCableSpec,
+  entryById?: ReadonlyMap<string, ResolvedCabinetEntry>,
 ): string {
   const parts: string[] = [segment.label ?? segment.cableId];
   if (resolved?.catalog) {
@@ -1245,6 +1251,17 @@ function formatCableTooltip(
   }
   if (segment.excessSlackMm !== undefined && segment.excessSlackMm > 0) {
     parts.push(`Excess slack: ${formatLengthMm(segment.excessSlackMm)}`);
+  }
+  if (segment.slackLoop) {
+    const methodText =
+      segment.slackLoop.method === "vertical-hairpin"
+        ? "vertical hairpin"
+        : segment.slackLoop.method === "spool-racetrack"
+          ? `spool wrap, ${segment.slackLoop.loopCount} ${segment.slackLoop.loopCount === 1 ? "pass" : "passes"}`
+          : segment.slackLoop.method === "lacing-fold"
+            ? `lacing-bar fold, ${segment.slackLoop.loopCount} ${segment.slackLoop.loopCount === 1 ? "pass" : "passes"}`
+            : `${segment.slackLoop.loopCount} ${segment.slackLoop.loopCount === 1 ? "pass" : "passes"}`;
+    parts.push(`Slack: ${methodText} (${formatLengthMm(segment.slackLoop.slackMm)})`);
   }
   const avSpecs: string[] = [];
   if (resolved?.sdiStandard !== undefined) {
@@ -1268,7 +1285,20 @@ function formatCableTooltip(
     parts.push(avSpecs.join(", "));
   }
   if (segment.externalExit) {
-    parts.push(`External (${segment.externalExit.edge}): ${segment.externalExit.label}`);
+    const dir =
+      segment.externalExit.flow === "ingress"
+        ? "Ingress"
+        : segment.externalExit.flow === "egress"
+          ? "Egress"
+          : "External";
+    const entryName = segment.externalExit.entryId
+      ? (entryById?.get(segment.externalExit.entryId)?.spec.label ?? segment.externalExit.entryId)
+      : undefined;
+    parts.push(
+      entryName
+        ? `${dir} (${segment.externalExit.edge}, ${entryName}): ${segment.externalExit.label}`
+        : `${dir} (${segment.externalExit.edge}): ${segment.externalExit.label}`,
+    );
   }
   if (resolved?.unidirectional) {
     parts.push("Unidirectional (source \u2192 sink)");
@@ -1357,6 +1387,7 @@ function renderCableSegment(
   cable?: CableSpec,
   crossedLabelKeys: readonly string[] = [],
   resolved?: ResolvedCableSpec,
+  entryById?: ReadonlyMap<string, ResolvedCabinetEntry>,
 ): string {
   if (!isSafeSvgPathD(segment.svgPathD)) {
     return "";
@@ -1386,7 +1417,7 @@ function renderCableSegment(
     }),
   ];
 
-  const tooltipText = formatCableTooltip(segment, cable, resolved);
+  const tooltipText = formatCableTooltip(segment, cable, resolved, entryById);
   if (segment.label) {
     parts.push(svgEl("title", {}, escapeXml(tooltipText)));
   }
@@ -1396,7 +1427,7 @@ function renderCableSegment(
   }
 
   if (segment.slackLoop && segment.slackLoop.face === segment.face) {
-    parts.push(renderSlackLoop(segment.slackLoop, segment.cableId, color));
+    parts.push(renderSlackLoop(segment.slackLoop, segment.cableId, color, segment.odMm));
   }
 
   if (segment.externalExit) {
@@ -1534,6 +1565,14 @@ export function composeRackSvg(
 
   const rackConfig = resolveRackConfiguration(rack, resolveRackModel);
   const rackH = rackHeightMm(rack.uTotal);
+  const rackLayout = buildRackLayout(rack, rack.hardware);
+  const resolvedCabinetEntries = resolveCabinetEntries(rackLayout, rackConfig.enclosure);
+  const entryById = new Map<string, ResolvedCabinetEntry>(
+    resolvedCabinetEntries.map((e) => [e.id, e]),
+  );
+  const cabinetEntryLayer: SvgLayerName = hasVisibleEnclosure(rackConfig.enclosure)
+    ? "enclosure-panels"
+    : "cable-management";
   const { placements, totalWidth, totalHeight } = computeViewLayout(
     view,
     rack.widthMm,
@@ -1760,6 +1799,25 @@ export function composeRackSvg(
         layerContent.get("enclosure-panels")?.push(wrap(sidePanelSvg));
       }
 
+      // Cabinet cable entry collars on side view (aligned to front/rear vertical trunks)
+      const sideGeom = computeSideViewGeometry(
+        rackConfig.depthMm,
+        rackConfig.usableDepthMm,
+        placement.face,
+      );
+      const { baseFrontTrunkX, baseRearTrunkX } = computeSideBaseTrunks(sideGeom);
+      const sideEntriesSvg = renderCabinetCableEntries({
+        entries: resolvedCabinetEntries,
+        face: placement.face,
+        widthMm: rackConfig.depthMm,
+        heightMm: rackH,
+        frontTrunkX: baseFrontTrunkX,
+        rearTrunkX: baseRearTrunkX,
+      });
+      if (sideEntriesSvg.length > 0) {
+        layerContent.get(cabinetEntryLayer)?.push(wrap(sideEntriesSvg));
+      }
+
       // Door edge profile strips along FRONT / REAR vertical edges of side views
       const frontEdgeX = placement.face === "left" ? rackConfig.depthMm : -6;
       const rearEdgeX = placement.face === "left" ? -6 : rackConfig.depthMm;
@@ -1966,7 +2024,7 @@ export function composeRackSvg(
         const crossedLabels = findCrossedPassthroughLabelKeys(rack, offset.face, seg);
         const cable = cablesById.get(seg.cableId);
         const resolved = cable ? resolveCableSpec(cable, options.resolveCable) : undefined;
-        bucket.push(renderCableSegment(seg, cable, crossedLabels, resolved));
+        bucket.push(renderCableSegment(seg, cable, crossedLabels, resolved, entryById));
         segByLayer.set(targetLayer, bucket);
       }
     }
@@ -2065,6 +2123,17 @@ export function composeRackSvg(
       if (diagItems.length > 0) {
         layerContent.get("diagnostics")?.push(wrap(diagItems));
       }
+    }
+
+    // Cabinet cable entry collars on front / rear view
+    const faceEntriesSvg = renderCabinetCableEntries({
+      entries: resolvedCabinetEntries,
+      face: offset.face,
+      widthMm: rack.widthMm,
+      heightMm: rackH,
+    });
+    if (faceEntriesSvg.length > 0) {
+      layerContent.get(cabinetEntryLayer)?.push(wrap(faceEntriesSvg));
     }
 
     // Front / rear enclosure door (highest interior-covering z-order)
