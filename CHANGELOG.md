@@ -1,3 +1,21 @@
+## [2.0.0](https://github.com/benwart/rack-design/compare/v1.17.0...v2.0.0) (2026-12-28)
+
+### ⚠ BREAKING CHANGES
+
+* **render,zensical:** portHitBox() removed in favor of getPortEffectiveDimensions().
+* **core:** DSL schemaVersion bumped to 2.0.0 (explicit 1.x documents are
+rejected with UNSUPPORTED_SCHEMA_MAJOR and migration hint); keystone-xlr-3 and
+keystone-ethercon replaced by generic-dseries-panel-16 and dseries-* modules.
+
+### Features
+
+* **core:** standardize physical port dimensions and bump DSL to v2.0.0 ([30b15a2](https://github.com/benwart/rack-design/commit/30b15a2cabb86e727525a3227a02d889f90030d43f9036bc9158160089516bee))
+* **render,zensical:** scale all 50 port icons to PORT_STANDARDS mm, add renderStandardPortSvg & rotationDeg ([1fd62c6](https://github.com/benwart/rack-design/commit/1fd62c6fe87d1bbdb819de7a9bbcde390eabbf30f7a375249cff938df7aeea36))
+
+### Bug Fixes
+
+* **core:** cap device ports, bound overlap validation, and guard port lookup ([45cc4e3](https://github.com/benwart/rack-design/commit/45cc4e3ac0547f9da1fcd7ab881f9bc0a881c2a6ecb0f43714afd03f2512961a))
+
 ## [1.17.0](https://github.com/benwart/rack-design/compare/v1.16.1...v1.17.0) (2026-12-28)
 
 ### Features
