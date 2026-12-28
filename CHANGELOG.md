@@ -1,3 +1,9 @@
+## [1.16.0](https://github.com/benwart/rack-design/compare/v1.15.0...v1.16.0) (2026-12-28)
+
+### Features
+
+* **render:** arrange 2x2 view with front/right top row and left/rear bottom row ([b7fb399](https://github.com/benwart/rack-design/commit/b7fb399111d714c5f6fb278d0930858c6a9fecf82a14ac99187cd35cb1d1dd98))
+
 ## [1.15.0](https://github.com/benwart/rack-design/compare/v1.14.0...v1.15.0) (2026-12-27)
 
 ### Features
