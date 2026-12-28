@@ -1,3 +1,10 @@
+## [2.2.0](https://github.com/benwart/rack-design/compare/v2.1.0...v2.2.0) (2026-12-28)
+
+### Features
+
+* **core:** add schema 2.1.0 cabinet cable entries and continuous slack routing ([ca057bf](https://github.com/benwart/rack-design/commit/ca057bf927a150e7b94743379faa821e68809f6f19c3192f1f92273769e3d6df))
+* **render,docs:** render continuous slack, cabinet entries, side views, and v2.1.0 docs ([9698994](https://github.com/benwart/rack-design/commit/96989946d2aed8f1bba62eb3e98040d1fe8ed8e69440865baa4e1b1ae4d8d1b9))
+
 ## [2.1.0](https://github.com/benwart/rack-design/compare/v2.0.0...v2.1.0) (2026-12-28)
 
 ### Features
