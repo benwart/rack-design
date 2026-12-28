@@ -89,6 +89,9 @@ function computeHorizontalStations(layout: RackLayout): readonly number[] {
   const midX = layout.panelLeftX + PANEL_WIDTH_MM / 2;
   const minX = layout.panelLeftX + 24;
   const maxX = layout.panelRightX - 24;
+  if (!Number.isFinite(midX) || !Number.isFinite(minX) || !Number.isFinite(maxX)) {
+    return [];
+  }
   const stations: number[] = [round2(midX)];
   for (let offset = HORIZONTAL_STATION_STEP_MM; ; offset += HORIZONTAL_STATION_STEP_MM) {
     const left = midX - offset;
@@ -166,7 +169,9 @@ function collectHorizontalBands(
   const bands: HorizontalTieBand[] = [];
   const faces: readonly ViewFace[] = ["front", "rear"];
 
-  // 1. Lacing bars always act as tie-down bands on their mounted face and U range.
+  // 1. Lacing bars act as tie-down bands on their mounted face and U range.
+  //    Merge overlapping/adjacent lacing-bar intervals per face to prevent duplicate tie amplification.
+  const rawLacingByFace = new Map<ViewFace, HorizontalTieBand[]>();
   for (const item of layout.rack.hardware) {
     if (item.kind !== "lacing-bar") continue;
     const uStart = item.uStart;
@@ -185,7 +190,8 @@ function collectHorizontalBands(
     const yBottom = yTop + uHeight * U_HEIGHT_MM;
     for (const face of faces) {
       if (!matchesFace(item.face, face)) continue;
-      bands.push({
+      const list = rawLacingByFace.get(face) ?? [];
+      list.push({
         id: `lacing:${item.id}:${face}`,
         face,
         yTop,
@@ -193,6 +199,24 @@ function collectHorizontalBands(
         pinchKind: lacingBarPinchKind(layout.pinchItems, face, uStart, uHeight),
         isLacingBar: true,
       });
+      rawLacingByFace.set(face, list);
+    }
+  }
+
+  for (const faceBands of rawLacingByFace.values()) {
+    faceBands.sort((a, b) => a.yTop - b.yTop || a.yBottom - b.yBottom);
+    for (const band of faceBands) {
+      const prev = bands[bands.length - 1];
+      if (prev?.isLacingBar && prev.face === band.face && band.yTop <= prev.yBottom + 0.5) {
+        bands[bands.length - 1] = {
+          ...prev,
+          yBottom: Math.max(prev.yBottom, band.yBottom),
+          pinchKind:
+            prev.pinchKind === "zip-tie" || band.pinchKind === "zip-tie" ? "zip-tie" : "velcro",
+        };
+      } else {
+        bands.push(band);
+      }
     }
   }
 
@@ -262,8 +286,14 @@ export function computeBundleTies(
 ): BundleTiesResult {
   const bundleTies: BundleTie[] = [];
   const tiePointsByLegKey = new Map<string, BundleTie[]>();
+  const seenTieKeys = new Set<string>();
 
   const recordTie = (tie: BundleTie, legKeys: readonly string[]): void => {
+    const dedupeKey = `${tie.face}:${tie.orientation}:${tie.xMm}:${tie.yMm}:${tie.categoryGroup}`;
+    if (seenTieKeys.has(dedupeKey)) {
+      return;
+    }
+    seenTieKeys.add(dedupeKey);
     bundleTies.push(tie);
     for (const legKey of legKeys) {
       const list = tiePointsByLegKey.get(legKey) ?? [];
@@ -292,6 +322,14 @@ export function computeBundleTies(
         const halfStroke = cableStrokeWidthMm(leg.odMm) / 2;
 
         for (const seg of leg.straightSegments) {
+          if (
+            !Number.isFinite(seg.x1) ||
+            !Number.isFinite(seg.y1) ||
+            !Number.isFinite(seg.x2) ||
+            !Number.isFinite(seg.y2)
+          ) {
+            continue;
+          }
           if (Math.abs(seg.x1 - seg.x2) > ORTHO_EPS) continue;
           const x = (seg.x1 + seg.x2) / 2;
           if (x < corridor.minX - CORRIDOR_X_TOL || x > corridor.maxX + CORRIDOR_X_TOL) {
@@ -378,6 +416,14 @@ export function computeBundleTies(
         const halfStroke = cableStrokeWidthMm(leg.odMm) / 2;
 
         for (const seg of leg.straightSegments) {
+          if (
+            !Number.isFinite(seg.x1) ||
+            !Number.isFinite(seg.y1) ||
+            !Number.isFinite(seg.x2) ||
+            !Number.isFinite(seg.y2)
+          ) {
+            continue;
+          }
           if (Math.abs(seg.y1 - seg.y2) > ORTHO_EPS) continue;
           const y = (seg.y1 + seg.y2) / 2;
           if (y < band.yTop - 0.5 || y > band.yBottom + 0.5) {

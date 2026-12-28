@@ -366,4 +366,106 @@ cables:
       renderRack(yaml, { view: "front", hiddenLayers: ["cable-management"] }).svg ?? "";
     expect(hiddenSvg).toContain('data-layer="cable-ties" display="none"');
   });
+
+  it("deduplicates overlapping lacing-bar bands and prevents duplicate tie amplification", () => {
+    const overlappingBars = Array.from({ length: 20 }, (_, i) => ({
+      id: `lb-${i}`,
+      kind: "lacing-bar" as const,
+      face: "both" as const,
+      uStart: 1,
+      uHeight: 6,
+    }));
+    const rack: RackSpec = {
+      name: "Overlapping Lacing Bars",
+      uTotal: 6,
+      widthMm: 800,
+      devices: [],
+      hardware: overlappingBars,
+      cables: [],
+    };
+    const layout = buildRackLayout(rack, rack.hardware);
+    const yU3 = 3 * 44.45 + 22.225;
+    const res = computeBundleTies(layout, [
+      {
+        legKey: "h1:0",
+        cableId: "h1",
+        category: "data",
+        face: "rear",
+        odMm: 6,
+        straightSegments: [{ x1: 180, y1: yU3 - 3, x2: 600, y2: yU3 - 3 }],
+      },
+      {
+        legKey: "h2:0",
+        cableId: "h2",
+        category: "data",
+        face: "rear",
+        odMm: 6,
+        straightSegments: [{ x1: 180, y1: yU3 + 3, x2: 600, y2: yU3 + 3 }],
+      },
+    ]);
+
+    // 20 overlapping lacing bars must produce exactly 3 station ties (same as 1 bar), not 60
+    expect(res.bundleTies.length).toBe(3);
+    expect(res.tiePointsByLegKey.get("h1:0")?.length).toBe(3);
+    expect(res.tiePointsByLegKey.get("h2:0")?.length).toBe(3);
+  });
+
+  it("caps displayed cable IDs in tie tooltips and data-cable-ids for large bundles while preserving data-tie-count", async () => {
+    const { renderCableTiePoint } = await import("../../src/render/cable-management.js");
+    const cableIds = Array.from({ length: 12 }, (_, i) => `cable-${i + 1}`);
+    const markup = renderCableTiePoint({
+      kind: "velcro",
+      orientation: "horizontal",
+      xMm: 80,
+      yMm: 120,
+      spanMm: 42,
+      face: "rear",
+      categoryGroup: "data",
+      cableIds,
+      anchored: false,
+    });
+
+    expect(markup).toContain('data-tie-count="12"');
+    expect(markup).toContain(
+      "Velcro strap - 12 data cables (cable-1, cable-2, cable-3, cable-4, cable-5, cable-6, cable-7, cable-8, +4 more)",
+    );
+    expect(markup).not.toContain("cable-9");
+    expect(markup).not.toContain("cable-12");
+  });
+
+  it("safely ignores non-finite segment coordinates and non-finite layout bounds", () => {
+    const rack: RackSpec = {
+      name: "Non-Finite Guard Test",
+      uTotal: 6,
+      widthMm: 800,
+      devices: [],
+      hardware: [
+        { id: "v-l", kind: "velcro", face: "front", side: "left" },
+        { id: "lb-3", kind: "lacing-bar", face: "rear", uStart: 3, uHeight: 1 },
+      ],
+      cables: [],
+    };
+    const layout = buildRackLayout(rack, rack.hardware);
+    const nanLayout = { ...layout, panelLeftX: Number.NaN, panelRightX: Number.POSITIVE_INFINITY };
+
+    const res = computeBundleTies(nanLayout, [
+      {
+        legKey: "bad:0",
+        cableId: "bad",
+        category: "data",
+        face: "front",
+        odMm: 6,
+        straightSegments: [{ x1: Number.NaN, y1: 10, x2: Number.NaN, y2: 200 }],
+      },
+      {
+        legKey: "bad-h:0",
+        cableId: "bad-h",
+        category: "data",
+        face: "rear",
+        odMm: 6,
+        straightSegments: [{ x1: 100, y1: Number.NaN, x2: 500, y2: Number.NaN }],
+      },
+    ]);
+    expect(res.bundleTies).toEqual([]);
+  });
 });

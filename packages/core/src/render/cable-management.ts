@@ -1031,13 +1031,23 @@ export function renderSlackSpool(params: {
   );
 }
 
+const MAX_TIE_DISPLAY_CABLES = 8;
+
+function formatTieCableList(cableIds: readonly string[]): string {
+  if (cableIds.length <= MAX_TIE_DISPLAY_CABLES) {
+    return cableIds.join(", ");
+  }
+  const head = cableIds.slice(0, MAX_TIE_DISPLAY_CABLES).join(", ");
+  return `${head}, +${cableIds.length - MAX_TIE_DISPLAY_CABLES} more`;
+}
+
 function formatCableTieTooltip(
   tiePoint: CableTiePoint,
   cableIds: readonly string[],
   anchored: boolean,
 ): string {
   const isVelcro = tiePoint.kind === "velcro";
-  const cableList = cableIds.join(", ");
+  const cableList = formatTieCableList(cableIds);
   if (anchored) {
     const kindPrefix = isVelcro ? "Velcro" : "Zip-tie";
     const anchorTarget =
@@ -1184,7 +1194,7 @@ export function renderCableTiePoint(tiePoint: CableTiePoint, fallbackCableId?: s
     );
   }
 
-  const sanitizedIds = cableIds.map((id) => sanitizeSvgId(id));
+  const sanitizedIds = cableIds.slice(0, MAX_TIE_DISPLAY_CABLES).map((id) => sanitizeSvgId(id));
   return svgEl(
     "g",
     {
@@ -1195,7 +1205,7 @@ export function renderCableTiePoint(tiePoint: CableTiePoint, fallbackCableId?: s
       "data-tie-count": cableIds.length,
       "data-tie-anchored": anchored ? "true" : "false",
       ...(tiePoint.categoryGroup ? { "data-tie-category": tiePoint.categoryGroup } : {}),
-      ...(sanitizedIds.length === 1 ? { "data-cable-id": sanitizedIds[0] } : {}),
+      ...(cableIds.length === 1 && sanitizedIds[0] ? { "data-cable-id": sanitizedIds[0] } : {}),
       ...(sanitizedIds.length > 0 ? { "data-cable-ids": sanitizedIds.join(" ") } : {}),
       "data-tooltip": tooltip,
       tabindex: "0",
