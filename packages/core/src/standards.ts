@@ -1,16 +1,16 @@
 import type { CablePhysicalDefaults, CableType, RackWidthMm } from "./types.js";
 
 /** Current canonical Rack YAML DSL schema version (SemVer). */
-export const CURRENT_SCHEMA_VERSION = "1.1.0";
+export const CURRENT_SCHEMA_VERSION = "2.0.0";
 
 /** Alias for the latest supported Rack YAML DSL schema version. */
 export const LATEST_DSL_SCHEMA_VERSION = CURRENT_SCHEMA_VERSION;
 
 /** Supported Rack YAML DSL major schema version. */
-export const SUPPORTED_SCHEMA_MAJOR = 1;
+export const SUPPORTED_SCHEMA_MAJOR = 2;
 
 /** Supported Rack YAML DSL minor schema version for SUPPORTED_SCHEMA_MAJOR. */
-export const SUPPORTED_SCHEMA_MINOR = 1;
+export const SUPPORTED_SCHEMA_MINOR = 0;
 
 export interface DslVersionDescriptor {
   readonly major: number;
@@ -28,6 +28,13 @@ export const SUPPORTED_DSL_VERSIONS: readonly DslVersionDescriptor[] = [
     label: `v${CURRENT_SCHEMA_VERSION} (latest)`,
     latest: true,
     path: "/dsl-reference/",
+  },
+  {
+    major: 1,
+    version: "1.1.0",
+    label: "v1.1.0",
+    latest: false,
+    path: "/dsl/v1.1/",
   },
   {
     major: 1,
@@ -801,3 +808,5 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
 };
 
 export const CABLE_TYPES: readonly CableType[] = Object.keys(CABLE_DEFAULTS) as CableType[];
+
+export * from "./port-standards.js";

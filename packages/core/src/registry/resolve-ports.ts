@@ -1,3 +1,4 @@
+import { getPortEffectiveDimensions } from "../port-standards.js";
 import { CLEAR_OPENING_MM, sideChannelWidthMm, U_HEIGHT_MM, uToTopYMm } from "../standards.js";
 import type {
   DeviceMetadata,
@@ -71,14 +72,33 @@ function synthesizeCoordsFromMetadata(
     if (count === 0) {
       continue;
     }
-    const usableWidth = Math.max(0, refWidthMm - 2 * edgeMargin);
-    const step = count === 1 ? 0 : usableWidth / (count - 1);
+    const widths = faceSpecs.map(
+      (s) => getPortEffectiveDimensions(s.connector, s.rotationDeg).widthMm,
+    );
+    const totalW = widths.reduce((sum, w) => sum + w, 0);
+    const innerWidth = Math.max(0, refWidthMm - 2 * edgeMargin);
+    const useFullWidth = totalW > innerWidth;
+    const spanLeft = useFullWidth ? 0 : edgeMargin;
+    const spanWidth = useFullWidth ? refWidthMm : innerWidth;
+    const gap = count > 1 && totalW <= spanWidth ? (spanWidth - totalW) / (count + 1) : 0;
+    let cursor = spanLeft + gap;
+
     for (let i = 0; i < count; i++) {
       const spec = faceSpecs[i];
+      const w = widths[i] ?? 10;
       if (!spec) {
         continue;
       }
-      const dxMm = count === 1 ? refWidthMm / 2 : edgeMargin + i * step;
+      let dxMm: number;
+      if (count === 1) {
+        dxMm = refWidthMm / 2;
+      } else if (totalW <= spanWidth) {
+        dxMm = cursor + w / 2;
+        cursor += w + gap;
+      } else {
+        const usableWidth = Math.max(0, refWidthMm - 2 * edgeMargin);
+        dxMm = edgeMargin + (i * usableWidth) / (count - 1);
+      }
       coords.push({
         portId: spec.name,
         face,
@@ -101,6 +121,7 @@ function synthesizeCoordsFromMetadata(
         ...(spec.phantomPower48v !== undefined ? { phantomPower48v: spec.phantomPower48v } : {}),
         ...(spec.avProtocol !== undefined ? { avProtocol: spec.avProtocol } : {}),
         ...(spec.dmxUniverse !== undefined ? { dmxUniverse: spec.dmxUniverse } : {}),
+        ...(spec.rotationDeg !== undefined ? { rotationDeg: spec.rotationDeg } : {}),
         dxMm: Number(dxMm.toFixed(2)),
         ny: 0.5,
         exitDir: "out",
@@ -196,6 +217,7 @@ function resolveCoord(
     ...(coord.phantomPower48v !== undefined ? { phantomPower48v: coord.phantomPower48v } : {}),
     ...(coord.avProtocol !== undefined ? { avProtocol: coord.avProtocol } : {}),
     ...(coord.dmxUniverse !== undefined ? { dmxUniverse: coord.dmxUniverse } : {}),
+    ...(coord.rotationDeg !== undefined ? { rotationDeg: coord.rotationDeg } : {}),
   };
 }
 

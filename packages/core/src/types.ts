@@ -166,6 +166,25 @@ export type PortConnector =
 
 export type PortDirection = "input" | "output" | "bidirectional";
 
+export type PortShape = "rect" | "circle" | "d-sub" | "flange";
+
+export type PortRotationDeg = 0 | 90 | 180 | 270;
+
+export interface PortStandardSpec {
+  readonly connector: PortConnector;
+  readonly label: string;
+  readonly widthMm: number;
+  readonly heightMm: number;
+  readonly cutoutWidthMm?: number;
+  readonly cutoutHeightMm?: number;
+  readonly cutoutDiameterMm?: number;
+  readonly minPitchXMm: number;
+  readonly minPitchYMm: number;
+  readonly shape: PortShape;
+  readonly allowRotation: boolean;
+  readonly standard: string;
+}
+
 export type ModuleBayKind = "interface" | "psu" | "fan" | "storage";
 
 export interface DevicePowerSpec {
@@ -206,6 +225,7 @@ export interface DevicePortSpec {
   readonly phantomPower48v?: boolean;
   readonly avProtocol?: AvProtocol;
   readonly dmxUniverse?: number;
+  readonly rotationDeg?: PortRotationDeg;
 }
 
 export type DriveBayFormFactor = "2.5" | "3.5" | "m.2";
@@ -494,6 +514,7 @@ export interface PortCoord {
   readonly nx?: number;
   readonly ny?: number;
   readonly exitDir?: ExitDirection;
+  readonly rotationDeg?: PortRotationDeg;
 }
 
 export interface PortOverlay {
@@ -529,6 +550,7 @@ export interface ResolvedPort {
   readonly phantomPower48v?: boolean;
   readonly avProtocol?: AvProtocol;
   readonly dmxUniverse?: number;
+  readonly rotationDeg?: PortRotationDeg;
 }
 
 export interface DevicePlacement {

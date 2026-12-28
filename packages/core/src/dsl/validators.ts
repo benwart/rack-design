@@ -3,6 +3,7 @@ import {
   SUPPORTED_SCHEMA_MAJOR,
   SUPPORTED_SCHEMA_MINOR,
 } from "../standards.js";
+import type { PortRotationDeg } from "../types.js";
 
 export const MAX_YAML_BYTES = 256 * 1024;
 export const MAX_YAML_ALIAS_COUNT = 25;
@@ -211,6 +212,10 @@ export function isPositiveFiniteInRange(value: number, max: number): boolean {
 
 export function isNonNegativeFiniteInRange(value: number, max: number): boolean {
   return Number.isFinite(value) && value >= 0 && value <= max;
+}
+
+export function isValidPortRotationDeg(value: number): value is PortRotationDeg {
+  return value === 0 || value === 90 || value === 180 || value === 270;
 }
 
 /**
@@ -425,10 +430,14 @@ export function validateSchemaVersion(
           .map((major) => `${major}.x`)
           .join(", ")
       : `${SUPPORTED_SCHEMA_MAJOR}.x`;
+    const migrationHint =
+      parsed.major < SUPPORTED_SCHEMA_MAJOR
+        ? ` Migrate to schemaVersion: "${CURRENT_SCHEMA_VERSION}" (see /dsl/v1.1/ for archived v1.x docs).`
+        : "";
     return {
       ok: false,
       code: "UNSUPPORTED_SCHEMA_MAJOR",
-      message: `Unsupported schemaVersion '${parsed.normalized}': major version ${parsed.major} is not supported (supported: ${supportedList})`,
+      message: `Unsupported schemaVersion '${parsed.normalized}': major version ${parsed.major} is not supported (supported: ${supportedList}).${migrationHint}`,
     };
   }
 

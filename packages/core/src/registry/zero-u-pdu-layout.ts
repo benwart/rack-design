@@ -135,6 +135,7 @@ export function resolveZeroUPduPorts(
       ...(coord.switched !== undefined ? { switched: coord.switched } : {}),
       ...(coord.batteryBacked !== undefined ? { batteryBacked: coord.batteryBacked } : {}),
       ...(coord.surgeProtected !== undefined ? { surgeProtected: coord.surgeProtected } : {}),
+      ...(coord.rotationDeg !== undefined ? { rotationDeg: coord.rotationDeg } : {}),
     });
   }
 

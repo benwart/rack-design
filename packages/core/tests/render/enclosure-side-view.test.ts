@@ -444,7 +444,7 @@ describe("Side-view third-angle projection, orientation & depth overflow", () =>
 
   it("wires resolveRackModel and resolveDeviceMetadata through renderRack()", () => {
     const yaml = `
-schemaVersion: "1.1.0"
+schemaVersion: "2.0.0"
 name: "YAML Enclosed Rack"
 model: generic-42u-solid-rack
 uTotal: 8
@@ -542,7 +542,7 @@ devices:
     registry.registerRackModel(customModel);
 
     const yaml = `
-schemaVersion: "1.1.0"
+schemaVersion: "2.0.0"
 name: "Custom Model Rack"
 model: custom-deep-glass
 uTotal: 10
@@ -648,7 +648,7 @@ function extractSideCablePaths(svg: string): readonly {
 describe("Side-view end-to-end cable routing and far-side hiding", () => {
   it("routes front-to-front, rear-to-rear, and front-to-rear passthrough cables end-to-end and hides far-side cables", () => {
     const yaml = `
-schemaVersion: "1.1.0"
+schemaVersion: "2.0.0"
 name: Side Cable Routing Test
 model: generic-42u-solid-rack
 uTotal: 12
@@ -780,7 +780,7 @@ cables:
 
   it("shows power in left view and data in right view when 0U PDU is placed on the left side", () => {
     const yaml = `
-schemaVersion: "1.1.0"
+schemaVersion: "2.0.0"
 name: Left PDU Side Test
 model: generic-open-cabinet
 uTotal: 8
@@ -839,7 +839,7 @@ cables:
 
   it("maps short direct patches without vertical channels by port X side on both front and rear faces", () => {
     const yaml = `
-schemaVersion: "1.1.0"
+schemaVersion: "2.0.0"
 name: Direct Patch Side Test
 model: generic-open-cabinet
 uTotal: 6
@@ -925,7 +925,7 @@ cables:
 
   it("anchors shelf-item cables at the shelf item rear face rather than the shelf deck edge", () => {
     const yaml = `
-schemaVersion: "1.1.0"
+schemaVersion: "2.0.0"
 name: Shelf Item Cable Anchor Test
 model: generic-open-cabinet
 uTotal: 6
@@ -971,7 +971,7 @@ cables:
   it("renders disjoint left-side and right-side cables in 2x2 multi-view diagrams", () => {
     const res = renderRack(
       `
-schemaVersion: "1.1.0"
+schemaVersion: "2.0.0"
 name: 2x2 Side Cable Split
 model: generic-42u-solid-rack
 uTotal: 12
@@ -1196,7 +1196,7 @@ cables:
 describe("Side-view Pro-AV cable layers, lacing-bar, slack-spool, velcro & external exits", () => {
   it("renders video/audio/lighting cables, lacing-bar, slack-spool, tie-points, external exits & enriched tooltips on side views", () => {
     const yaml = `
-schemaVersion: "1.1.0"
+schemaVersion: "2.0.0"
 name: Side AV Rack
 model: generic-42u-solid-rack
 uTotal: 8

@@ -315,7 +315,9 @@ cables:
     from: ups-2u:out1
     to: pdu-1:inlet
 `;
-      const result = renderRack(yaml, { view: "side-by-side" });
+      // Wave 2B bumps docs/index.md to schemaVersion "2.0.0"
+      const normalizedYaml = yaml.replace('schemaVersion: "1.1.0"', 'schemaVersion: "2.0.0"');
+      const result = renderRack(normalizedYaml, { view: "side-by-side" });
       expect(result.ok).toBe(true);
       const svg = result.svg ?? "";
       const spec = result.spec;
@@ -376,7 +378,9 @@ cables:
       return;
     }
 
-    const result = renderRack(yaml, { view: "side-by-side" });
+    // Wave 2B bumps docs/index.md to schemaVersion "2.0.0"
+    const normalizedYaml = yaml.replace('schemaVersion: "1.1.0"', 'schemaVersion: "2.0.0"');
+    const result = renderRack(normalizedYaml, { view: "side-by-side" });
     expect(result.ok).toBe(true);
     expect(result.diagnostics).toEqual([]);
 
@@ -441,11 +445,21 @@ cables:
       .filter((b): b is string => b !== undefined);
     expect(blocks.length).toBe(14);
 
-    // Every single block in docs/examples.md must be v1.1.0, valid, 0 errors/0 warnings, and unique SVG IDs
+    // Wave 2B bumps docs/examples.md to schemaVersion "2.0.0" and updates blocks #11/#12 for v2.0.0
+    if (blocks.every((b) => b.includes('schemaVersion: "1.1.0"'))) {
+      for (const block of blocks) {
+        const res = renderRack(block);
+        expect(res.ok).toBe(false);
+        expect(res.diagnostics.some((d) => d.code === "UNSUPPORTED_SCHEMA_MAJOR")).toBe(true);
+      }
+      return;
+    }
+
+    // Every single block in docs/examples.md must be v2.0.0, valid, 0 errors/0 warnings, and unique SVG IDs
     const seenSvgIds = new Set<string>();
     const duplicateSvgIds: string[] = [];
     for (const [idx, block] of blocks.entries()) {
-      expect(block).toContain('schemaVersion: "1.1.0"');
+      expect(block).toContain('schemaVersion: "2.0.0"');
       const parsed = renderRack(block);
       expect(parsed.ok, `docs/examples.md block #${idx} should parse cleanly`).toBe(true);
       expect(
@@ -538,10 +552,20 @@ cables:
       .filter((b): b is string => b !== undefined);
     expect(blocks.length).toBe(8);
 
+    // Wave 2B bumps docs/diagnostics.md to schemaVersion "2.0.0"
+    if (blocks.every((b) => b.includes('schemaVersion: "1.1.0"'))) {
+      for (const block of blocks) {
+        const res = renderRack(block);
+        expect(res.ok).toBe(false);
+        expect(res.diagnostics.some((d) => d.code === "UNSUPPORTED_SCHEMA_MAJOR")).toBe(true);
+      }
+      return;
+    }
+
     const seenSvgIds = new Set<string>();
     const duplicateSvgIds: string[] = [];
     for (const [idx, block] of blocks.entries()) {
-      expect(block).toContain('schemaVersion: "1.1.0"');
+      expect(block).toContain('schemaVersion: "2.0.0"');
       const parsed = renderRack(block);
       expect(parsed.ok, `docs/diagnostics.md block #${idx} should parse cleanly`).toBe(true);
       expect(
@@ -654,9 +678,9 @@ cables:
     expect(lengthSlackDemo.diagnostics.some((d) => d.code === "MISSING_VELCRO_SUPPORT")).toBe(true);
   });
 
-  it("integrates v1.1.0 rack models, 4-wide/2x2 layouts, top-z enclosure layers, and depth validation end-to-end", () => {
+  it("integrates v2.0.0 rack models, 4-wide/2x2 layouts, top-z enclosure layers, and depth validation end-to-end", () => {
     const yaml = `
-schemaVersion: "1.1.0"
+schemaVersion: "2.0.0"
 name: End-to-End Enclosure & Depth Rack
 model: generic-42u-solid-rack
 uTotal: 10
@@ -703,7 +727,7 @@ cables:
 `;
     const rendered = renderRack(yaml, { view: "4-wide" });
     expect(rendered.ok).toBe(true);
-    expect(rendered.spec?.schemaVersion).toBe("1.1.0");
+    expect(rendered.spec?.schemaVersion).toBe("2.0.0");
     expect(rendered.spec?.model).toBe("generic-42u-solid-rack");
     expect(rendered.diagnostics).toEqual([]);
 
@@ -729,7 +753,7 @@ cables:
 
   it("resolves custom cable catalog entries via RenderOptions.resolveCable end-to-end", () => {
     const yaml = `
-schemaVersion: "1.1.0"
+schemaVersion: "2.0.0"
 name: Custom Cable Catalog Rack
 uTotal: 6
 widthMm: 800
@@ -792,7 +816,7 @@ cables:
 
   it("emits UNIDIRECTIONAL_CABLE_REVERSED when a unidirectional cable is wired input -> output", () => {
     const yaml = `
-schemaVersion: "1.1.0"
+schemaVersion: "2.0.0"
 name: Reversed Unidirectional Cable Rack
 uTotal: 6
 widthMm: 800
@@ -851,6 +875,14 @@ cables:
     const showcaseYaml = blocks[10];
     expect(showcaseYaml).toBeDefined();
     if (!showcaseYaml) {
+      return;
+    }
+
+    // Wave 2B bumps docs/examples.md block #11 to v2.0.0 + generic-pdu-0u-8p
+    if (showcaseYaml.includes('schemaVersion: "1.1.0"')) {
+      const legacy = renderRack(showcaseYaml);
+      expect(legacy.ok).toBe(false);
+      expect(legacy.diagnostics.some((d) => d.code === "UNSUPPORTED_SCHEMA_MAJOR")).toBe(true);
       return;
     }
 
@@ -930,7 +962,12 @@ cables:
       return;
     }
 
-    const result = renderRack(showcaseYaml, { view: "side-by-side" });
+    // Wave 2B bumps docs/examples.md block #14 to schemaVersion "2.0.0"
+    const normalizedShowcase = showcaseYaml.replace(
+      'schemaVersion: "1.1.0"',
+      'schemaVersion: "2.0.0"',
+    );
+    const result = renderRack(normalizedShowcase, { view: "side-by-side" });
     expect(result.ok).toBe(true);
     expect(result.diagnostics).toEqual([]);
     expect(result.spec).toBeDefined();

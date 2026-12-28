@@ -175,7 +175,7 @@ function buildSwitch48(): BuiltinDeviceEntry {
     startIndex: 1,
     count: 24,
     startXMm: 36,
-    stepXMm: 13.5,
+    stepXMm: 14.0,
     dyMm: 14,
     face: "front",
     connector: "rj45",
@@ -189,7 +189,7 @@ function buildSwitch48(): BuiltinDeviceEntry {
     startIndex: 25,
     count: 24,
     startXMm: 36,
-    stepXMm: 13.5,
+    stepXMm: 14.0,
     dyMm: 30,
     face: "front",
     connector: "rj45",
@@ -334,6 +334,43 @@ function buildKeystonePatchPanel24(params: {
     },
     overlay: {
       slug: params.slug,
+      uHeight: 1,
+      ports: [],
+    },
+  };
+}
+
+function buildDSeriesBays16(): ModuleBaySpec[] {
+  const bays: ModuleBaySpec[] = [];
+  for (let i = 0; i < 16; i++) {
+    bays.push({
+      id: `d-${i + 1}`,
+      widthMm: 26,
+      heightMm: 31,
+      dxMm: Number((6.18 + i * 27.5).toFixed(2)),
+      dyMm: 6.725,
+      maxBaySpan: 1,
+      acceptedFormFactors: ["d-series"],
+      face: "both",
+    });
+  }
+  return bays;
+}
+
+function buildDSeriesPanel16(): BuiltinDeviceEntry {
+  return {
+    metadata: {
+      slug: "generic-dseries-panel-16",
+      manufacturer: "Generic",
+      model: "16-Port Neutrik D-Series Connector Panel",
+      uHeight: 1,
+      isFullDepth: false,
+      depthMm: 60,
+      interfaces: [],
+      moduleBays: buildDSeriesBays16(),
+    },
+    overlay: {
+      slug: "generic-dseries-panel-16",
       uHeight: 1,
       ports: [],
     },
@@ -2094,6 +2131,7 @@ export const BUILTIN_DEVICES: readonly BuiltinDeviceEntry[] = [
     manufacturer: "Ubiquiti",
     model: "24-Port Blank Keystone Patch Panel (UACC-Rack-Panel-Patch-Blank-24)",
   }),
+  buildDSeriesPanel16(),
   buildServer1U(),
   buildServer2U(),
   buildServer4U(),
@@ -2193,7 +2231,7 @@ export const BUILTIN_ADD_IN_CARDS: readonly AddInCardSpec[] = [
       {
         portId: "sfp1",
         face: "rear",
-        connector: "sfp+",
+        connector: "sfp28",
         category: "data",
         maxSpeedGbps: 25,
         exitDir: "out",
@@ -2201,7 +2239,7 @@ export const BUILTIN_ADD_IN_CARDS: readonly AddInCardSpec[] = [
       {
         portId: "sfp2",
         face: "rear",
-        connector: "sfp+",
+        connector: "sfp28",
         category: "data",
         maxSpeedGbps: 25,
         exitDir: "out",
@@ -2456,11 +2494,29 @@ export const BUILTIN_MODULES: readonly ModuleSpec[] = [
     })),
   },
   {
-    slug: "keystone-xlr-3",
-    name: "3-Pin XLR Pass-Through Keystone",
+    slug: "keystone-hdmi",
+    name: "HDMI 2.1 Pass-Through Keystone",
     widthMm: 15,
     heightMm: 22,
     formFactor: "keystone",
+    ports: (["front", "rear"] as const).map((face) => ({
+      portId: face,
+      face,
+      connector: "hdmi" as const,
+      category: "video" as const,
+      maxBandwidthGbps: 48,
+      rotationDeg: 90 as const,
+      nx: 0.5,
+      ny: 0.5,
+      exitDir: "out" as const,
+    })),
+  },
+  {
+    slug: "dseries-xlr-3",
+    name: "3-Pin XLR Pass-Through D-Series Module",
+    widthMm: 26,
+    heightMm: 31,
+    formFactor: "d-series",
     ports: (["front", "rear"] as const).map((face) => ({
       portId: face,
       face,
@@ -2474,28 +2530,11 @@ export const BUILTIN_MODULES: readonly ModuleSpec[] = [
     })),
   },
   {
-    slug: "keystone-hdmi",
-    name: "HDMI 2.1 Pass-Through Keystone",
-    widthMm: 15,
-    heightMm: 22,
-    formFactor: "keystone",
-    ports: (["front", "rear"] as const).map((face) => ({
-      portId: face,
-      face,
-      connector: "hdmi" as const,
-      category: "video" as const,
-      maxBandwidthGbps: 48,
-      nx: 0.5,
-      ny: 0.5,
-      exitDir: "out" as const,
-    })),
-  },
-  {
-    slug: "keystone-ethercon",
-    name: "etherCON Cat6A Shielded Pass-Through Keystone",
-    widthMm: 15,
-    heightMm: 22,
-    formFactor: "keystone",
+    slug: "dseries-ethercon",
+    name: "etherCON Cat6A Shielded Pass-Through D-Series Module",
+    widthMm: 26,
+    heightMm: 31,
+    formFactor: "d-series",
     ports: (["front", "rear"] as const).map((face) => ({
       portId: face,
       face,
@@ -2507,6 +2546,48 @@ export const BUILTIN_MODULES: readonly ModuleSpec[] = [
       ny: 0.5,
       exitDir: "out" as const,
     })),
+  },
+  {
+    slug: "dseries-speakon",
+    name: "speakON Pass-Through D-Series Module",
+    widthMm: 26,
+    heightMm: 31,
+    formFactor: "d-series",
+    ports: (["front", "rear"] as const).map((face) => ({
+      portId: face,
+      face,
+      connector: "speakon" as const,
+      category: "audio" as const,
+      signalLevel: "speaker" as const,
+      nx: 0.5,
+      ny: 0.5,
+      exitDir: "out" as const,
+    })),
+  },
+  {
+    slug: "dseries-powercon-20a",
+    name: "powerCON 20A Pass-Through D-Series Module",
+    widthMm: 26,
+    heightMm: 31,
+    formFactor: "d-series",
+    ports: (["front", "rear"] as const).map((face) => ({
+      portId: face,
+      face,
+      connector: "powercon-20a" as const,
+      category: "power" as const,
+      maxPowerWatts: 2400,
+      nx: 0.5,
+      ny: 0.5,
+      exitDir: "out" as const,
+    })),
+  },
+  {
+    slug: "dseries-blank",
+    name: "Blank D-Series Cover Plate",
+    widthMm: 26,
+    heightMm: 31,
+    formFactor: "d-series",
+    ports: [],
   },
 ];
 
@@ -2845,6 +2926,36 @@ function buildZeroUPdu24Ports(): PortCoord[] {
   return [inlet, ...outlets];
 }
 
+function buildZeroUPdu8Ports(): PortCoord[] {
+  const inlet: PortCoord = {
+    portId: "inlet",
+    face: "rear",
+    connector: "c14",
+    category: "power",
+    direction: "input",
+    maxPowerWatts: 1800,
+    dxMm: 27.5,
+    dyMm: 24,
+    exitDir: "down",
+  };
+  const outlets: PortCoord[] = [];
+  for (let i = 0; i < 8; i++) {
+    outlets.push({
+      portId: `out${i + 1}`,
+      face: "rear",
+      connector: "nema-5-15",
+      category: "power",
+      direction: "output",
+      maxPowerWatts: 1800,
+      outletBank: i < 4 ? "Bank A" : "Bank B",
+      switched: true,
+      dxMm: 27.5,
+      dyMm: Number((68 + i * 46).toFixed(2)),
+    });
+  }
+  return [inlet, ...outlets];
+}
+
 export const BUILTIN_ZERO_U_PDUS: readonly ZeroUPduCatalogSpec[] = [
   {
     slug: "generic-pdu-0u-24p",
@@ -2859,5 +2970,19 @@ export const BUILTIN_ZERO_U_PDUS: readonly ZeroUPduCatalogSpec[] = [
       maxInputAmps: 24,
     },
     ports: buildZeroUPdu24Ports(),
+  },
+  {
+    slug: "generic-pdu-0u-8p",
+    manufacturer: "Generic",
+    name: "0U Vertical 8-Outlet Compact Switched Rack PDU (12U)",
+    heightMm: 460,
+    widthMm: 55,
+    depthMm: 56,
+    power: {
+      maxPowerWatts: 1800,
+      nominalVoltageV: 120,
+      maxInputAmps: 15,
+    },
+    ports: buildZeroUPdu8Ports(),
   },
 ];

@@ -33,7 +33,7 @@ function renderRack(rack: RackSpec, options?: RenderOptions): string {
 describe("component faceplate images: DSL parsing & security validation", () => {
   it("parses front and rear imageHref fields on modules (including ranges), shelfItems, and cards", () => {
     const yaml = `
-schemaVersion: "1.0.0"
+schemaVersion: "2.0.0"
 uTotal: 6
 widthMm: 600
 devices:
@@ -98,7 +98,7 @@ devices:
 
   it("rejects unsafe schemes and gates https image hrefs behind allowHttpsImages", () => {
     const unsafeYaml = `
-schemaVersion: "1.0.0"
+schemaVersion: "2.0.0"
 uTotal: 6
 widthMm: 600
 devices:
@@ -136,7 +136,7 @@ devices:
     expect(invalidCodes).toHaveLength(5);
 
     const httpsYaml = `
-schemaVersion: "1.0.0"
+schemaVersion: "2.0.0"
 uTotal: 6
 widthMm: 600
 devices:

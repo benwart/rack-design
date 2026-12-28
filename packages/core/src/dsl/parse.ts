@@ -68,6 +68,7 @@ import type {
   PortCoord,
   PortDirection,
   PortRef,
+  PortRotationDeg,
   RackEnclosureSpec,
   RackFinish,
   RackShelfMountStyle,
@@ -91,6 +92,7 @@ import {
   isValidDriveBayText,
   isValidId,
   isValidPortId,
+  isValidPortRotationDeg,
   isValidSafeLabel,
   isValidSlug,
   MAX_ADAPTER_LABEL_LEN,
@@ -828,6 +830,25 @@ function parsePortCoords(ctx: ParseContext, seqNode: Node | undefined): PortCoor
       }
     }
 
+    const rotNode = getFieldNode(item, ["rotationDeg", "rotation_deg"]);
+    let rotationDeg: PortRotationDeg | undefined;
+    if (rotNode !== undefined) {
+      if (
+        isScalar(rotNode) &&
+        typeof rotNode.value === "number" &&
+        isValidPortRotationDeg(rotNode.value)
+      ) {
+        rotationDeg = rotNode.value;
+      } else {
+        addError(
+          ctx,
+          "INVALID_PORT_ROTATION",
+          "Field 'rotationDeg' must be one of 0, 90, 180, or 270",
+          rotNode,
+        );
+      }
+    }
+
     const dxMm = readNumber(ctx, item, ["dxMm", "dx_mm"]).value;
     const dyMm = readNumber(ctx, item, ["dyMm", "dy_mm"]).value;
     const nx = readNumber(ctx, item, ["nx"]).value;
@@ -976,6 +997,7 @@ function parsePortCoords(ctx: ParseContext, seqNode: Node | undefined): PortCoor
         ...(nx !== undefined ? { nx } : {}),
         ...(ny !== undefined ? { ny } : {}),
         ...(exitDir !== undefined ? { exitDir } : {}),
+        ...(rotationDeg !== undefined ? { rotationDeg } : {}),
       });
     }
   }
@@ -4158,7 +4180,7 @@ function readSideClearanceMm(
   return field.value;
 }
 
-function parseRackV1(
+function parseRackV2(
   ctx: ParseContext,
   rootMap: YAMLMap,
   schemaVersion: string,
@@ -4388,7 +4410,7 @@ export const SUPPORTED_DSL_SCHEMAS: ReadonlyMap<number, SchemaParserEntry> = new
       major: SUPPORTED_SCHEMA_MAJOR,
       minor: SUPPORTED_SCHEMA_MINOR,
       version: CURRENT_SCHEMA_VERSION,
-      parse: parseRackV1,
+      parse: parseRackV2,
     },
   ],
 ]);

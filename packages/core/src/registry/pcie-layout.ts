@@ -1,3 +1,4 @@
+import { getPortEffectiveDimensions, getPortStandard } from "../port-standards.js";
 import {
   CLEAR_OPENING_MM,
   M2_2280_LENGTH_MM,
@@ -18,6 +19,7 @@ import type {
   PcieSlotSpec,
   PcieSlotWidth,
   PortCoord,
+  PortRotationDeg,
   ResolvedPort,
   ViewFace,
 } from "../types.js";
@@ -246,13 +248,50 @@ export function resolveCardPorts(
   const slotGeom = installedCard.slotGeometry;
   const padX = Math.min(4, installedCard.widthMm / 2);
   const padY = Math.min(4, installedCard.heightMm / 2);
+
+  // Precompute effective rotations (auto-rotate 90° on vertical bracket if needed and allowed)
+  const effectiveRotations: (PortRotationDeg | undefined)[] = installedCard.ports.map((coord) => {
+    if (coord.rotationDeg !== undefined) {
+      return coord.rotationDeg;
+    }
+    if (slotGeom.orientation === "vertical") {
+      const std = getPortStandard(coord.connector);
+      if (
+        std.allowRotation &&
+        std.widthMm > installedCard.widthMm &&
+        std.heightMm <= installedCard.widthMm
+      ) {
+        return 90;
+      }
+    }
+    return undefined;
+  });
+
+  const portDims = installedCard.ports.map((coord, idx) =>
+    getPortEffectiveDimensions(coord.connector, effectiveRotations[idx] ?? 0),
+  );
+  const totalW = portDims.reduce((sum, d) => sum + d.widthMm, 0);
+  const totalH = portDims.reduce((sum, d) => sum + d.heightMm, 0);
+  const autoGapX =
+    count > 1 && totalW <= installedCard.widthMm
+      ? (installedCard.widthMm - totalW) / (count + 1)
+      : 0;
+  const autoGapY =
+    count > 1 && totalH <= installedCard.heightMm
+      ? (installedCard.heightMm - totalH) / (count + 1)
+      : 0;
+  let cursorX = autoGapX;
+  let cursorY = autoGapY;
+
   const resolved: ResolvedPort[] = [];
 
   for (let i = 0; i < count; i++) {
     const coord = installedCard.ports[i];
-    if (!coord) {
+    const dims = portDims[i];
+    if (!coord || !dims) {
       continue;
     }
+    const rotationDeg = effectiveRotations[i];
 
     let xMm: number;
     let yMm: number;
@@ -264,12 +303,16 @@ export function resolveCardPorts(
         installedCard.xMm +
         Math.min(Math.max(localX, padX), Math.max(padX, installedCard.widthMm - padX));
     } else if (slotGeom.orientation === "horizontal") {
-      const margin = Math.min(14, installedCard.widthMm / (count + 1));
-      const usable = Math.max(0, installedCard.widthMm - 2 * margin);
-      xMm =
-        count === 1
-          ? installedCard.xMm + installedCard.widthMm / 2
-          : installedCard.xMm + margin + (i * usable) / (count - 1);
+      if (count === 1) {
+        xMm = installedCard.xMm + installedCard.widthMm / 2;
+      } else if (totalW <= installedCard.widthMm) {
+        xMm = installedCard.xMm + cursorX + dims.widthMm / 2;
+        cursorX += dims.widthMm + autoGapX;
+      } else {
+        const margin = Math.min(14, installedCard.widthMm / (count + 1));
+        const usable = Math.max(0, installedCard.widthMm - 2 * margin);
+        xMm = installedCard.xMm + margin + (i * usable) / (count - 1);
+      }
     } else {
       xMm = slotGeom.cxMm;
     }
@@ -281,12 +324,16 @@ export function resolveCardPorts(
         installedCard.yMm +
         Math.min(Math.max(localY, padY), Math.max(padY, installedCard.heightMm - padY));
     } else if (slotGeom.orientation === "vertical") {
-      const margin = Math.min(18, installedCard.heightMm / (count + 1));
-      const usable = Math.max(0, installedCard.heightMm - 2 * margin);
-      yMm =
-        count === 1
-          ? installedCard.yMm + installedCard.heightMm / 2
-          : installedCard.yMm + margin + (i * usable) / (count - 1);
+      if (count === 1) {
+        yMm = installedCard.yMm + installedCard.heightMm / 2;
+      } else if (totalH <= installedCard.heightMm) {
+        yMm = installedCard.yMm + cursorY + dims.heightMm / 2;
+        cursorY += dims.heightMm + autoGapY;
+      } else {
+        const margin = Math.min(18, installedCard.heightMm / (count + 1));
+        const usable = Math.max(0, installedCard.heightMm - 2 * margin);
+        yMm = installedCard.yMm + margin + (i * usable) / (count - 1);
+      }
     } else {
       yMm = slotGeom.cyMm;
     }
@@ -319,6 +366,7 @@ export function resolveCardPorts(
       ...(coord.phantomPower48v !== undefined ? { phantomPower48v: coord.phantomPower48v } : {}),
       ...(coord.avProtocol !== undefined ? { avProtocol: coord.avProtocol } : {}),
       ...(coord.dmxUniverse !== undefined ? { dmxUniverse: coord.dmxUniverse } : {}),
+      ...(rotationDeg !== undefined ? { rotationDeg } : {}),
     });
   }
 

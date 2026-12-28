@@ -477,26 +477,34 @@ devices:
 
 describe("SemVer schemaVersion parsing, validation, and multi-version dispatch", () => {
   it("exports canonical schema version constants and SUPPORTED_DSL_VERSIONS", () => {
-    expect(CURRENT_SCHEMA_VERSION).toBe("1.1.0");
-    expect(LATEST_DSL_SCHEMA_VERSION).toBe("1.1.0");
-    expect(SUPPORTED_SCHEMA_MAJOR).toBe(1);
-    expect(SUPPORTED_SCHEMA_MINOR).toBe(1);
-    expect(SUPPORTED_DSL_VERSIONS).toHaveLength(2);
+    expect(CURRENT_SCHEMA_VERSION).toBe("2.0.0");
+    expect(LATEST_DSL_SCHEMA_VERSION).toBe("2.0.0");
+    expect(SUPPORTED_SCHEMA_MAJOR).toBe(2);
+    expect(SUPPORTED_SCHEMA_MINOR).toBe(0);
+    expect(SUPPORTED_DSL_VERSIONS).toHaveLength(3);
     expect(SUPPORTED_DSL_VERSIONS[0]).toEqual({
-      major: 1,
-      version: "1.1.0",
-      label: "v1.1.0 (latest)",
+      major: 2,
+      version: "2.0.0",
+      label: "v2.0.0 (latest)",
       latest: true,
       path: "/dsl-reference/",
     });
     expect(SUPPORTED_DSL_VERSIONS[1]).toEqual({
+      major: 1,
+      version: "1.1.0",
+      label: "v1.1.0",
+      latest: false,
+      path: "/dsl/v1.1/",
+    });
+    expect(SUPPORTED_DSL_VERSIONS[2]).toEqual({
       major: 1,
       version: "1.0.0",
       label: "v1.0.0",
       latest: false,
       path: "/dsl/v1.0/",
     });
-    expect(SUPPORTED_DSL_SCHEMAS.has(1)).toBe(true);
+    expect(SUPPORTED_DSL_SCHEMAS.has(2)).toBe(true);
+    expect(SUPPORTED_DSL_SCHEMAS.has(1)).toBe(false);
   });
 
   it("parses strict SemVer strings and normalizes short major.minor form", () => {
@@ -535,36 +543,39 @@ describe("SemVer schemaVersion parsing, validation, and multi-version dispatch",
   });
 
   it("validates SemVer compatibility across matching, patch, newer minor, and unsupported major", () => {
-    expect(validateSchemaVersion("1.0.0")).toEqual({
+    expect(validateSchemaVersion("2.0.0")).toEqual({
       ok: true,
-      version: "1.0.0",
-      parsed: { major: 1, minor: 0, patch: 0, normalized: "1.0.0" },
+      version: "2.0.0",
+      parsed: { major: 2, minor: 0, patch: 0, normalized: "2.0.0" },
     });
-    expect(validateSchemaVersion("1.0")).toEqual({
+    expect(validateSchemaVersion("2.0")).toEqual({
       ok: true,
-      version: "1.0.0",
-      parsed: { major: 1, minor: 0, patch: 0, normalized: "1.0.0" },
+      version: "2.0.0",
+      parsed: { major: 2, minor: 0, patch: 0, normalized: "2.0.0" },
     });
-    expect(validateSchemaVersion("1.0.3")).toEqual({
+    expect(validateSchemaVersion("2.0.3")).toEqual({
       ok: true,
-      version: "1.0.3",
-      parsed: { major: 1, minor: 0, patch: 3, normalized: "1.0.3" },
+      version: "2.0.3",
+      parsed: { major: 2, minor: 0, patch: 3, normalized: "2.0.3" },
     });
 
-    const newerMinor = validateSchemaVersion("1.2.0");
+    const newerMinor = validateSchemaVersion("2.1.0");
     expect(newerMinor.ok).toBe(true);
     if (newerMinor.ok) {
-      expect(newerMinor.version).toBe("1.2.0");
+      expect(newerMinor.version).toBe("2.1.0");
       expect(newerMinor.warning?.code).toBe("NEWER_SCHEMA_MINOR");
     }
 
-    for (const badMajor of ["2.0.0", "0.1.0", "0.9.0"]) {
+    for (const badMajor of ["1.0.0", "1.1.0", "3.0.0", "0.9.0"]) {
       const res = validateSchemaVersion(badMajor);
       expect(res.ok).toBe(false);
       if (!res.ok) {
         expect(res.code).toBe("UNSUPPORTED_SCHEMA_MAJOR");
         expect(res.message).toContain(badMajor);
-        expect(res.message).toContain("1.x");
+        expect(res.message).toContain("2.x");
+        if (badMajor.startsWith("1.")) {
+          expect(res.message).toContain("2.0.0");
+        }
       }
     }
 
@@ -586,7 +597,7 @@ describe("SemVer schemaVersion parsing, validation, and multi-version dispatch",
     }
   });
 
-  it("defaults silently to 1.1.0 when schemaVersion is omitted", () => {
+  it("defaults silently to 2.0.0 when schemaVersion is omitted", () => {
     const res = parseRackYaml(`
 name: Legacy Rack
 uTotal: 6
@@ -599,42 +610,47 @@ devices:
 `);
     expect(res.ok).toBe(true);
     expect(res.diagnostics).toEqual([]);
-    expect(res.spec?.schemaVersion).toBe("1.1.0");
+    expect(res.spec?.schemaVersion).toBe("2.0.0");
   });
 
-  it("keeps explicit 1.0.0 backwards-compatible with zero warnings alongside 1.1.0", () => {
-    const v10 = parseRackYaml(`schemaVersion: "1.0.0"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`);
-    expect(v10.ok).toBe(true);
-    expect(v10.diagnostics).toEqual([]);
-    expect(v10.spec?.schemaVersion).toBe("1.0.0");
-
-    const v11 = parseRackYaml(`schemaVersion: "1.1.0"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`);
-    expect(v11.ok).toBe(true);
-    expect(v11.diagnostics).toEqual([]);
-    expect(v11.spec?.schemaVersion).toBe("1.1.0");
+  it("rejects explicit 1.0.0 and 1.1.0 with UNSUPPORTED_SCHEMA_MAJOR and migration hint", () => {
+    for (const oldVer of ["1.0.0", "1.1.0"]) {
+      const res = parseRackYaml(
+        `schemaVersion: "${oldVer}"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
+      );
+      expect(res.ok).toBe(false);
+      expect(
+        res.diagnostics.some(
+          (d) =>
+            d.severity === "error" &&
+            d.code === "UNSUPPORTED_SCHEMA_MAJOR" &&
+            d.message.includes("2.0.0"),
+        ),
+      ).toBe(true);
+    }
   });
 
   it("accepts schemaVersion, schema_version, and version aliases with normalization", () => {
     const cases: readonly { readonly yaml: string; readonly expected: string }[] = [
       {
-        yaml: `schemaVersion: "1.0.0"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
-        expected: "1.0.0",
+        yaml: `schemaVersion: "2.0.0"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
+        expected: "2.0.0",
       },
       {
-        yaml: `schemaVersion: "1.0"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
-        expected: "1.0.0",
+        yaml: `schemaVersion: "2.0"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
+        expected: "2.0.0",
       },
       {
-        yaml: `schemaVersion: 1.0\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
-        expected: "1.0.0",
+        yaml: `schemaVersion: 2.0\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
+        expected: "2.0.0",
       },
       {
-        yaml: `schema_version: "1.0.3"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
-        expected: "1.0.3",
+        yaml: `schema_version: "2.0.3"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
+        expected: "2.0.3",
       },
       {
-        yaml: `version: "1.0"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
-        expected: "1.0.0",
+        yaml: `version: "2.0"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
+        expected: "2.0.0",
       },
     ];
 
@@ -648,13 +664,13 @@ devices:
 
   it("emits INVALID_SCHEMA_VERSION and UNSUPPORTED_SCHEMA_MAJOR errors on invalid versions", () => {
     const malformedCases = [
-      `schemaVersion: "v1"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
+      `schemaVersion: "v2"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
       `schemaVersion: "abc"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
       `schemaVersion: "1.2.3.4"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
       `schemaVersion: -1.0\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
       `schemaVersion: true\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
-      `schemaVersion:\n  - 1\n  - 0\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
-      `schemaVersion: "${"1".repeat(40)}"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
+      `schemaVersion:\n  - 2\n  - 0\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
+      `schemaVersion: "${"2".repeat(40)}"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
     ];
 
     for (const yaml of malformedCases) {
@@ -665,7 +681,7 @@ devices:
       ).toBe(true);
     }
 
-    for (const badMajor of ["2.0.0", "0.1.0"]) {
+    for (const badMajor of ["1.1.0", "3.0.0", "0.1.0"]) {
       const res = parseRackYaml(
         `schemaVersion: "${badMajor}"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`,
       );
@@ -680,7 +696,7 @@ devices:
 
   it("emits a non-blocking NEWER_SCHEMA_MINOR warning and still renders via renderRack", () => {
     const yaml = `
-schemaVersion: "1.2.0"
+schemaVersion: "2.1.0"
 name: Future Minor Rack
 uTotal: 4
 widthMm: 600
@@ -693,7 +709,7 @@ devices:
     const rendered = renderRack(yaml);
     expect(rendered.ok).toBe(true);
     expect(rendered.svg).toContain("<svg");
-    expect(rendered.spec?.schemaVersion).toBe("1.2.0");
+    expect(rendered.spec?.schemaVersion).toBe("2.1.0");
     expect(rendered.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
     expect(
       rendered.diagnostics.some((d) => d.severity === "warning" && d.code === "NEWER_SCHEMA_MINOR"),
@@ -701,19 +717,19 @@ devices:
   });
 
   it("dispatches to versioned schema parsers by major version", () => {
-    const v1Entry = SUPPORTED_DSL_SCHEMAS.get(1);
-    expect(v1Entry).toBeDefined();
+    const v2Entry = SUPPORTED_DSL_SCHEMAS.get(2);
+    expect(v2Entry).toBeDefined();
     const customSchemas = new Map<number, SchemaParserEntry>([
-      [1, v1Entry as SchemaParserEntry],
+      [2, v2Entry as SchemaParserEntry],
       [
-        2,
+        3,
         {
-          major: 2,
+          major: 3,
           minor: 0,
-          version: "2.0.0",
+          version: "3.0.0",
           parse: (_ctx, _rootMap, schemaVersion) => ({
             schemaVersion,
-            name: "Parsed by v2",
+            name: "Parsed by v3",
             uTotal: 8,
             widthMm: 800,
             devices: [],
@@ -724,34 +740,87 @@ devices:
       ],
     ]);
 
-    const resV1 = parseRackYaml(`schemaVersion: "1.0.0"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`, {
-      schemas: customSchemas,
-    });
-    expect(resV1.ok).toBe(true);
-    expect(resV1.spec?.schemaVersion).toBe("1.0.0");
-    expect(resV1.spec?.uTotal).toBe(4);
-
     const resV2 = parseRackYaml(`schemaVersion: "2.0.0"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`, {
       schemas: customSchemas,
     });
     expect(resV2.ok).toBe(true);
     expect(resV2.spec?.schemaVersion).toBe("2.0.0");
-    expect(resV2.spec?.name).toBe("Parsed by v2");
-    expect(resV2.spec?.uTotal).toBe(8);
+    expect(resV2.spec?.uTotal).toBe(4);
 
     const resV3 = parseRackYaml(`schemaVersion: "3.0.0"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`, {
       schemas: customSchemas,
     });
-    expect(resV3.ok).toBe(false);
-    expect(resV3.diagnostics[0]?.code).toBe("UNSUPPORTED_SCHEMA_MAJOR");
-    expect(resV3.diagnostics[0]?.message).toContain("1.x, 2.x");
+    expect(resV3.ok).toBe(true);
+    expect(resV3.spec?.schemaVersion).toBe("3.0.0");
+    expect(resV3.spec?.name).toBe("Parsed by v3");
+    expect(resV3.spec?.uTotal).toBe(8);
+
+    const resV4 = parseRackYaml(`schemaVersion: "4.0.0"\nuTotal: 4\nwidthMm: 600\ndevices: []\n`, {
+      schemas: customSchemas,
+    });
+    expect(resV4.ok).toBe(false);
+    expect(resV4.diagnostics[0]?.code).toBe("UNSUPPORTED_SCHEMA_MAJOR");
+    expect(resV4.diagnostics[0]?.message).toContain("2.x, 3.x");
+  });
+
+  it("parses rotationDeg / rotation_deg and rejects invalid rotations with INVALID_PORT_ROTATION", () => {
+    const valid = parseRackYaml(`
+schemaVersion: "2.0.0"
+uTotal: 4
+widthMm: 600
+devices:
+  - id: dev-1
+    uStart: 4
+    uHeight: 1
+    ports:
+      - id: p0
+        face: front
+        connector: hdmi
+        rotationDeg: 0
+      - id: p90
+        face: front
+        connector: hdmi
+        rotationDeg: 90
+      - id: p180
+        face: front
+        connector: rj45
+        rotation_deg: 180
+      - id: p270
+        face: front
+        connector: c13
+        rotation_deg: 270
+`);
+    expect(valid.ok).toBe(true);
+    expect(valid.diagnostics).toEqual([]);
+    expect(valid.spec?.devices[0]?.ports?.map((p) => p.rotationDeg)).toEqual([0, 90, 180, 270]);
+
+    for (const badRot of ["45", "-90", "360", '"90"']) {
+      const bad = parseRackYaml(`
+schemaVersion: "2.0.0"
+uTotal: 4
+widthMm: 600
+devices:
+  - id: dev-1
+    uStart: 4
+    uHeight: 1
+    ports:
+      - id: p1
+        face: front
+        connector: hdmi
+        rotationDeg: ${badRot}
+`);
+      expect(bad.ok, `rotationDeg: ${badRot}`).toBe(false);
+      expect(
+        bad.diagnostics.some((d) => d.severity === "error" && d.code === "INVALID_PORT_ROTATION"),
+      ).toBe(true);
+    }
   });
 });
 
 describe("v1.1.0 rack models, enclosure, view, and device depth parsing", () => {
   it("resolves default uTotal from built-in rack models when uTotal/uHeight is omitted", () => {
     const solid = parseRackYaml(`
-schemaVersion: "1.1.0"
+schemaVersion: "2.0.0"
 model: generic-42u-solid-rack
 devices: []
 `);
@@ -762,7 +831,7 @@ devices: []
     expect(solid.spec?.widthMm).toBe(600);
 
     const openCab = parseRackYaml(`
-schemaVersion: "1.1.0"
+schemaVersion: "2.0.0"
 model: generic-open-cabinet
 devices: []
 `);
@@ -773,7 +842,7 @@ devices: []
 
   it("parses uHeight alias, enclosure shorthands, 'none' -> 'open', full panel mappings, fans, and device depthMm", () => {
     const yaml = `
-schemaVersion: "1.1.0"
+schemaVersion: "2.0.0"
 name: Studio Enclosure Rack
 model: generic-42u-solid-rack
 uHeight: 24
@@ -1113,7 +1182,7 @@ cables:
 
   it("parses 0U port-bearing PDUs, AC connectors, outlet metadata, and UPS/PDU power specs", () => {
     const res = parseRackYaml(`
-schemaVersion: "1.1.0"
+schemaVersion: "2.0.0"
 uTotal: 12
 widthMm: 800
 devices:
@@ -1341,7 +1410,7 @@ ${Array.from({ length: 9 }, () => '      - formFactor: "2.5"\n        count: 1')
 
   it("parses Pro-AV ports, categories, cable lengths, service loops, lacing-bar/slack-spool, and external endpoints", () => {
     const res = parseRackYaml(`
-schemaVersion: "1.1.0"
+schemaVersion: "2.0.0"
 name: Church AV Rack
 uTotal: 12
 widthMm: 800

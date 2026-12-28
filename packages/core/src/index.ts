@@ -13,6 +13,7 @@ export {
   MAX_SERVICE_LOOP_MM,
   parseCableLengthMm,
 } from "./dsl/validators.js";
+export * from "./port-standards.js";
 export * from "./registry/index.js";
 export * from "./render/index.js";
 export * from "./router/index.js";

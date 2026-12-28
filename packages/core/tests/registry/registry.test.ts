@@ -522,16 +522,32 @@ describe("Built-in cable catalog, DeviceRegistry cables, and resolveCableSpec()"
       expect(registry.getOverlay(avSlug), `missing AV overlay ${avSlug}`).toBeDefined();
     }
 
-    for (const ksSlug of [
-      "keystone-bnc-sdi",
-      "keystone-xlr-3",
-      "keystone-hdmi",
-      "keystone-ethercon",
-    ]) {
+    for (const ksSlug of ["keystone-bnc-sdi", "keystone-hdmi"]) {
       const mod = registry.getModule(ksSlug);
       expect(mod, `missing AV keystone ${ksSlug}`).toBeDefined();
       expect(mod?.formFactor).toBe("keystone");
     }
+    expect(registry.getModule("keystone-hdmi")?.ports.every((p) => p.rotationDeg === 90)).toBe(
+      true,
+    );
+    expect(registry.getModule("keystone-xlr-3")).toBeUndefined();
+    expect(registry.getModule("keystone-ethercon")).toBeUndefined();
+
+    expect(registry.getMetadata("generic-dseries-panel-16")?.moduleBays).toHaveLength(16);
+    for (const dsSlug of [
+      "dseries-xlr-3",
+      "dseries-ethercon",
+      "dseries-speakon",
+      "dseries-powercon-20a",
+      "dseries-blank",
+    ]) {
+      const mod = registry.getModule(dsSlug);
+      expect(mod, `missing D-series module ${dsSlug}`).toBeDefined();
+      expect(mod?.formFactor).toBe("d-series");
+    }
+
+    const sfp28Nic = registry.getAddInCard("generic-nic-2x25g-sfp28");
+    expect(sfp28Nic?.ports.every((p) => p.connector === "sfp28")).toBe(true);
 
     const serialDb9 = registry.getCable("generic-usb-c-to-db9-serial-1.8m");
     expect(serialDb9).toMatchObject({
@@ -632,8 +648,12 @@ describe("Built-in cable catalog, DeviceRegistry cables, and resolveCableSpec()"
 describe("0U PDUs, M.2 drives, driveBay normalization, shelf-item metadata & power rollup", () => {
   it("preloads generic-pdu-0u-24p and generic-ssd-m2-nvme in createDefaultRegistry()", () => {
     const registry = createDefaultRegistry();
-    expect(BUILTIN_ZERO_U_PDUS).toHaveLength(1);
-    expect(registry.listZeroUPduSlugs()).toEqual(["generic-pdu-0u-24p"]);
+    expect(BUILTIN_ZERO_U_PDUS).toHaveLength(2);
+    expect(registry.listZeroUPduSlugs()).toEqual(["generic-pdu-0u-24p", "generic-pdu-0u-8p"]);
+    const pdu8 = registry.getZeroUPdu("generic-pdu-0u-8p");
+    expect(pdu8).toBeDefined();
+    expect(pdu8?.heightMm).toBe(460);
+    expect(pdu8?.ports).toHaveLength(9);
     const pdu = registry.getZeroUPdu("generic-pdu-0u-24p");
     expect(pdu).toBeDefined();
     expect(pdu?.ports).toHaveLength(25);

@@ -283,10 +283,10 @@ describe("End-to-end keystone patch panel YAML with bay ranges", () => {
   ] as const;
 
   it.each(panelSlugs)(
-    "renders %s with schemaVersion 1.0.0, bay ranges, blank inserts, empty bays, and front+rear cables with 0 diagnostics",
+    "renders %s with schemaVersion 2.0.0, bay ranges, blank inserts, empty bays, and front+rear cables with 0 diagnostics",
     (panelSlug) => {
       const yaml = `
-schemaVersion: "1.0.0"
+schemaVersion: "2.0.0"
 name: Modular Keystone Patch Panel Integration (${panelSlug})
 uTotal: 6
 widthMm: 800
@@ -375,7 +375,9 @@ cables:
       return;
     }
 
-    const result = renderRack(keystoneYaml, { view: "side-by-side" });
+    // Wave 2B bumps docs/examples.md to schemaVersion "2.0.0"
+    const normalizedYaml = keystoneYaml.replace('schemaVersion: "1.1.0"', 'schemaVersion: "2.0.0"');
+    const result = renderRack(normalizedYaml, { view: "side-by-side" });
     expect(result.ok).toBe(true);
     expect(result.diagnostics).toEqual([]);
     expect(result.svg).toContain('data-module-bay-array="rd-pp-keystone_front"');

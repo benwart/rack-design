@@ -28,6 +28,7 @@ import { isExternalEndpoint } from "../types.js";
 import {
   validateCableCompatibility,
   validateDeviceSlots,
+  validatePorts,
   validateRackDepth,
 } from "../validate/index.js";
 import {
@@ -500,6 +501,13 @@ export function routeCables(input: RouteInput): RouteResult {
         : {}),
       ...(input.resolveRackModel ? { resolveRackModel: input.resolveRackModel } : {}),
       ...(input.resolveCable ? { resolveCable: input.resolveCable } : {}),
+    }),
+    ...validatePorts(input.rack, {
+      ports: input.ports,
+      ...(input.resolveDeviceMetadata
+        ? { resolveDeviceMetadata: input.resolveDeviceMetadata }
+        : {}),
+      ...(input.resolveZeroUPdu ? { resolveZeroUPdu: input.resolveZeroUPdu } : {}),
     }),
   ];
   const plannedLegs: PlannedLeg[] = [];

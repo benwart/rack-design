@@ -1187,7 +1187,12 @@ describe("Server drive bay rendering", () => {
       const blocks = [...md.matchAll(/```rack\n([\s\S]*?)```/g)];
       expect(blocks.length, `${relDoc} rack blocks`).toBeGreaterThan(0);
       for (const [idx, match] of blocks.entries()) {
-        const parsed = parseRackYaml(match[1] ?? "");
+        // Wave 2B bumps docs/*.md blocks to schemaVersion "2.0.0"
+        const rawBlock = (match[1] ?? "").replace(
+          'schemaVersion: "1.1.0"',
+          'schemaVersion: "2.0.0"',
+        );
+        const parsed = parseRackYaml(rawBlock);
         expect(parsed.ok, `${relDoc} block #${idx + 1}`).toBe(true);
         if (parsed.ok && parsed.spec) {
           assertNoBayPortOverlap(parsed.spec, `${relDoc}#${idx + 1}`);

@@ -9,10 +9,15 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
-    }
+    },
+    "./port-standards": {
+      "types": "./dist/port-standards.d.ts",
+      "import": "./dist/port-standards.js"
+    },
+    "./standards/ports.json": "./standards/ports.json"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node ./scripts/export-port-standards.mjs",
     "typecheck": "tsc -p tsconfig.typecheck.json --noEmit",
     "clean": "rm -rf dist tsconfig.tsbuildinfo"
   },

@@ -13,7 +13,7 @@ import type { DeviceMetadata, RackModelSpec, RackSpec } from "../../src/types.js
 
 function makeBaseRack(overrides: Partial<RackSpec> = {}): RackSpec {
   return {
-    schemaVersion: "1.1.0",
+    schemaVersion: "2.0.0",
     name: "Test Rack",
     uTotal: 12,
     widthMm: 600,
@@ -567,7 +567,7 @@ describe("validateRackDepth", () => {
 
     it("surfaces depth diagnostics end-to-end through renderRack from YAML", () => {
       const yaml = `
-schemaVersion: "1.1.0"
+schemaVersion: "2.0.0"
 name: Shallow Rack Demo
 model: generic-open-cabinet
 devices:

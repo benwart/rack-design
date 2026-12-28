@@ -1,3 +1,4 @@
+import { getPortEffectiveDimensions } from "../port-standards.js";
 import { CLEAR_OPENING_MM, U_HEIGHT_MM, uToTopYMm } from "../standards.js";
 import type {
   DeviceMetadata,
@@ -289,11 +290,22 @@ export function resolveShelfItemPorts(
   const resolved: ResolvedPort[] = [];
   for (const [face, coords] of byFace.entries()) {
     const count = coords.length;
+    const widths = coords.map(
+      (c) => getPortEffectiveDimensions(c.connector, c.rotationDeg).widthMm,
+    );
+    const totalW = widths.reduce((sum, w) => sum + w, 0);
+    const autoGap =
+      count > 1 && totalW <= resolvedItem.widthMm
+        ? (resolvedItem.widthMm - totalW) / (count + 1)
+        : 0;
+    let autoCursor = autoGap;
+
     for (let i = 0; i < count; i++) {
       const coord = coords[i];
       if (!coord) {
         continue;
       }
+      const dims = getPortEffectiveDimensions(coord.connector, coord.rotationDeg);
 
       let xMm: number;
       if (coord.dxMm !== undefined || coord.nx !== undefined) {
@@ -302,13 +314,15 @@ export function resolveShelfItemPorts(
         xMm =
           resolvedItem.xMm +
           Math.min(Math.max(localX, padX), Math.max(padX, resolvedItem.widthMm - padX));
+      } else if (count === 1) {
+        xMm = resolvedItem.xMm + resolvedItem.widthMm / 2;
+      } else if (totalW <= resolvedItem.widthMm) {
+        xMm = resolvedItem.xMm + autoCursor + dims.widthMm / 2;
+        autoCursor += dims.widthMm + autoGap;
       } else {
         const margin = Math.min(20, resolvedItem.widthMm / (count + 1));
         const usable = Math.max(0, resolvedItem.widthMm - 2 * margin);
-        xMm =
-          count === 1
-            ? resolvedItem.xMm + resolvedItem.widthMm / 2
-            : resolvedItem.xMm + margin + (i * usable) / (count - 1);
+        xMm = resolvedItem.xMm + margin + (i * usable) / (count - 1);
       }
 
       let yMm: number;
@@ -319,7 +333,13 @@ export function resolveShelfItemPorts(
           resolvedItem.yMm +
           Math.min(Math.max(localY, padY), Math.max(padY, resolvedItem.heightMm - padY));
       } else {
-        yMm = resolvedItem.yMm + Math.min(resolvedItem.heightMm - 7, resolvedItem.heightMm * 0.62);
+        const halfH = dims.heightMm / 2;
+        const preferredLocalY = Math.min(resolvedItem.heightMm - 7, resolvedItem.heightMm * 0.62);
+        const clampedLocalY =
+          dims.heightMm <= resolvedItem.heightMm
+            ? Math.min(Math.max(preferredLocalY, halfH), resolvedItem.heightMm - halfH)
+            : resolvedItem.heightMm / 2;
+        yMm = resolvedItem.yMm + clampedLocalY;
       }
 
       const qualifiedPortId = `${resolvedItem.item.id}/${coord.portId}`;
@@ -352,6 +372,7 @@ export function resolveShelfItemPorts(
         ...(coord.phantomPower48v !== undefined ? { phantomPower48v: coord.phantomPower48v } : {}),
         ...(coord.avProtocol !== undefined ? { avProtocol: coord.avProtocol } : {}),
         ...(coord.dmxUniverse !== undefined ? { dmxUniverse: coord.dmxUniverse } : {}),
+        ...(coord.rotationDeg !== undefined ? { rotationDeg: coord.rotationDeg } : {}),
       });
     }
   }

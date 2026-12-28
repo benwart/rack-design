@@ -1,3 +1,4 @@
+import { getPortEffectiveDimensions } from "../port-standards.js";
 import type {
   DeviceMetadata,
   DevicePlacement,
@@ -218,11 +219,22 @@ export function resolveModulePorts(
 
   for (const [portFace, facePorts] of portsByFace.entries()) {
     const count = facePorts.length;
+    const widths = facePorts.map(
+      (c) => getPortEffectiveDimensions(c.connector, c.rotationDeg).widthMm,
+    );
+    const totalW = widths.reduce((sum, w) => sum + w, 0);
+    const autoGap =
+      count > 1 && totalW <= installed.renderWidthMm
+        ? (installed.renderWidthMm - totalW) / (count + 1)
+        : 0;
+    let autoCursor = autoGap;
+
     for (let i = 0; i < count; i++) {
       const coord = facePorts[i];
       if (!coord) {
         continue;
       }
+      const dims = getPortEffectiveDimensions(coord.connector, coord.rotationDeg);
 
       let xMm: number;
       if (coord.dxMm !== undefined || coord.nx !== undefined) {
@@ -231,13 +243,15 @@ export function resolveModulePorts(
         xMm =
           installed.xMm +
           Math.min(Math.max(localX, padX), Math.max(padX, installed.renderWidthMm - padX));
+      } else if (count === 1) {
+        xMm = installed.xMm + installed.renderWidthMm / 2;
+      } else if (totalW <= installed.renderWidthMm) {
+        xMm = installed.xMm + autoCursor + dims.widthMm / 2;
+        autoCursor += dims.widthMm + autoGap;
       } else {
         const margin = Math.min(18, installed.renderWidthMm / (count + 1));
         const usable = Math.max(0, installed.renderWidthMm - 2 * margin);
-        xMm =
-          count === 1
-            ? installed.xMm + installed.renderWidthMm / 2
-            : installed.xMm + margin + (i * usable) / (count - 1);
+        xMm = installed.xMm + margin + (i * usable) / (count - 1);
       }
 
       let yMm: number;
@@ -248,7 +262,13 @@ export function resolveModulePorts(
           installed.yMm +
           Math.min(Math.max(localY, padY), Math.max(padY, installed.renderHeightMm - padY));
       } else {
-        yMm = installed.yMm + installed.renderHeightMm * 0.64;
+        const halfH = dims.heightMm / 2;
+        const preferredLocalY = installed.renderHeightMm * 0.64;
+        const clampedLocalY =
+          dims.heightMm <= installed.renderHeightMm
+            ? Math.min(Math.max(preferredLocalY, halfH), installed.renderHeightMm - halfH)
+            : installed.renderHeightMm / 2;
+        yMm = installed.yMm + clampedLocalY;
       }
 
       const qualifiedPortId = `${installed.module.bay}/${coord.portId}`;
@@ -281,6 +301,7 @@ export function resolveModulePorts(
         ...(coord.phantomPower48v !== undefined ? { phantomPower48v: coord.phantomPower48v } : {}),
         ...(coord.avProtocol !== undefined ? { avProtocol: coord.avProtocol } : {}),
         ...(coord.dmxUniverse !== undefined ? { dmxUniverse: coord.dmxUniverse } : {}),
+        ...(coord.rotationDeg !== undefined ? { rotationDeg: coord.rotationDeg } : {}),
       });
     }
   }
