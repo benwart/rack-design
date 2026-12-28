@@ -1953,3 +1953,403 @@ cables:
     termination: factory
     label: 3ft AC Power Cord
 ```
+
+## Broadcast IP & M.2 Capture Rack (SMPTE 2110, MADI, Intercom, GPI/Tally & RS-422)
+
+A 10U 800mm broadcast production rack showcasing an **M.2 2280 capture card** (`formFactor: m.2`) installed in a native M.2 slot with **Micro-BNC** 12G-SDI inputs, a dense **20-port** broadcast router module (`> 16` ports, enabled by `MAX_MODULE_PORTS = 32`) with **DIN 1.0/2.3** 12G-SDI, **MADI** optical audio, **RS-422** deck control (`serial-rs422`), and **XLR-4** 12V DC power (`power-dc`), alongside **SMPTE 2110** 25G IP media switching, **XLR-5** broadcast intercom (`category: audio`, zero DMX warnings), **3.5mm TRS** cue monitoring (`trs-3-5`), and **DB25 GPI/Tally** contact-closure signaling (`gpi-tally-db25`) — rendering cleanly with **0 errors and 0 warnings**.
+
+```rack
+schemaVersion: "1.1.0"
+name: Broadcast IP & M.2 Capture Rack (800mm)
+model: generic-open-cabinet
+uTotal: 10
+widthMm: 800
+depthMm: 1000
+devices:
+  - id: bc-ip-sw
+    name: 25G SMPTE 2110 Media Switch
+    uStart: 10
+    uHeight: 1
+    face: front
+    isFullDepth: true
+    ports:
+      - portId: st2110-1
+        face: front
+        connector: sfp28
+        category: data
+        avProtocol: smpte-2110
+        maxSpeedGbps: 25
+        dxMm: 80
+        dyMm: 22
+      - portId: st2110-2
+        face: front
+        connector: sfp28
+        category: data
+        avProtocol: smpte-2110
+        maxSpeedGbps: 25
+        dxMm: 110
+        dyMm: 22
+      - portId: ptp-sync
+        face: rear
+        connector: bnc
+        category: video
+        impedanceOhms: 75
+        dxMm: 80
+        dyMm: 22
+  - id: bc-srv-cap
+    name: 2U Broadcast Capture Host (M.2 SDI + ST 2110)
+    uStart: 7
+    uHeight: 2
+    face: front
+    isFullDepth: true
+    pcieSlots:
+      - id: m2-1
+        formFactor: m.2
+        lanes: 4
+        pcieGen: 4
+        maxPowerWatts: 15
+        face: rear
+    cards:
+      - slot: m2-1
+        formFactor: m.2
+        name: M.2 Quad Micro-BNC 12G-SDI Capture
+        lanes: 4
+        pcieGen: 4
+        powerWatts: 12
+        ports:
+          - portId: sdi1
+            face: rear
+            connector: micro-bnc
+            category: video
+            direction: input
+            impedanceOhms: 75
+            sdiStandard: 12g-sdi
+            avProtocol: sdi
+          - portId: sdi2
+            face: rear
+            connector: micro-bnc
+            category: video
+            direction: input
+            impedanceOhms: 75
+            sdiStandard: 12g-sdi
+            avProtocol: sdi
+          - portId: sdi3
+            face: rear
+            connector: micro-bnc
+            category: video
+            direction: output
+            impedanceOhms: 75
+            sdiStandard: 12g-sdi
+            avProtocol: sdi
+          - portId: sdi4
+            face: rear
+            connector: micro-bnc
+            category: video
+            direction: output
+            impedanceOhms: 75
+            sdiStandard: 12g-sdi
+            avProtocol: sdi
+    ports:
+      - portId: st2110-in
+        face: rear
+        connector: sfp28
+        category: data
+        avProtocol: smpte-2110
+        maxSpeedGbps: 25
+        dxMm: 60
+        dyMm: 28
+      - portId: madi-in
+        face: rear
+        connector: lc
+        category: data
+        avProtocol: madi
+        maxSpeedGbps: 1
+        dxMm: 95
+        dyMm: 28
+      - portId: mon-35
+        face: front
+        connector: trs-3-5
+        category: audio
+        direction: input
+        dxMm: 80
+        dyMm: 22
+  - id: bc-tray-av
+    name: 1U Broadcast Carrier Tray (20-Port Mini-Router Module)
+    uStart: 5
+    uHeight: 1
+    face: front
+    isFullDepth: true
+    moduleBays:
+      - id: bay-1
+        face: rear
+        dxMm: 20
+        dyMm: 4
+        widthMm: 410
+        heightMm: 36
+        acceptedFormFactors: [broadcast-router]
+    modules:
+      - bay: bay-1
+        formFactor: broadcast-router
+        name: 20-Port DIN 1.0/2.3 SDI + MADI + RS-422 Module
+        ports:
+          - portId: sdi-1
+            face: rear
+            connector: din-1-0-2-3
+            category: video
+            impedanceOhms: 75
+            sdiStandard: 12g-sdi
+            avProtocol: sdi
+          - portId: sdi-2
+            face: rear
+            connector: din-1-0-2-3
+            category: video
+            impedanceOhms: 75
+            sdiStandard: 12g-sdi
+            avProtocol: sdi
+          - portId: sdi-3
+            face: rear
+            connector: din-1-0-2-3
+            category: video
+            impedanceOhms: 75
+            sdiStandard: 12g-sdi
+            avProtocol: sdi
+          - portId: sdi-4
+            face: rear
+            connector: din-1-0-2-3
+            category: video
+            impedanceOhms: 75
+            sdiStandard: 12g-sdi
+            avProtocol: sdi
+          - portId: sdi-5
+            face: rear
+            connector: din-1-0-2-3
+            category: video
+            impedanceOhms: 75
+            sdiStandard: 12g-sdi
+            avProtocol: sdi
+          - portId: sdi-6
+            face: rear
+            connector: din-1-0-2-3
+            category: video
+            impedanceOhms: 75
+            sdiStandard: 12g-sdi
+            avProtocol: sdi
+          - portId: sdi-7
+            face: rear
+            connector: din-1-0-2-3
+            category: video
+            impedanceOhms: 75
+            sdiStandard: 12g-sdi
+            avProtocol: sdi
+          - portId: sdi-8
+            face: rear
+            connector: din-1-0-2-3
+            category: video
+            impedanceOhms: 75
+            sdiStandard: 12g-sdi
+            avProtocol: sdi
+          - portId: sdi-9
+            face: rear
+            connector: din-1-0-2-3
+            category: video
+            impedanceOhms: 75
+            sdiStandard: 12g-sdi
+            avProtocol: sdi
+          - portId: sdi-10
+            face: rear
+            connector: din-1-0-2-3
+            category: video
+            impedanceOhms: 75
+            sdiStandard: 12g-sdi
+            avProtocol: sdi
+          - portId: sdi-11
+            face: rear
+            connector: din-1-0-2-3
+            category: video
+            impedanceOhms: 75
+            sdiStandard: 12g-sdi
+            avProtocol: sdi
+          - portId: sdi-12
+            face: rear
+            connector: din-1-0-2-3
+            category: video
+            impedanceOhms: 75
+            sdiStandard: 12g-sdi
+            avProtocol: sdi
+          - portId: sdi-13
+            face: rear
+            connector: din-1-0-2-3
+            category: video
+            impedanceOhms: 75
+            sdiStandard: 12g-sdi
+            avProtocol: sdi
+          - portId: sdi-14
+            face: rear
+            connector: din-1-0-2-3
+            category: video
+            impedanceOhms: 75
+            sdiStandard: 12g-sdi
+            avProtocol: sdi
+          - portId: sdi-15
+            face: rear
+            connector: din-1-0-2-3
+            category: video
+            impedanceOhms: 75
+            sdiStandard: 12g-sdi
+            avProtocol: sdi
+          - portId: sdi-16
+            face: rear
+            connector: din-1-0-2-3
+            category: video
+            impedanceOhms: 75
+            sdiStandard: 12g-sdi
+            avProtocol: sdi
+          - portId: madi-out
+            face: rear
+            connector: lc
+            category: data
+            avProtocol: madi
+            maxSpeedGbps: 1
+          - portId: madi-aux
+            face: rear
+            connector: lc
+            category: data
+            avProtocol: madi
+            maxSpeedGbps: 1
+          - portId: rs422-ctrl
+            face: rear
+            connector: db9
+            category: data
+          - portId: dc-in
+            face: rear
+            connector: xlr-4
+            category: power
+            direction: input
+  - id: bc-intercom
+    name: 1U Broadcast Intercom & Tally Matrix
+    uStart: 3
+    uHeight: 1
+    face: front
+    isFullDepth: true
+    ports:
+      - portId: ic-1
+        face: rear
+        connector: xlr-5
+        category: audio
+        signalLevel: line
+        balanced: true
+        dxMm: 80
+        dyMm: 22
+      - portId: tally-in
+        face: rear
+        connector: db25
+        category: data
+        dxMm: 160
+        dyMm: 22
+      - portId: aux-35
+        face: front
+        connector: trs-3-5
+        category: audio
+        direction: output
+        dxMm: 80
+        dyMm: 22
+  - id: bc-deck-ctrl
+    name: 1U Deck Controller & Tally Bridge
+    uStart: 2
+    uHeight: 1
+    face: rear
+    ports:
+      - portId: rs422-1
+        face: rear
+        connector: db9
+        category: data
+        dxMm: 80
+        dyMm: 22
+      - portId: gpi-1
+        face: rear
+        connector: db25
+        category: data
+        dxMm: 160
+        dyMm: 22
+      - portId: ic-in
+        face: rear
+        connector: xlr-5
+        category: audio
+        signalLevel: line
+        balanced: true
+        dxMm: 240
+        dyMm: 22
+  - id: bc-psu-dc
+    name: 1U Redundant 12V Broadcast DC PSU
+    uStart: 1
+    uHeight: 1
+    face: rear
+    ports:
+      - portId: dc-out-1
+        face: rear
+        connector: xlr-4
+        category: power
+        direction: output
+        dxMm: 360
+        dyMm: 22
+hardware:
+  - id: bc-brush-9
+    kind: brush-passthrough
+    face: both
+    uStart: 9
+    uHeight: 1
+    areaMm2: 2400
+    label: Front-to-Rear Media Brush
+  - id: bc-velcro-rear-l
+    kind: velcro
+    face: rear
+    side: left
+    label: Rear Media Velcro
+  - id: bc-velcro-rear-r
+    kind: velcro
+    face: rear
+    side: right
+    label: Rear Control/Power Velcro
+cables:
+  - id: c-bc-st2110
+    type: fiber-om3-om4
+    from: bc-ip-sw:st2110-1
+    to: bc-srv-cap:st2110-in
+    viaPassthroughId: bc-brush-9
+    label: 25G SMPTE 2110 Video
+  - id: c-bc-sdi-micro
+    type: sdi-12g
+    from: bc-tray-av:bay-1/sdi-1
+    to: bc-srv-cap:m2-1/sdi1
+    label: DIN 1.0/2.3 -> Micro-BNC 12G-SDI
+  - id: c-bc-madi
+    type: fiber-om3-om4
+    from: bc-tray-av:bay-1/madi-out
+    to: bc-srv-cap:madi-in
+    label: Optical MADI Feed
+  - id: c-bc-rs422
+    type: serial-rs422
+    from: bc-deck-ctrl:rs422-1
+    to: bc-tray-av:bay-1/rs422-ctrl
+    label: Sony 9-Pin RS-422 Control
+  - id: c-bc-intercom
+    type: audio-xlr
+    from: bc-intercom:ic-1
+    to: bc-deck-ctrl:ic-in
+    label: XLR-5 Broadcast Intercom
+  - id: c-bc-gpi-tally
+    type: gpi-tally-db25
+    from: bc-deck-ctrl:gpi-1
+    to: bc-intercom:tally-in
+    label: DB25 GPI / Tally Closure
+  - id: c-bc-trs35
+    type: audio-trs
+    from: bc-intercom:aux-35
+    to: bc-srv-cap:mon-35
+    label: 3.5mm TRS Cue Monitor
+  - id: c-bc-dc-xlr4
+    type: power-dc
+    from: bc-psu-dc:dc-out-1
+    to: bc-tray-av:bay-1/dc-in
+    label: XLR-4 12V DC Feed
+```

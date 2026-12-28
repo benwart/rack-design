@@ -173,19 +173,22 @@ Each bay in `driveBays.slots[]` accepts an optional `drive` slug (or inline obje
 
 Mounting a `2.5"` drive in a `3.5"`-only bay requires `adapter: 2.5-to-3.5-caddy`; combo bays with `acceptedFormFactors: ["3.5", "2.5"]` accept both form factors natively.
 
-## PCIe Expansion Slots & Add-In Cards (`pcieSlots` / `cards`)
+## PCIe & M.2 Expansion Slots & Add-In Cards (`pcieSlots` / `cards`)
 
-Devices can declare rear (or front) PCIe expansion slots via `pcieSlots` (or inherit built-in server slots) and install add-in cards via `cards`. When `pcieSlots`/`cards` are omitted, rendering falls back cleanly with zero diagnostics.
+Devices can declare rear (or front) PCIe or M.2 expansion slots via `pcieSlots` (or inherit built-in server slots) and install add-in cards via `cards`. When `pcieSlots`/`cards` are omitted, rendering falls back cleanly with zero diagnostics.
 
 | `pcieSlots[]` Field | Type | Required | Description |
 | :--- | :--- | :---: | :--- |
-| `id` | `string` | Yes | Unique slot ID on the device (e.g. `slot-1`) |
-| `height` | `"full-height" \| "low-profile"` | Yes | Bracket height (`"half-height"` accepted as YAML alias for `"low-profile"`) |
-| `orientation` | `"horizontal" \| "vertical"` | No | Slot orientation (auto-inferred from chassis height) |
-| `maxSlotWidth` | `1 \| 2 \| 3 \| 4` | No | Maximum contiguous card width in slots (20.32 mm pitch) |
+| `id` | `string` | Yes | Unique slot ID on the device (e.g. `slot-1`, `m2-1`) |
+| `formFactor` | `"pcie" \| "m.2"` | No | Expansion form factor (`form_factor`, default `"pcie"`). M.2 slots use M.2 2280 sizing (`22 × 80 mm`, `24 mm` pitch, single-slot) with no PCIe bracket assumed |
+| `height` | `"full-height" \| "low-profile"` | Yes* | Bracket height (`"half-height"` accepted as YAML alias for `"low-profile"`). Required when `formFactor` is `"pcie"` or omitted; optional when `formFactor: "m.2"` |
+| `orientation` | `"horizontal" \| "vertical"` | No | Slot orientation (auto-inferred from chassis height: M.2 renders `80 × 22 mm` horizontal in 1U and `22 × 80 mm` vertical in `>= 2U` or when `orientation: "vertical"`) |
+| `maxSlotWidth` | `1 \| 2 \| 3 \| 4` | No | Maximum contiguous card width in slots (`20.32 mm` pitch for PCIe; M.2 slots are single-slot) |
 | `lanes` / `pcieGen` | `number` | No | Electrical lane count (`1..16`) and PCIe generation (`1..7`) |
 | `maxPowerWatts` | `number` | No | Slot power delivery budget in Watts |
 | `face` | `"front" \| "rear"` | No | Face where slot is rendered (default: `"rear"`) |
+
+`cards[]` entries (and catalog `AddInCardSpec`) also accept optional `formFactor` (`form_factor`: `"pcie" | "m.2"`, default `"pcie"`). When `formFactor: "m.2"`, both `height` and `slotWidth` are optional; installing an `"m.2"` card into a `"pcie"` slot (or vice versa) emits `PCIE_FORM_FACTOR_INCOMPATIBLE`, and invalid `formFactor` values emit `INVALID_CARD_FORM_FACTOR`. Each card may declare up to `16` ports (`MAX_CARD_PORTS`).
 
 ### Built-In Generic Add-In Cards
 
@@ -316,28 +319,28 @@ Custom device ports (`devices[].ports[]`), 0U PDU ports (`hardware[].ports[]`), 
 | `batteryBacked` | `battery_backed` | `boolean` | Whether the AC outlet is backed by UPS battery |
 | `surgeProtected` | `surge_protected` | `boolean` | Whether the AC outlet includes surge protection |
 | `impedanceOhms` | `impedance_ohms` | `number` | Characteristic port impedance in Ohms (`50`, `75`, `110`, `120`) |
-| `sdiStandard` | `sdi_standard` | `"hd-sdi" \| "3g-sdi" \| "6g-sdi" \| "12g-sdi"` | Rated SDI video standard on 75Ω BNC video ports |
+| `sdiStandard` | `sdi_standard` | `"hd-sdi" \| "3g-sdi" \| "6g-sdi" \| "12g-sdi"` | Rated SDI video standard on 75Ω BNC / Micro-BNC / DIN 1.0/2.3 video ports |
 | `signalLevel` | `signal_level` | `"mic" \| "line" \| "speaker" \| "aes-ebu" \| "dmx"` | Audio or lighting control signal level |
 | `balanced` | — | `boolean` | Whether an audio port is balanced (`true`) or unbalanced (`false`) |
 | `phantomPower48v` | `phantom_power_48v` | `boolean` | Whether the mic input supplies +48V phantom power |
-| `avProtocol` | `av_protocol` | `"dante" \| "aes67" \| "aes50" \| "ndi" \| "sacn" \| "artnet" \| "sdi" \| "dmx"` | Networked or broadcast AV protocol carried on the port |
+| `avProtocol` | `av_protocol` | `"dante" \| "aes67" \| "aes50" \| "ndi" \| "sacn" \| "artnet" \| "sdi" \| "dmx" \| "smpte-2110" \| "madi"` | Networked or broadcast AV protocol carried on the port (10 values) |
 | `dmxUniverse` | `dmx_universe` | `integer` | DMX512 universe number (`1`–`65535`) |
 
 ### Supported Port Connectors (`connector`)
 
-Rack Design supports **46** physical port connectors across IT, storage, power, and Pro-AV production:
+Rack Design supports **50** physical port connectors across IT, storage, power, and Pro-AV production:
 
 | Group | `PortConnector` Values | Compatible Cable Types |
 | :--- | :--- | :--- |
-| Copper Ethernet, AV Network & Management | `rj45`, `ethercon`, `console` | `cat6`, `cat6a-utp`, `cat6a-shielded`, `cat6-slim`, `serial-rs232` (`ethercon`: Cat6/Cat6A; `console` also accepts `usb`) |
-| RS-232 Serial | `db9` | `serial-rs232`, `usb` |
+| Copper Ethernet, AV Network & Management | `rj45`, `ethercon`, `console` | `cat6`, `cat6a-utp`, `cat6a-shielded`, `cat6-slim`, `serial-rs232`, `serial-rs422` (`rj45` accepts `serial-rs422`; `ethercon`: Cat6/Cat6A; `console` also accepts `usb`) |
+| RS-232 / RS-422 Serial | `db9` | `serial-rs232`, `serial-rs422`, `usb` |
 | Optical & High-Speed DAC (1G–400G) | `sfp`, `sfp+`, `sfp28`, `qsfp`, `qsfp+`, `qsfp28`, `qsfp-dd`, `lc`, `sc` | `fiber-om3-om4`, `fiber-os2`, `dac-twinax` (`lc`/`sc`: fiber only; up to `400 Gbps`) |
-| RF / Coax / SDI Video | `sma`, `bnc` | `coax` (`bnc` also accepts `sdi-3g`, `sdi-12g`, `sync-coax`) |
+| RF / Coax / SDI Video | `sma`, `bnc`, `micro-bnc`, `din-1-0-2-3` | `coax` (`bnc`, `micro-bnc`, and `din-1-0-2-3` also accept `sdi-3g`, `sdi-12g`, `sync-coax`) |
 | Broadcast Video & Camera Fiber | `displayport`, `smpte-311m`, `opticalcon` | `displayport`, `smpte-fiber` (`opticalcon` also accepts `fiber-om3-om4`, `fiber-os2`) |
 | Storage | `sata`, `mini-sas` | `sata-sas` |
-| Audio, DMX Lighting & USB / HDMI | `hdmi`, `vga`, `usb-a`, `usb-c`, `xlr-3`, `xlr-5`, `trs`, `ts`, `rca`, `speakon`, `db25`, `phoenix` | `hdmi`, `vga`, `usb` (`usb-a`/`usb-c` also accept `serial-rs232`), `audio-xlr`, `audio-aes-ebu`, `audio-trs`, `audio-unbalanced`, `audio-speaker`, `audio-snake-db25`, `audio-install`, `dmx` |
+| Audio, DMX Lighting, GPI/Tally & USB / HDMI | `hdmi`, `vga`, `usb-a`, `usb-c`, `xlr-3`, `xlr-5`, `trs`, `trs-3-5`, `ts`, `rca`, `speakon`, `db25`, `phoenix` | `hdmi`, `vga`, `usb` (`usb-a`/`usb-c` also accept `serial-rs232`), `audio-xlr` (`xlr-3` and broadcast intercom `xlr-5` with `category: "audio"`), `audio-aes-ebu`, `audio-trs` (`trs`, `trs-3-5`), `audio-unbalanced` (`ts`, `rca`, `trs-3-5`), `audio-speaker`, `audio-snake-db25` (`db25` `category: "audio"`), `gpi-tally-db25` (`db25` `category: "data"`), `audio-install`, `dmx` (`xlr-5` lighting/untyped) |
 | AC Power & Locking AV Power | `c8`, `c13`, `c14`, `c19`, `c20`, `nema-5-15`, `nema-5-20`, `nema-l5-30`, `powercon-20a`, `powercon-true1` | `power-ac` |
-| DC Power | `usp-rps`, `dc-barrel`, `dc-terminal` | `power-dc` |
+| DC Power | `usp-rps`, `dc-barrel`, `dc-terminal`, `xlr-4` | `power-dc` (`xlr-4` models 4-pin XLR 12V DC broadcast power) |
 | Generic / Custom | `other` | Any cable type |
 
 Cables (`cables[]`) also accept optional per-run performance and AV overrides (`speedGbps`, `powerWatts`, `bandwidthGbps`, `poeWatts`, `impedanceOhms`, `sdiStandard`, `maxDistanceM` and their `snake_case` equivalents).
@@ -395,7 +398,7 @@ When `lengthMode: standard` and `autoSnapStandardLength: true` (default), cables
 
 | Cable Family | Metric Ladder (mm) | Imperial Ladder (mm) | Default Factory / Field Service Loop |
 | :--- | :--- | :--- | :---: |
-| Copper Ethernet (`cat6`, `cat6a-*`, `cat6-slim`, `serial-rs232`) | `150, 300, 500, 600, 1000, 1500, 2000, 3000, 5000` | `152, 305, 457, 610, 914, 1524, 2134, 3048, 4572` | `75–100 mm` / `250–300 mm` |
+| Copper Ethernet, Serial & GPI/Tally (`cat6`, `cat6a-*`, `cat6-slim`, `serial-rs232`, `serial-rs422`, `gpi-tally-db25`) | `150, 300, 500, 600, 1000, 1500, 2000, 3000, 5000` | `152, 305, 457, 610, 914, 1524, 2134, 3048, 4572` | `75–100 mm` / `250–300 mm` |
 | Fiber (`fiber-om3-om4`, `fiber-os2`, `smpte-fiber`) | `500, 1000, 2000, 3000, 5000, 7000, 10000` | `500, 1000, 2000, 3000, 5000, 7000, 10000` | `150 mm` / `500 mm` |
 | DAC & Storage (`dac-twinax`, `sata-sas`) | `500, 1000, 1500, 2000, 3000, 5000` | `500, 1000, 1500, 2000, 3000, 5000` | `75–100 mm` / `200–300 mm` |
 | Power (`power-ac`, `power-dc`) | `300, 600, 1000, 1200, 1800, 3000` | `305, 610, 914, 1219, 1829, 3048` | `100 mm` / `300 mm` |
@@ -506,8 +509,10 @@ The router validates every cable automatically and surfaces diagnostics in both 
 | `CABLE_POWER_MISMATCH` | `warning` | Requested `powerWatts` or `poeWatts` exceeds the port or cable rating |
 | `ADAPTER_PERFORMANCE_LIMIT` | `warning` | Adapter `maxSpeedGbps`, `maxBandwidthGbps`, or `maxPowerWatts` caps the link below port or cable capability |
 | `PCIE_SLOT_UNKNOWN` | `error` | Installed card references a slot ID not defined on the device |
-| `PCIE_HEIGHT_INCOMPATIBLE` | `error` | `full-height` card installed in a `low-profile` slot |
-| `PCIE_WIDTH_OVERFLOW` | `error` | Multi-slot card exceeds `maxSlotWidth` or available contiguous slots |
+| `INVALID_CARD_FORM_FACTOR` | `error` | `formFactor` on `pcieSlots[]` or `cards[]` is not `"pcie"` or `"m.2"` |
+| `PCIE_FORM_FACTOR_INCOMPATIBLE` | `error` | Installed card `formFactor` does not match slot `formFactor` (e.g. `"m.2"` card in `"pcie"` slot or vice versa) |
+| `PCIE_HEIGHT_INCOMPATIBLE` | `error` | `full-height` PCIe card installed in a `low-profile` PCIe slot (not evaluated for `"m.2"`) |
+| `PCIE_WIDTH_OVERFLOW` | `error` | Multi-slot card exceeds `maxSlotWidth` or available contiguous slots (including `slotWidth > 1` in a single-slot `"m.2"` slot) |
 | `PCIE_SLOT_COLLISION` | `error` | Card overlaps one or more slots already occupied by another card |
 | `PCIE_PERF_MISMATCH` | `warning` | Card requires more PCIe lanes or a higher PCIe generation than the slot provides |
 | `PCIE_POWER_MISMATCH` | `warning` | Card power draw exceeds the slot's `maxPowerWatts` budget |
@@ -533,7 +538,7 @@ The router validates every cable automatically and surfaces diagnostics in both 
 | `BOTH_ENDPOINTS_EXTERNAL` | `error` | Both `from` and `to` endpoints on a cable are marked `external: true` |
 | `SDI_STANDARD_MISMATCH` | `warning` | Port `sdiStandard` (`6g-sdi`/`12g-sdi`) exceeds the cable's SDI rating (e.g. `sdi-3g`) |
 | `IMPEDANCE_MISMATCH` | `warning` | Cable impedance mismatches port impedance (e.g. 50Ω RF `coax` on 75Ω SDI `bnc`, or non-110Ω cable on AES/EBU) |
-| `DMX_MIC_CABLE_MISMATCH` | `warning` | Standard microphone cable (`audio-xlr`) used on a 120Ω DMX512 / `xlr-5` lighting port |
+| `DMX_MIC_CABLE_MISMATCH` | `warning` | Standard microphone cable (`audio-xlr`) used on a 120Ω DMX512 / lighting or untyped `xlr-5` port (`xlr-5` broadcast intercom ports with `category: "audio"` or `signalLevel: "mic" \| "line"` accept `audio-xlr` cleanly) |
 | `SIGNAL_LEVEL_MISMATCH` | `error` | Speaker-level (`speakon` / `audio-speaker`) wired directly to a `mic` or `line` port |
 | `BALANCED_UNBALANCED_MISMATCH` | `warning` | Balanced port/cable connected directly to an unbalanced (`ts`/`rca`/`balanced: false`) endpoint without an adapter or DI |
 | `PHANTOM_POWER_HAZARD` | `warning` | Port supplying `+48V` phantom power (`phantomPower48v: true`) wired to an unbalanced or AES/EBU digital endpoint |
@@ -587,7 +592,7 @@ devices:
 
 ## Rack-Mount Carrier Trays & Modular Keystone Panels (`moduleBays` & `modules`)
 
-Carrier trays and modular keystone patch panels declare up to **48** `moduleBays` per device and populate up to **48** installed `modules[]`. Installed module ports are addressable as `<deviceId>:<bayId>/<portId>` (for example, `kvm-tray:bay-1/hdmi0` or `pp-1:ks-1/front`) and participate in full cable compatibility checks and 2.5D routing.
+Carrier trays and modular keystone patch panels declare up to **48** `moduleBays` per device and populate up to **48** installed `modules[]`, with up to **32** ports per module (`MAX_MODULE_PORTS = 32`). Installed module ports are addressable as `<deviceId>:<bayId>/<portId>` (for example, `kvm-tray:bay-1/hdmi0` or `pp-1:ks-1/front`) and participate in full cable compatibility checks and 2.5D routing.
 
 - **Dual-face module bays (`face: "both"`)**: A module bay can set `face: "front"`, `face: "rear"`, or `face: "both"`. Dual-face bays (such as keystone patch panels) render on both front and rear views and expose both front and rear module ports (for example, `pp-1:ks-1/front` and `pp-1:ks-1/rear`) without requiring a separate brush passthrough.
 - **Bay role & hot-swap metadata (`bayKind`, `hotSwappable`)**: Each entry in `moduleBays[]` accepts optional `bayKind` (`bay_kind`: `"interface"` \| `"psu"` \| `"fan"` \| `"storage"`, visual default `"interface"`) and `hotSwappable` (`hot_swappable`: `boolean`) to model rear hot-swap PSU bays, fan trays, storage canisters, or interface line-card slots with role-specific visuals and hover tooltips.
@@ -666,7 +671,7 @@ Rack shelves model open 19" cantilever, four-post, or sliding shelves with botto
 - `shelf.usableWidthMm` — Usable interior deck width inside the `450.85 mm` 19" clear opening (default `440` mm).
 - `shelf.clearanceU` — Optional total headroom U above the shelf deck (defaults to `uHeight`). When set taller than `uHeight`, reserves those upper U-slots so other rack devices cannot collide into the shelf headroom.
 - `shelf.maxLoadKg` — Optional weight rating in kilograms.
-- `shelfItems[]` — Desktop devices resting flush on top of the shelf deck (`id`, `slug`, `name`, `manufacturer`, `widthMm`, `heightMm`, `depthMm`, `weightKg`, `align` or `xOffsetMm`, `face`, `imageHref`, `rearImageHref`, `driveBays`, `power`, `ports`). When `align` and `xOffsetMm` are omitted, items auto-lay out side-by-side. Catalog `ShelfItemCatalogSpec` entries may also provide `manufacturer`, `imageHref`/`rearImageHref`, `driveBays`, and `power`, with per-instance overrides; validated face-matched images render clipped to the item bounds with ports drawn on top at optional `dxMm`/`dyMm` or `nx`/`ny` coordinates (auto-laid out when omitted). Shelf item `driveBays` participate in drive form-factor/interface validation, and shelf item `power` is included in tooltips and `computeRackPowerSummary()`.
+- `shelfItems[]` — Desktop devices resting flush on top of the shelf deck (`id`, `slug`, `name`, `manufacturer`, `widthMm`, `heightMm`, `depthMm`, `weightKg`, `align` or `xOffsetMm`, `face`, `imageHref`, `rearImageHref`, `driveBays`, `power`, `ports` — up to **32** ports per shelf item, `MAX_SHELF_ITEM_PORTS = 32`). When `align` and `xOffsetMm` are omitted, items auto-lay out side-by-side. Catalog `ShelfItemCatalogSpec` entries may also provide `manufacturer`, `imageHref`/`rearImageHref`, `driveBays`, and `power`, with per-instance overrides; validated face-matched images render clipped to the item bounds with ports drawn on top at optional `dxMm`/`dyMm` or `nx`/`ny` coordinates (auto-laid out when omitted). Shelf item `driveBays` participate in drive form-factor/interface validation, and shelf item `power` is included in tooltips and `computeRackPowerSummary()`.
 - **Cableable Shelf Item Ports** — Ports on shelf items are addressed as `<shelfId>:<itemId>/<portId>` (for example, `shelf-2u:mini-tall/eth0`) and participate in full connector/performance/adapter validation and 2.5D routing.
 
 ```yaml
@@ -778,7 +783,7 @@ In the interactive Zensical viewer, device titles render in a dedicated `labels`
 
 ## Cable Types & Bend-Radius Defaults
 
-All **28** cable types map to five semantic cable categories and SVG layers (`data` -> `cables-data`, `power` -> `cables-power`, `video` -> `cables-video`, `audio` -> `cables-audio`, `lighting` -> `cables-lighting`; legacy `av` aliases `cables-video`):
+All **30** cable types map to five semantic cable categories and SVG layers (`data` -> `cables-data`, `power` -> `cables-power`, `video` -> `cables-video`, `audio` -> `cables-audio`, `lighting` -> `cables-lighting`; legacy `av` aliases `cables-video`):
 
 | Cable Type | Category | Nominal OD (mm) | Static Bend Multiplier | Min Bend Radius (mm) | Max Rating / Distance | Light Color | Dark Color | Standard |
 | :--- | :--- | :---: | :---: | :---: | :--- | :--- | :--- | :--- |
@@ -792,6 +797,8 @@ All **28** cable types map to five semantic cable categories and SVG layers (`da
 | `sata-sas` | `data` | 5.5 | 6x | 33.0 | 12 Gbps / 10 m | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#695811;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#695811` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#edda45;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#edda45` | SFF / Vendor specs |
 | `coax` | `data` | 5.0 | 5x | 25.0 | 50Ω RF / Timing / 100 m | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#116718;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#116718` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#45ed63;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#45ed63` | MIL-C-17 / RG-58 / LMR-195 |
 | `serial-rs232` | `data` | 4.5 | 6x | 27.0 | RS-232 Serial / 15 m | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#006735;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#006735` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#45edab;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#45edab` | TIA/EIA-232-F |
+| `serial-rs422` | `data` | 5.0 | 6x | 30.0 | RS-422 Serial (Sony 9-Pin DB9) / 1200 m | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#096642;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#096642` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#45edbd;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#45edbd` | TIA/EIA-422-B / SMPTE 207M |
+| `gpi-tally-db25` | `data` | 7.5 | 8x | 60.0 | 8-Ch Contact-Closure GPI/Tally / 100 m | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#185b9a;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#185b9a` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#5f9ff0;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#5f9ff0` | Broadcast Contact-Closure GPI/Tally |
 | `hdmi` | `video` | 6.5 | 8x | 50.0 | 48 Gbps / 15 m passive | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#9c1990;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#9c1990` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#f06ad9;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#f06ad9` | Vendor specs (Belden / Extron / Kramer) |
 | `vga` | `video` | 9.0 | 8x | 75.0 | 1.5 Gbps / 30 m | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#6920c5;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#6920c5` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#bf84f3;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#bf84f3` | Vendor specs (multi-coax) |
 | `usb` | `data` | 4.5 | 6x | 27.0 | 10 Gbps / 100W / 5 m | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#a71b5f;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#a71b5f` | <span style="display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:#f174a5;border:1px solid rgba(128,128,128,0.4);vertical-align:middle;margin-right:0.3em;"></span>`#f174a5` | Vendor specs |

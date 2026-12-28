@@ -439,7 +439,7 @@ cables:
     const blocks = [...examplesMd.matchAll(/```rack\n([\s\S]*?)```/g)]
       .map((m) => m[1])
       .filter((b): b is string => b !== undefined);
-    expect(blocks.length).toBe(13);
+    expect(blocks.length).toBe(14);
 
     // Every single block in docs/examples.md must be v1.1.0, valid, 0 errors/0 warnings, and unique SVG IDs
     const seenSvgIds = new Set<string>();
@@ -917,5 +917,76 @@ cables:
     expect(result.svg).toContain('data-layer="cables-power"');
     expect(result.svg).not.toContain("NaN");
     expect(result.svg).not.toContain("Infinity");
+  });
+
+  it("validates docs/examples.md Example 14 broadcast showcase end-to-end: M.2 card, >16-port module, 4 new connectors, smpte-2110/madi, serial-rs422, gpi-tally-db25, and xlr-5 audio intercom", async () => {
+    const examplesMd = await readDocFile("docs/examples.md");
+    const blocks = [...examplesMd.matchAll(/```rack\n([\s\S]*?)```/g)]
+      .map((m) => m[1])
+      .filter((b): b is string => b !== undefined);
+    const showcaseYaml = blocks[13];
+    expect(showcaseYaml).toBeDefined();
+    if (!showcaseYaml) {
+      return;
+    }
+
+    const result = renderRack(showcaseYaml, { view: "side-by-side" });
+    expect(result.ok).toBe(true);
+    expect(result.diagnostics).toEqual([]);
+    expect(result.spec).toBeDefined();
+    expect(result.ports).toBeDefined();
+    expect(result.routeResult).toBeDefined();
+    if (!result.spec || !result.ports || !result.routeResult) {
+      return;
+    }
+
+    // M.2 slot and installed M.2 capture card with Micro-BNC 12G-SDI ports
+    const capHost = result.spec.devices.find((d) => d.id === "bc-srv-cap");
+    expect(capHost?.pcieSlots?.[0]?.formFactor).toBe("m.2");
+    expect(capHost?.cards?.[0]?.formFactor).toBe("m.2");
+    const m2Sdi1 = result.ports.get("bc-srv-cap:m2-1/sdi1");
+    expect(m2Sdi1?.connector).toBe("micro-bnc");
+    expect(m2Sdi1?.sdiStandard).toBe("12g-sdi");
+
+    // Dense >16-port broadcast module (20 ports) with DIN 1.0/2.3, MADI, RS-422, and XLR-4 DC
+    const tray = result.spec.devices.find((d) => d.id === "bc-tray-av");
+    expect(tray?.modules?.[0]?.ports?.length).toBe(20);
+    expect(result.ports.get("bc-tray-av:bay-1/sdi-1")?.connector).toBe("din-1-0-2-3");
+    expect(result.ports.get("bc-tray-av:bay-1/madi-out")?.avProtocol).toBe("madi");
+    expect(result.ports.get("bc-tray-av:bay-1/dc-in")?.connector).toBe("xlr-4");
+
+    // SMPTE 2110, 3.5mm TRS, XLR-5 audio intercom, and DB25 GPI/Tally ports
+    expect(result.ports.get("bc-ip-sw:st2110-1")?.avProtocol).toBe("smpte-2110");
+    expect(result.ports.get("bc-srv-cap:st2110-in")?.avProtocol).toBe("smpte-2110");
+    expect(result.ports.get("bc-intercom:aux-35")?.connector).toBe("trs-3-5");
+    expect(result.ports.get("bc-intercom:ic-1")?.connector).toBe("xlr-5");
+    expect(result.ports.get("bc-intercom:ic-1")?.category).toBe("audio");
+    expect(result.ports.get("bc-deck-ctrl:gpi-1")?.connector).toBe("db25");
+    expect(result.ports.get("bc-deck-ctrl:gpi-1")?.category).toBe("data");
+
+    // All 8 showcase cables routed cleanly
+    for (const cableId of [
+      "c-bc-st2110",
+      "c-bc-sdi-micro",
+      "c-bc-madi",
+      "c-bc-rs422",
+      "c-bc-intercom",
+      "c-bc-gpi-tally",
+      "c-bc-trs35",
+      "c-bc-dc-xlr4",
+    ]) {
+      expect(
+        result.routeResult.segments.some((s) => s.cableId === cableId),
+        `Expected cable ${cableId} to be routed`,
+      ).toBe(true);
+    }
+
+    const svg = result.svg ?? "";
+    expect(svg).toContain('data-layer="cables-data"');
+    expect(svg).toContain('data-layer="cables-video"');
+    expect(svg).toContain('data-layer="cables-audio"');
+    expect(svg).toContain('data-layer="cables-power"');
+    expect(svg).not.toContain("NaN");
+    expect(svg).not.toContain("Infinity");
   });
 });
