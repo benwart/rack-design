@@ -7,7 +7,7 @@
 Use the toolbar below to switch views (**Front**, **Rear**, **Left**, **Right**, **Side-by-Side**, **4-Wide**, **2x2**, **1x2 Stacked**, and **1x4 Stacked**) or hide individual semantic layers (**Data**, **Power**, **Video**, **Audio**, **Lighting**, **Cable Mgmt**, **Rails/CMA**, **Accessories**, **Panels**, **Doors**, **Labels**, and **Diagnostics**); hidden layers appear as removable chips in the bar.
 
 ```rack
-schemaVersion: "1.1.0"
+schemaVersion: "2.0.0"
 name: Core Lab 12U (800mm)
 model: generic-open-cabinet
 uTotal: 12

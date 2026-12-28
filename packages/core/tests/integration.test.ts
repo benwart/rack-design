@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   computeRackPowerSummary,
+  getPortEffectiveDimensions,
   isExternalEndpoint,
+  PORT_STANDARDS,
   renderRack,
   resolvePorts,
 } from "../src/index.js";
@@ -315,9 +317,7 @@ cables:
     from: ups-2u:out1
     to: pdu-1:inlet
 `;
-      // Wave 2B bumps docs/index.md to schemaVersion "2.0.0"
-      const normalizedYaml = yaml.replace('schemaVersion: "1.1.0"', 'schemaVersion: "2.0.0"');
-      const result = renderRack(normalizedYaml, { view: "side-by-side" });
+      const result = renderRack(yaml, { view: "side-by-side" });
       expect(result.ok).toBe(true);
       const svg = result.svg ?? "";
       const spec = result.spec;
@@ -378,9 +378,8 @@ cables:
       return;
     }
 
-    // Wave 2B bumps docs/index.md to schemaVersion "2.0.0"
-    const normalizedYaml = yaml.replace('schemaVersion: "1.1.0"', 'schemaVersion: "2.0.0"');
-    const result = renderRack(normalizedYaml, { view: "side-by-side" });
+    expect(yaml).toContain('schemaVersion: "2.0.0"');
+    const result = renderRack(yaml, { view: "side-by-side" });
     expect(result.ok).toBe(true);
     expect(result.diagnostics).toEqual([]);
 
@@ -445,23 +444,20 @@ cables:
       .filter((b): b is string => b !== undefined);
     expect(blocks.length).toBe(14);
 
-    // Wave 2B bumps docs/examples.md to schemaVersion "2.0.0" and updates blocks #11/#12 for v2.0.0
-    if (blocks.every((b) => b.includes('schemaVersion: "1.1.0"'))) {
-      for (const block of blocks) {
-        const res = renderRack(block);
-        expect(res.ok).toBe(false);
-        expect(res.diagnostics.some((d) => d.code === "UNSUPPORTED_SCHEMA_MAJOR")).toBe(true);
-      }
-      return;
-    }
-
-    // Every single block in docs/examples.md must be v2.0.0, valid, 0 errors/0 warnings, and unique SVG IDs
+    // Every single block in docs/examples.md must be v2.0.0, valid, 0 errors/0 warnings
+    // (including 0 PORT_OVERLAP and 0 PORT_OUT_OF_BOUNDS), and unique SVG IDs
     const seenSvgIds = new Set<string>();
     const duplicateSvgIds: string[] = [];
     for (const [idx, block] of blocks.entries()) {
       expect(block).toContain('schemaVersion: "2.0.0"');
       const parsed = renderRack(block);
       expect(parsed.ok, `docs/examples.md block #${idx} should parse cleanly`).toBe(true);
+      expect(
+        parsed.diagnostics.filter(
+          (d) => d.code === "PORT_OVERLAP" || d.code === "PORT_OUT_OF_BOUNDS",
+        ),
+        `docs/examples.md block #${idx} should have 0 PORT_OVERLAP / PORT_OUT_OF_BOUNDS`,
+      ).toEqual([]);
       expect(
         parsed.diagnostics,
         `docs/examples.md block #${idx} should have 0 errors and 0 warnings`,
@@ -550,23 +546,20 @@ cables:
     const blocks = [...diagnosticsMd.matchAll(/```rack\n([\s\S]*?)```/g)]
       .map((m) => m[1])
       .filter((b): b is string => b !== undefined);
-    expect(blocks.length).toBe(8);
-
-    // Wave 2B bumps docs/diagnostics.md to schemaVersion "2.0.0"
-    if (blocks.every((b) => b.includes('schemaVersion: "1.1.0"'))) {
-      for (const block of blocks) {
-        const res = renderRack(block);
-        expect(res.ok).toBe(false);
-        expect(res.diagnostics.some((d) => d.code === "UNSUPPORTED_SCHEMA_MAJOR")).toBe(true);
-      }
-      return;
-    }
+    expect(blocks.length).toBe(10);
 
     const seenSvgIds = new Set<string>();
     const duplicateSvgIds: string[] = [];
     for (const [idx, block] of blocks.entries()) {
-      expect(block).toContain('schemaVersion: "2.0.0"');
       const parsed = renderRack(block);
+      if (idx === 8) {
+        // Intentional legacy v1.1.0 UNSUPPORTED_SCHEMA_MAJOR parse rejection demo
+        expect(block).toContain('schemaVersion: "1.1.0"');
+        expect(parsed.ok).toBe(false);
+        expect(parsed.diagnostics.some((d) => d.code === "UNSUPPORTED_SCHEMA_MAJOR")).toBe(true);
+        continue;
+      }
+      expect(block).toContain('schemaVersion: "2.0.0"');
       expect(parsed.ok, `docs/diagnostics.md block #${idx} should parse cleanly`).toBe(true);
       expect(
         parsed.diagnostics.length,
@@ -592,6 +585,8 @@ cables:
       depthErrorYaml,
       avHazardsYaml,
       lengthSlackYaml,
+      legacyMajorYaml,
+      portGeomYaml,
     ] = blocks;
     if (
       !warningYaml ||
@@ -601,7 +596,9 @@ cables:
       !shelfYaml ||
       !depthErrorYaml ||
       !avHazardsYaml ||
-      !lengthSlackYaml
+      !lengthSlackYaml ||
+      !legacyMajorYaml ||
+      !portGeomYaml
     ) {
       return;
     }
@@ -676,6 +673,17 @@ cables:
       true,
     );
     expect(lengthSlackDemo.diagnostics.some((d) => d.code === "MISSING_VELCRO_SUPPORT")).toBe(true);
+
+    const legacyMajorDemo = renderRack(legacyMajorYaml, { view: "front" });
+    expect(legacyMajorDemo.ok).toBe(false);
+    expect(legacyMajorDemo.diagnostics.some((d) => d.code === "UNSUPPORTED_SCHEMA_MAJOR")).toBe(
+      true,
+    );
+
+    const portGeomDemo = renderRack(portGeomYaml, { view: "front" });
+    expect(portGeomDemo.ok).toBe(true);
+    expect(portGeomDemo.diagnostics.some((d) => d.code === "PORT_OVERLAP")).toBe(true);
+    expect(portGeomDemo.diagnostics.some((d) => d.code === "PORT_OUT_OF_BOUNDS")).toBe(true);
   });
 
   it("integrates v2.0.0 rack models, 4-wide/2x2 layouts, top-z enclosure layers, and depth validation end-to-end", () => {
@@ -878,14 +886,7 @@ cables:
       return;
     }
 
-    // Wave 2B bumps docs/examples.md block #11 to v2.0.0 + generic-pdu-0u-8p
-    if (showcaseYaml.includes('schemaVersion: "1.1.0"')) {
-      const legacy = renderRack(showcaseYaml);
-      expect(legacy.ok).toBe(false);
-      expect(legacy.diagnostics.some((d) => d.code === "UNSUPPORTED_SCHEMA_MAJOR")).toBe(true);
-      return;
-    }
-
+    expect(showcaseYaml).toContain('schemaVersion: "2.0.0"');
     const result = renderRack(showcaseYaml, { view: "side-by-side" });
     expect(result.ok).toBe(true);
     expect(result.diagnostics).toEqual([]);
@@ -940,7 +941,7 @@ cables:
     expect(summary.deviceCount).toBe(3);
     expect(summary.shelfItemCount).toBe(1);
     expect(summary.zeroUPduCount).toBe(1);
-    expect(summary.totalMaxPowerWatts).toBe(420 + 65 + 2700 + 2880);
+    expect(summary.totalMaxPowerWatts).toBe(420 + 65 + 2700 + 1800);
     expect(summary.totalHeatDissipationBtuHr).toBe(1433 + 222 + 680);
     expect(summary.totalUpsCapacityVa).toBe(3000);
     expect(summary.totalUpsBatteryWh).toBe(864);
@@ -962,12 +963,8 @@ cables:
       return;
     }
 
-    // Wave 2B bumps docs/examples.md block #14 to schemaVersion "2.0.0"
-    const normalizedShowcase = showcaseYaml.replace(
-      'schemaVersion: "1.1.0"',
-      'schemaVersion: "2.0.0"',
-    );
-    const result = renderRack(normalizedShowcase, { view: "side-by-side" });
+    expect(showcaseYaml).toContain('schemaVersion: "2.0.0"');
+    const result = renderRack(showcaseYaml, { view: "side-by-side" });
     expect(result.ok).toBe(true);
     expect(result.diagnostics).toEqual([]);
     expect(result.spec).toBeDefined();
@@ -1025,5 +1022,151 @@ cables:
     expect(svg).toContain('data-layer="cables-power"');
     expect(svg).not.toContain("NaN");
     expect(svg).not.toContain("Infinity");
+  });
+
+  it("enforces v2.0.0 schemaVersion gate, rotationDeg, PORT_OVERLAP/PORT_OUT_OF_BOUNDS, generic-dseries-panel-16, generic-pdu-0u-8p, and ports.json parity end-to-end", async () => {
+    // 1. Reject explicit 1.1.0 with UNSUPPORTED_SCHEMA_MAJOR
+    const legacyRes = renderRack(`
+schemaVersion: "1.1.0"
+uTotal: 4
+widthMm: 800
+devices: []
+`);
+    expect(legacyRes.ok).toBe(false);
+    expect(legacyRes.diagnostics.some((d) => d.code === "UNSUPPORTED_SCHEMA_MAJOR")).toBe(true);
+
+    // 2. Reject invalid rotationDeg with INVALID_PORT_ROTATION
+    const badRotRes = renderRack(`
+schemaVersion: "2.0.0"
+uTotal: 4
+widthMm: 800
+devices:
+  - id: dev-rot-bad
+    uStart: 4
+    uHeight: 1
+    face: front
+    ports:
+      - portId: p1
+        face: front
+        connector: hdmi
+        category: video
+        dxMm: 100
+        dyMm: 22
+        rotationDeg: 45
+`);
+    expect(badRotRes.ok).toBe(false);
+    expect(badRotRes.diagnostics.some((d) => d.code === "INVALID_PORT_ROTATION")).toBe(true);
+
+    // 3. Valid v2.0.0 rack with rotationDeg (90/180), generic-dseries-panel-16, and generic-pdu-0u-8p
+    const v2CleanRes = renderRack(
+      `
+schemaVersion: "2.0.0"
+name: v2.0.0 Standardized Ports Integration
+model: generic-open-cabinet
+uTotal: 12
+widthMm: 800
+depthMm: 1000
+devices:
+  - id: dpanel-1
+    name: 16-Port D-Series Panel
+    slug: generic-dseries-panel-16
+    uStart: 12
+    uHeight: 1
+    face: front
+    modules:
+      - bays: "d-1..d-4"
+        slug: dseries-xlr-3
+      - bays: "d-5..d-8"
+        slug: dseries-ethercon
+  - id: custom-rot
+    name: Rotated Port Panel
+    uStart: 6
+    uHeight: 1
+    face: front
+    ports:
+      - portId: c13-rot90
+        face: rear
+        connector: c13
+        category: power
+        dxMm: 100
+        dyMm: 22.2
+        rotationDeg: 90
+      - portId: rj45-inv
+        face: front
+        connector: rj45
+        category: data
+        dxMm: 100
+        dyMm: 22.2
+        rotationDeg: 180
+hardware:
+  - id: pdu-8p
+    kind: pdu-0u
+    slug: generic-pdu-0u-8p
+    face: rear
+    side: right
+cables:
+  - id: c-pwr-rot
+    type: power-ac
+    from: pdu-8p:out1
+    to: custom-rot:c13-rot90
+`,
+      { view: "side-by-side" },
+    );
+    expect(v2CleanRes.ok).toBe(true);
+    expect(v2CleanRes.diagnostics).toEqual([]);
+    expect(v2CleanRes.ports?.get("dpanel-1:d-1/front")?.connector).toBe("xlr-3");
+    expect(v2CleanRes.ports?.get("dpanel-1:d-5/rear")?.connector).toBe("ethercon");
+    expect(v2CleanRes.ports?.get("custom-rot:c13-rot90")?.rotationDeg).toBe(90);
+    expect(v2CleanRes.ports?.get("custom-rot:rj45-inv")?.rotationDeg).toBe(180);
+    expect(v2CleanRes.ports?.get("pdu-8p:out8")?.connector).toBe("nema-5-15");
+
+    // 4. PORT_OVERLAP and PORT_OUT_OF_BOUNDS detection with rotationDeg dimensions
+    const eff90 = getPortEffectiveDimensions("c13", 90);
+    expect(eff90.widthMm).toBe(PORT_STANDARDS.c13.heightMm);
+    expect(eff90.heightMm).toBe(PORT_STANDARDS.c13.widthMm);
+    const overlapOobRes = renderRack(`
+schemaVersion: "2.0.0"
+uTotal: 4
+widthMm: 800
+devices:
+  - id: bad-geom
+    uStart: 4
+    uHeight: 1
+    face: front
+    ports:
+      - portId: p1
+        face: front
+        connector: xlr-3
+        category: audio
+        dxMm: 100
+        dyMm: 22.2
+      - portId: p2
+        face: front
+        connector: xlr-3
+        category: audio
+        dxMm: 110
+        dyMm: 22.2
+      - portId: p-oob
+        face: front
+        connector: rj45
+        category: data
+        dxMm: 472
+        dyMm: 22.2
+`);
+    expect(overlapOobRes.ok).toBe(true);
+    expect(overlapOobRes.diagnostics.some((d) => d.code === "PORT_OVERLAP")).toBe(true);
+    expect(overlapOobRes.diagnostics.some((d) => d.code === "PORT_OUT_OF_BOUNDS")).toBe(true);
+
+    // 5. packages/core/standards/ports.json exports all 50 connectors matching PORT_STANDARDS
+    const portsJson = JSON.parse(await readDocFile("packages/core/standards/ports.json")) as {
+      schemaVersion: string;
+      unit: string;
+      connectors: Record<string, { widthMm: number; heightMm: number }>;
+    };
+    expect(portsJson.schemaVersion).toBe("2.0.0");
+    expect(portsJson.unit).toBe("mm");
+    expect(Object.keys(portsJson.connectors).length).toBe(50);
+    expect(portsJson.connectors.rj45?.widthMm).toBe(PORT_STANDARDS.rj45.widthMm);
+    expect(portsJson.connectors["xlr-3"]?.heightMm).toBe(PORT_STANDARDS["xlr-3"].heightMm);
   });
 });

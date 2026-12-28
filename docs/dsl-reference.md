@@ -1,15 +1,15 @@
 # DSL Reference
 
-<div class="rack-dsl-version-picker" data-dsl-version-picker data-dsl-version="1.1.0"><span>DSL Schema: <code>v1.1.0</code> (latest)</span></div>
+<div class="rack-dsl-version-picker" data-dsl-version-picker data-dsl-version="2.0.0"><span>DSL Schema: <code>v2.0.0</code> (latest)</span></div>
 
 Rack diagrams are authored inside ` ```rack ` fenced blocks in Markdown or passed directly to `renderRack(yamlSource, options)`.
 
 ## Schema Versioning (`schemaVersion`)
 
-Rack YAML documents use **Semantic Versioning (SemVer)** via top-level `schemaVersion` (aliases: `schema_version`, `version`). The current canonical schema version is `"1.1.0"`.
+Rack YAML documents use **Semantic Versioning (SemVer)** via top-level `schemaVersion` (aliases: `schema_version`, `version`). The current canonical schema version is `"2.0.0"`.
 
 ```yaml
-schemaVersion: "1.1.0"
+schemaVersion: "2.0.0"
 name: Core Lab 12U (800mm)
 model: generic-open-cabinet
 uTotal: 12
@@ -17,23 +17,33 @@ widthMm: 800
 depthMm: 1000
 ```
 
-- **Graceful Omission Fallback**: When `schemaVersion` is omitted, the parser silently defaults to `"1.1.0"` with **0 errors and 0 warnings**, so existing racks remain valid.
-- **Short Form Normalization**: `"1.0"` is normalized to `"1.0.0"` and `"1.1"` is normalized to `"1.1.0"`.
-- **Major Compatibility (`1.x`)**: Major version `1` is dispatched to the v1 parser. Unsupported major versions (such as `"2.0.0"` or `"0.9.0"`) fail with `UNSUPPORTED_SCHEMA_MAJOR`.
-- **Minor & Patch Compatibility**: Matching or older minor versions (`"1.0.0"`, `"1.1.0"`) and patch releases (`"1.1.1"`) pass with **0 diagnostics**. Newer minor versions on the same major (such as `"1.2.0"`) emit a non-blocking `NEWER_SCHEMA_MINOR` warning while continuing to render.
+- **Graceful Omission Fallback**: When `schemaVersion` is omitted, the parser silently defaults to `"2.0.0"` with **0 errors and 0 warnings**, while applying v2.0.0 standardized physical port dimensions and validation.
+- **Short Form Normalization**: `"2.0"` is normalized to `"2.0.0"`.
+- **Major Compatibility (`2.x`)**: Major version `2` is dispatched to the v2 parser. Explicit `1.x` documents (`"1.0.0"`, `"1.1.0"`) or other unsupported major versions fail with `UNSUPPORTED_SCHEMA_MAJOR` and a migration hint pointing to `v2.0.0` and the archived [v1.1.0 reference](dsl/v1.1.md).
+- **Minor & Patch Compatibility**: Matching minor versions (`"2.0.0"`) and patch releases (`"2.0.1"`) pass with **0 diagnostics**. Newer minor versions on the same major (such as `"2.1.0"`) emit a non-blocking `NEWER_SCHEMA_MINOR` warning while continuing to render.
 - **Strict Format & Bounds**: Values must be `major.minor` or `major.minor.patch` non-negative integers (`<= 32` characters, no `v` prefix, no control characters).
 
 | Code | Severity | Meaning |
 | :--- | :--- | :--- |
-| `INVALID_SCHEMA_VERSION` | `error` | Malformed non-SemVer value (e.g. `"v1"`, `"abc"`, `"1.2.3.4"`, negative numbers, non-string/non-number, or `> 32` chars) |
-| `UNSUPPORTED_SCHEMA_MAJOR` | `error` | Breaking major schema version mismatch (e.g. `"2.0.0"` or `"0.9.0"` when only `1.x` is supported) |
-| `NEWER_SCHEMA_MINOR` | `warning` | Same supported major (`1`), but minor exceeds supported minor (`1.1.x`); newer optional features may be ignored |
+| `INVALID_SCHEMA_VERSION` | `error` | Malformed non-SemVer value (e.g. `"v2"`, `"abc"`, `"2.0.0.1"`, negative numbers, non-string/non-number, or `> 32` chars) |
+| `UNSUPPORTED_SCHEMA_MAJOR` | `error` | Breaking major schema version mismatch (e.g. `"1.0.0"`, `"1.1.0"`, or `"3.0.0"` when only `2.x` is supported) |
+| `NEWER_SCHEMA_MINOR` | `warning` | Same supported major (`2`), but minor exceeds supported minor (`2.0.x`); newer optional features may be ignored |
+
+## Migrating from v1.x to v2.0.0
+
+`v2.0.0` is a breaking major release that establishes real-world mechanical dimensions (`PORT_STANDARDS`) as the single source of truth for all 50 port connectors. Archived `1.x` specs remain available at [DSL Reference (v1.1.0)](dsl/v1.1.md) and [DSL Reference (v1.0.0)](dsl/v1.0.md).
+
+1. **Bump `schemaVersion: "2.0.0"`**: Explicit `schemaVersion: "1.0.0"` and `"1.1.0"` documents are now rejected at parse time with `UNSUPPORTED_SCHEMA_MAJOR`.
+2. **Replace removed D-series keystones**: `keystone-xlr-3` and `keystone-ethercon` (`26.0 × 31.0 mm` Neutrik D-series) cannot physically fit inside `15 × 22 mm` keystone bays and have been removed. Use `generic-dseries-panel-16` (`d-1`–`d-16`) with `dseries-xlr-3`, `dseries-ethercon`, `dseries-speakon`, `dseries-powercon-20a`, or `dseries-blank` instead.
+3. **Check compact 0U PDU heights**: Placing a tall 42U `generic-pdu-0u-24p` (`1485 mm`) into a short 12U rack compresses outlet spacing and triggers `PORT_OVERLAP`. Use the new compact `generic-pdu-0u-8p` (`460 mm`, 8 outlets) for 12U racks, or mount `generic-pdu-0u-24p` in a 36U/42U cabinet.
+4. **Review custom port coordinates & rotation**: All 50 connectors now validate against their real-world `PORT_STANDARDS` envelope (`PORT_OVERLAP` / `PORT_OUT_OF_BOUNDS`). Add `rotationDeg: 90` (or `180` / `270`) where receptacles mount rotated (e.g. `keystone-hdmi`, narrow vertical PCIe brackets, or 0U PDU strips).
+5. **TypeScript API (`@rack-design/core`)**: `portHitBox()` has been removed; call `getPortEffectiveDimensions(connector, rotationDeg)` from `@rack-design/core` or `@rack-design/core/port-standards` instead.
 
 ## Top-Level Schema
 
 | Field | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `schemaVersion` | `string` | No | SemVer DSL schema version (default: `"1.1.0"`; aliases: `schema_version`, `version`) |
+| `schemaVersion` | `string` | No | SemVer DSL schema version (default: `"2.0.0"`; aliases: `schema_version`, `version`) |
 | `name` | `string` | No | Rack title rendered as `<title>` and `aria-label` |
 | `model` | `string` | No | Built-in or registered rack model slug (e.g. `generic-42u-solid-rack`, `generic-open-cabinet`) |
 | `uTotal` | `number` | Yes* | Total rack units (`1`–`60`; aliases: `u_total`, `units`, `uHeight`, `u_height`). Optional when `model` is set (inherits model default) |
@@ -76,7 +86,7 @@ Each face in `enclosure` (`frontDoor`, `rearDoor`, `leftPanel`, `rightPanel`, `t
 | `label` | `string` | Optional safe tooltip label |
 
 ```yaml
-schemaVersion: "1.1.0"
+schemaVersion: "2.0.0"
 name: Enclosed 42U Rack
 model: generic-42u-solid-rack
 widthMm: 800
@@ -121,6 +131,7 @@ Every built-in device carries a realistic default `depthMm` (for example, `gener
 | `generic-switch-48p` | 1U | Front: `eth1`–`eth48`, `sfp1`–`sfp4`; Rear: `psu1`, `psu2` |
 | `generic-patch-panel-24p` | 1U | Front: `p1`–`p24`; Rear: `rear-p1`–`rear-p24` |
 | `generic-keystone-patch-panel-24` | 1U | 24 dual-face (`face: "both"`) keystone bays `ks-1`–`ks-24` |
+| `generic-dseries-panel-16` | 1U | 16 dual-face (`face: "both"`) Neutrik D-series bays `d-1`–`d-16` (`26 × 31 mm`, `27.5 mm` pitch) |
 | `ubiquiti-uacc-rack-panel-patch-blank-24` | 1U | Ubiquiti 24-bay blank keystone panel (`ks-1`–`ks-24`, `face: "both"`) |
 | `generic-server-1u` | 1U | Front: 10x 2.5" (2x5) NVMe bays, `vga-front`, `usb-front`; Rear: `ipmi`, `nic1`–`nic2`, `sfp1`–`sfp2`, `vga-rear`, `usb-rear`, `psu1`–`psu2`, 2x LP PCIe (`slot-1`–`slot-2`) |
 | `generic-server-2u` | 2U | Front: 12x 3.5" (3x4) HDD bays, `vga-front`, `usb-front`; Rear: `ipmi`, `nic1`–`nic4`, `sfp1`–`sfp2`, `sas1`–`sas2`, `vga-rear`, `usb-rear`, `psu1`–`psu2`, 3x PCIe (`slot-1`–`slot-2` FH, `slot-3` LP) |
@@ -196,7 +207,7 @@ Devices can declare rear (or front) PCIe or M.2 expansion slots via `pcieSlots` 
 | :--- | :---: | :---: | :--- | :--- |
 | `generic-nic-2x10g-sfp+` | `low-profile` | 1-slot | Gen3 x8, 12W | `sfp1`, `sfp2` (SFP+ 10G) |
 | `generic-nic-4x1g-rj45` | `low-profile` | 1-slot | Gen2 x4, 8W | `eth1`–`eth4` (RJ45 1G) |
-| `generic-nic-2x25g-sfp28` | `low-profile` | 1-slot | Gen3 x8, 15W | `sfp1`, `sfp2` (SFP+ 25G) |
+| `generic-nic-2x25g-sfp28` | `low-profile` | 1-slot | Gen3 x8, 15W | `sfp1`, `sfp2` (SFP28 25G) |
 | `generic-hba-2x-minisas` | `low-profile` | 1-slot | Gen3 x8, 14W | `sas1`, `sas2` (Mini-SAS 12G) |
 | `generic-gpu-2slot` | `full-height` | 2-slot | Gen4 x16, 300W | `hdmi1`, `hdmi2` (HDMI 48 Gbps) |
 | `generic-gpu-3slot` | `full-height` | 3-slot | Gen5 x16, 450W | `hdmi1`, `hdmi2` (HDMI 48 Gbps) |
@@ -307,7 +318,8 @@ Custom device ports (`devices[].ports[]`), 0U PDU ports (`hardware[].ports[]`), 
 
 | Field | YAML Alias | Type | Description |
 | :--- | :--- | :--- | :--- |
-| `connector` | — | `PortConnector` | Physical port connector type (see table below) |
+| `connector` | — | `PortConnector` | Physical port connector type (see `PORT_STANDARDS` table below) |
+| `rotationDeg` | `rotation_deg` | `0 \| 90 \| 180 \| 270` | Optional clockwise port rotation in degrees (default `0`; swaps effective width/height at `90` / `270`; invalid values emit `INVALID_PORT_ROTATION`) |
 | `direction` | — | `"input" \| "output" \| "bidirectional"` | Optional signal or power flow direction (shown in port tooltips; invalid values emit `INVALID_PORT_DIRECTION`) |
 | `supportedCables` | `supported_cables` | `CableType[]` | Explicit allow-list of compatible cable types for this port |
 | `maxSpeedGbps` | `max_speed_gbps` | `number` | Maximum data link speed in Gbps (e.g. `1`, `10`, `25`, `100`, `400`) |
@@ -344,6 +356,77 @@ Rack Design supports **50** physical port connectors across IT, storage, power, 
 | Generic / Custom | `other` | Any cable type |
 
 Cables (`cables[]`) also accept optional per-run performance and AV overrides (`speedGbps`, `powerWatts`, `bandwidthGbps`, `poeWatts`, `impedanceOhms`, `sdiStandard`, `maxDistanceM` and their `snake_case` equivalents).
+
+### Standardized Physical Port Dimensions (`PORT_STANDARDS`)
+
+In `v2.0.0`, all **50** `PortConnector` types share a single real-world mechanical specification (`PORT_STANDARDS` in `packages/core/src/port-standards.ts`, exported to `packages/core/standards/ports.json`). All SVG port shapes, hover hitboxes, and physical overlap/bounds checks derive strictly from these millimeter envelopes (`widthMm × heightMm` in default `0°` horizontal/upright orientation).
+
+| # | `PortConnector` | `widthMm` | `heightMm` | Cutout (mm) | `minPitchXMm` | `minPitchYMm` | `shape` | `allowRotation` | Authoritative Standard |
+| :-: | :--- | ---: | ---: | :--- | ---: | ---: | :---: | :---: | :--- |
+| 1 | `rj45` | 13.5 | 11.5 | 12.0 × 10.5 | 14.0 | 13.5 | `rect` | `true` | ANSI/TIA-1096-A / IEC 60603-7 (8P8C modular jack) |
+| 2 | `console` | 13.5 | 11.5 | 12.0 × 10.5 | 14.0 | 13.5 | `rect` | `true` | ANSI/TIA-1096-A / EIA/TIA-561 (RJ45 serial console) |
+| 3 | `sfp` | 14.0 | 9.0 | 14.0 × 9.0 | 14.25 | 11.5 | `rect` | `true` | INF-8074i / SFF-8432 (SFP bezel cage) |
+| 4 | `sfp+` | 14.0 | 9.0 | 14.0 × 9.0 | 14.25 | 11.5 | `rect` | `true` | SFF-8432 / SFF-8431 (SFP+ bezel cage) |
+| 5 | `sfp28` | 14.0 | 9.0 | 14.0 × 9.0 | 14.25 | 11.5 | `rect` | `true` | SFF-8432 / SFF-8402 (SFP28 bezel cage) |
+| 6 | `qsfp` | 18.4 | 8.5 | 18.4 × 8.5 | 19.0 | 11.5 | `rect` | `true` | SFF-8436 / SFF-8661 (QSFP bezel cage) |
+| 7 | `qsfp+` | 18.4 | 8.5 | 18.4 × 8.5 | 19.0 | 11.5 | `rect` | `true` | SFF-8436 / SFF-8661 (QSFP+ bezel cage) |
+| 8 | `qsfp28` | 18.4 | 8.5 | 18.4 × 8.5 | 19.0 | 11.5 | `rect` | `true` | SFF-8661 / SFF-8665 (QSFP28 bezel cage) |
+| 9 | `qsfp-dd` | 18.4 | 9.0 | 18.4 × 9.0 | 19.0 | 12.0 | `rect` | `true` | QSFP-DD MSA Rev 6.3 / SFF-8679 |
+| 10 | `lc` | 13.0 | 9.4 | 12.8 × 9.3 | 14.0 | 11.0 | `rect` | `true` | IEC 61754-20 (LC Duplex adapter) |
+| 11 | `sc` | 26.0 | 9.4 | 25.8 × 9.3 | 27.0 | 11.0 | `rect` | `true` | IEC 61754-4 (SC Duplex adapter) |
+| 12 | `hdmi` | 15.0 | 5.5 | 14.5 × 5.0 | 16.5 | 8.0 | `rect` | `true` | HDMI Spec 2.1 Type-A receptacle |
+| 13 | `displayport` | 16.5 | 5.8 | 16.1 × 4.8 | 18.0 | 8.5 | `rect` | `true` | VESA DisplayPort 2.1 standard receptacle |
+| 14 | `vga` | 30.8 | 12.55 | 20.5 × 11.4 | 32.0 | 14.5 | `d-sub` | `true` | DIN 41652 / MIL-DTL-24308 DE-15 (HD15) |
+| 15 | `usb-a` | 13.1 | 5.7 | 12.5 × 5.1 | 15.0 | 8.0 | `rect` | `true` | USB-IF USB 3.2 Type-A receptacle |
+| 16 | `usb-c` | 9.0 | 3.2 | 8.6 × 2.8 | 11.0 | 6.0 | `rect` | `true` | USB-IF USB Type-C Spec 2.3 receptacle |
+| 17 | `sata` | 13.5 | 5.5 | 12.2 × 4.5 | 15.0 | 8.0 | `rect` | `true` | Serial ATA Rev 3.5a (eSATA / 7-pin) |
+| 18 | `mini-sas` | 13.6 | 10.5 | 13.6 × 10.5 | 15.0 | 12.5 | `rect` | `true` | SFF-8088 / SFF-8644 (External Mini-SAS HD) |
+| 19 | `c8` | 20.5 | 12.5 | 18.0 × 10.0 | 22.0 | 14.5 | `rect` | `true` | IEC 60320-1 Sheet C8 (2-pole figure-8 inlet) |
+| 20 | `c13` | 27.5 | 19.8 | 24.5 × 17.5 | 30.0 | 22.0 | `rect` | `true` | IEC 60320-1 Sheet C13 (10A/15A snap-in outlet) |
+| 21 | `c14` | 27.0 | 19.8 | 24.5 × 17.5 | 29.0 | 22.0 | `rect` | `true` | IEC 60320-1 Sheet C14 (10A/15A snap-in inlet) |
+| 22 | `c19` | 33.0 | 25.0 | 30.0 × 22.0 | 35.0 | 27.0 | `rect` | `true` | IEC 60320-1 Sheet C19 (16A/20A snap-in outlet) |
+| 23 | `c20` | 33.0 | 24.5 | 30.0 × 22.0 | 35.0 | 26.5 | `rect` | `true` | IEC 60320-1 Sheet C20 (16A/20A snap-in inlet) |
+| 24 | `nema-5-15` | 27.5 | 27.5 | 24.4 × 24.4 | 30.0 | 30.0 | `rect` | `true` | ANSI/NEMA WD 6 (15A 125V 5-15R receptacle) |
+| 25 | `nema-5-20` | 27.5 | 27.5 | 24.4 × 24.4 | 30.0 | 30.0 | `rect` | `true` | ANSI/NEMA WD 6 (20A 125V 5-20R receptacle) |
+| 26 | `nema-l5-30` | 40.0 | 40.0 | Ø38.1 | 42.0 | 42.0 | `circle` | `true` | ANSI/NEMA WD 6 (30A 125V locking L5-30) |
+| 27 | `usp-rps` | 24.0 | 12.0 | 21.5 × 10.0 | 26.0 | 14.0 | `rect` | `true` | Ubiquiti SmartPower RPS DC receptacle |
+| 28 | `dc-barrel` | 11.0 | 11.0 | Ø8.0 | 13.0 | 13.0 | `circle` | `false` | IEC 60130-10 Type A (5.5×2.1 / 5.5×2.5 mm) |
+| 29 | `dc-terminal` | 16.0 | 12.0 | 14.0 × 10.5 | 18.0 | 14.0 | `rect` | `true` | IEC 60947-7-1 (2-pin 5.08 mm screw terminal) |
+| 30 | `sma` | 9.5 | 9.5 | Ø6.5 | 11.0 | 11.0 | `circle` | `false` | MIL-STD-348 / IEC 60169-15 (SMA bulkhead jack) |
+| 31 | `bnc` | 14.5 | 14.5 | Ø12.8 | 16.0 | 16.0 | `circle` | `false` | IEC 60169-8 / MIL-C-39012 (75Ω/50Ω BNC) |
+| 32 | `micro-bnc` | 7.5 | 7.5 | Ø6.4 | 8.5 | 8.5 | `circle` | `false` | Amphenol HD-BNC / Micro-BNC (12G-SDI) |
+| 33 | `din-1-0-2-3` | 7.8 | 7.8 | Ø6.5 | 9.0 | 9.0 | `circle` | `false` | DIN 47297 / IEC 61169-29 (DIN 1.0/2.3 coax) |
+| 34 | `db9` | 30.8 | 12.55 | 20.5 × 11.4 | 32.0 | 14.5 | `d-sub` | `true` | DIN 41652 / IEC 60807-2 / MIL-DTL-24308 DE-9 |
+| 35 | `db25` | 53.05 | 12.55 | 41.3 × 11.4 | 55.0 | 14.5 | `d-sub` | `true` | DIN 41652 / IEC 60807-2 / AES59-2012 DB-25 |
+| 36 | `smpte-311m` | 34.0 | 34.0 | Ø22.2 | 36.0 | 36.0 | `flange` | `true` | SMPTE ST 304M / ARIB BTA S-1005B (LEMO 3K.93C) |
+| 37 | `opticalcon` | 26.0 | 31.0 | Ø24.0 | 27.0 | 32.0 | `flange` | `true` | Neutrik opticalCON D-series (NO2/NO4FDW-A) |
+| 38 | `xlr-3` | 26.0 | 31.0 | Ø24.0 | 27.0 | 32.0 | `flange` | `true` | IEC 61076-2-103 / AES14 / Neutrik D-series |
+| 39 | `xlr-4` | 26.0 | 31.0 | Ø24.0 | 27.0 | 32.0 | `flange` | `true` | IEC 61076-2-103 / Neutrik D-series 4-pin |
+| 40 | `xlr-5` | 26.0 | 31.0 | Ø24.0 | 27.0 | 32.0 | `flange` | `true` | IEC 61076-2-103 / ANSI E1.11 DMX512-A / D-series |
+| 41 | `trs` | 15.8 | 15.8 | Ø11.2 | 17.5 | 17.5 | `circle` | `false` | EIA RS-453 / IEC 60603-11 (1/4" / 6.35 mm TRS) |
+| 42 | `trs-3-5` | 8.0 | 8.0 | Ø6.0 | 10.0 | 10.0 | `circle` | `false` | IEC 60603-11 (3.5 mm miniature TRS jack) |
+| 43 | `ts` | 15.8 | 15.8 | Ø11.2 | 17.5 | 17.5 | `circle` | `false` | EIA RS-453 / IEC 60603-11 (1/4" / 6.35 mm TS) |
+| 44 | `rca` | 11.0 | 11.0 | Ø8.5 | 13.0 | 13.0 | `circle` | `false` | IEC 60268-11 / EIAJ RC-5231A (RCA/phono) |
+| 45 | `speakon` | 26.0 | 31.0 | Ø24.0 | 27.0 | 32.0 | `flange` | `true` | IEC 61984 / Neutrik speakON D-series (NL4MP) |
+| 46 | `phoenix` | 15.2 | 9.2 | 13.5 × 8.0 | 16.5 | 11.0 | `rect` | `true` | IEC 61984 / Phoenix Contact 3-pin Euroblock |
+| 47 | `ethercon` | 26.0 | 31.0 | Ø24.0 | 27.0 | 32.0 | `flange` | `true` | Neutrik etherCON D-series (NE8FDP) |
+| 48 | `powercon-20a` | 26.0 | 31.0 | Ø24.0 | 27.0 | 32.0 | `flange` | `true` | IEC 61984 / Neutrik powerCON 20A D-series |
+| 49 | `powercon-true1` | 26.0 | 31.0 | Ø24.0 | 27.0 | 32.0 | `flange` | `true` | IEC 60320-1 / EN 60320-1 / powerCON TRUE1 |
+| 50 | `other` | 10.0 | 8.0 | 9.0 × 7.0 | 11.0 | 9.0 | `rect` | `true` | Generic / vendor-specific fallback receptacle |
+
+#### Port Orientation (`rotationDeg`) & Physical Validation
+
+- **`rotationDeg` (`0 | 90 | 180 | 270`, YAML alias `rotation_deg`)**: Optional clockwise orientation on `devices[].ports[]`, `cards[].ports[]`, `modules[].ports[]`, `shelfItems[].ports[]`, and `hardware[].ports[]`. At `90°` or `270°`, `getPortEffectiveDimensions(connector, rotationDeg)` swaps `widthMm`/`heightMm` and `minPitchXMm`/`minPitchYMm` (used automatically for vertical PCIe brackets, `keystone-hdmi`, and narrow 0U PDU strips). At `180°`, connectors render inverted (e.g. belly-to-belly bottom-row RJ45/SFP jacks). Non-quadrant values fail parsing with `INVALID_PORT_ROTATION`.
+- **`PORT_OVERLAP`**: Emitted when two ports on the same device face overlap their `PORT_STANDARDS` physical envelopes (`warning` by default; `error` when port centers coincide within `< 1 mm`).
+- **`PORT_OUT_OF_BOUNDS`**: Emitted (`warning`) when a port's physical envelope extends outside its host clear opening (`[15.875, 466.725] mm` for full-width 19" devices), sub-width body, module bay, PCIe bracket, shelf item, or 0U PDU chassis.
+
+#### Library Export Contract (`@rack-design/core/port-standards` & `ports.json`)
+
+Downstream hardware libraries (such as `rack-design-library`) and custom tooling can consume the exact same physical port specification via TypeScript subpath exports or the deterministic JSON artifact:
+
+- **TypeScript subpath**: `import { PORT_STANDARDS, getPortStandard, getPortEffectiveDimensions } from "@rack-design/core/port-standards"` (also re-exported from `@rack-design/core`, alongside `renderStandardPortSvg(options)` for standalone mm-scale SVG connector primitives).
+- **Machine-readable JSON**: `packages/core/standards/ports.json` (published via package export `@rack-design/core/standards/ports.json`), containing `{ schemaVersion: "2.0.0", unit: "mm", connectors: { ... } }` generated deterministically during `make build` and parity-tested against `PORT_STANDARDS`.
+- **Faceplate decorations around standard ports**: Device chassis frames, vents, silkscreen labels, status LEDs, port-group borders, drive bays, and BYO raster faceplates (`imageHref` / `rearImageHref`) remain fully decoupled and render in layers **underneath** standard port SVG groups (`<g data-port-id="...">`). Transparent port hit targets always match `getPortEffectiveDimensions(connector, rotationDeg)` so decorations stay crisp outside the exact physical port footprint without ever shrinking or rescaling ports.
 
 ## Cable Lengths, Service Loops, Slack & External Runs
 
@@ -531,6 +614,9 @@ The router validates every cable automatically and surfaces diagnostics in both 
 | `INVALID_HARDWARE_SIZE` | `error` | Hardware `heightMm`, `widthMm`, or `depthMm` is non-positive or exceeds `2500 mm` |
 | `MAX_HARDWARE_PORTS_EXCEEDED` | `error` | 0U PDU declares more than `64` inline ports |
 | `INVALID_PORT_DIRECTION` | `error` | Port `direction` is not one of `input`, `output`, or `bidirectional` |
+| `INVALID_PORT_ROTATION` | `error` | Port `rotationDeg` is not one of `0`, `90`, `180`, or `270` |
+| `PORT_OVERLAP` | `warning` / `error` | Two ports on the same device face overlap their `PORT_STANDARDS` physical envelopes (`error` when centers coincide `< 1 mm`, `warning` otherwise) |
+| `PORT_OUT_OF_BOUNDS` | `warning` | A port's physical `PORT_STANDARDS` envelope extends outside its host chassis clear opening, sub-width body, module bay, PCIe bracket, shelf item, or 0U PDU body |
 | `INVALID_MODULE_BAY_KIND` | `error` | Module bay `bayKind` is not one of `interface`, `psu`, `fan`, or `storage` |
 | `INVALID_MODULE_BAY_RANGE` | `error` | Malformed bay range syntax, reversed bounds, both `bay` and `bays` specified, or range combined with `baySpan > 1` |
 | `MAX_INSTALLED_MODULES_EXCEEDED` | `error` | Total installed modules (after range expansion) exceeds the per-device cap (`48`) |
@@ -644,14 +730,18 @@ cables:
 | `generic-switch-8p-halfwidth` | Device (1U, `210 mm`) | 8x RJ45 1G; two fit side-by-side in 1U with `mountKit: rack-ears` or `shelf` |
 | `generic-1u-module-tray-4bay` | Carrier Tray (1U) | 4 bays (`bay-1`..`bay-4`, `108 mm` each), accepts `compact-kvm` and `mini-module` |
 | `generic-keystone-patch-panel-24` | Keystone Panel (1U) | 24 dual-face (`face: "both"`) keystone bays (`ks-1`..`ks-24`, `15 × 22 mm` each) |
+| `generic-dseries-panel-16` | D-Series Panel (1U) | 16 dual-face (`face: "both"`) Neutrik D-series bays (`d-1`..`d-16`, `26 × 31 mm` each, `27.5 mm` pitch, `formFactor: "d-series"`) |
 | `ubiquiti-uacc-rack-panel-patch-blank-24` | Keystone Panel (1U) | Ubiquiti 24-Port Blank Keystone Patch Panel (`ks-1`..`ks-24`, `face: "both"`) |
 | `keystone-cat6-rj45` | Module (`15 × 22 mm`) | `formFactor: keystone`; dual-face RJ45 `front` & `rear` (1 Gbps, 90W PoE++) |
 | `keystone-cat6a-rj45` | Module (`15 × 22 mm`) | `formFactor: keystone`; dual-face RJ45 `front` & `rear` (10 Gbps, 90W PoE++) |
 | `keystone-blank` | Module (`15 × 22 mm`) | `formFactor: keystone`; blank dust cover insert (0 ports) |
 | `keystone-bnc-sdi` | Module (`15 × 22 mm`) | `formFactor: keystone`; dual-face 75Ω `12g-sdi` BNC coupler (`front` & `rear`) |
-| `keystone-xlr-3` | Module (`15 × 22 mm`) | `formFactor: keystone`; dual-face balanced 3-pin XLR pass-through (`front` & `rear`) |
-| `keystone-hdmi` | Module (`15 × 22 mm`) | `formFactor: keystone`; dual-face HDMI 2.1 (48 Gbps) pass-through (`front` & `rear`) |
-| `keystone-ethercon` | Module (`15 × 22 mm`) | `formFactor: keystone`; dual-face shielded Cat6A etherCON (10G, 90W PoE++) pass-through (`front` & `rear`) |
+| `keystone-hdmi` | Module (`15 × 22 mm`) | `formFactor: keystone`; dual-face HDMI 2.1 (48 Gbps) pass-through rotated `90°` (`5.5 × 15.0 mm`, `front` & `rear`) |
+| `dseries-xlr-3` | Module (`26 × 31 mm`) | `formFactor: d-series`; dual-face balanced 3-pin XLR pass-through (`front` & `rear`) |
+| `dseries-ethercon` | Module (`26 × 31 mm`) | `formFactor: d-series`; dual-face shielded Cat6A etherCON (10G, 90W PoE++) pass-through (`front` & `rear`) |
+| `dseries-speakon` | Module (`26 × 31 mm`) | `formFactor: d-series`; dual-face Neutrik speakON speaker-level pass-through (`front` & `rear`) |
+| `dseries-powercon-20a` | Module (`26 × 31 mm`) | `formFactor: d-series`; dual-face locking 20A AC powerCON pass-through (`front` & `rear`) |
+| `dseries-blank` | Module (`26 × 31 mm`) | `formFactor: d-series`; blank D-series dust cover plate (0 ports) |
 | `generic-mini-kvm` | Module (`100 mm`) | `formFactor: compact-kvm`; ports `hdmi0`, `usb0` (USB-C), `eth0` (RJ45) |
 | `generic-mini-compute` | Module (`100 mm`) | `formFactor: mini-module`; ports `eth0` (2.5G RJ45), `hdmi0`, `usb0` (USB-A) |
 | `generic-router-1u` | Device (1U) | 2x WAN SFP+, 8x LAN RJ45, 2x SFP+, console, dual C14 PSUs |
@@ -736,13 +826,15 @@ cables:
 
 | Field | YAML Alias | Type | Description |
 | :--- | :--- | :--- | :--- |
-| `slug` | — | `string` | Optional built-in or registered `ZeroUPduCatalogSpec` slug (e.g. `generic-pdu-0u-24p`) |
+| `slug` | — | `string` | Optional built-in or registered `ZeroUPduCatalogSpec` slug (e.g. `generic-pdu-0u-24p`, `generic-pdu-0u-8p`) |
 | `heightMm` / `widthMm` / `depthMm` | `height_mm` / `width_mm` / `depth_mm` | `number` | Optional chassis dimensions in millimeters (`<= 2500`); clamped proportionally to the rack height and side channel when needed |
 | `imageHref` | `image_href`, `image` | `string` | Optional validated raster faceplate image (`.png`, `.jpg`, `.jpeg`, `.webp`; `https:` requires `allowHttpsImages`) |
 | `power` | — | `DevicePowerSpec` | Optional PDU electrical/thermal rating (included in tooltips and `computeRackPowerSummary()`) |
 | `ports` | — | `PortCoord[]` | Up to `64` cableable ports (`dxMm`/`dyMm` or `nx`/`ny` relative to PDU top-left; inline entries override catalog ports by `portId`) |
 
-**Built-in 0U PDU**: `generic-pdu-0u-24p` (`1485 × 55 × 56 mm`, `2880W` / `120V` / `24A`, `1x nema-l5-30` `inlet` + `24x nema-5-15` switched `out1`–`out24` across `Bank A` and `Bank B` on `face: rear`).
+**Built-in 0U PDUs**:
+- `generic-pdu-0u-24p` (`1485 × 55 × 56 mm`, `2880W` / `120V` / `24A`, `1x nema-l5-30` `inlet` + `24x nema-5-15` switched `out1`–`out24` across `Bank A` and `Bank B` on `face: rear` — sized for 36U/42U racks).
+- `generic-pdu-0u-8p` (`460 × 55 × 56 mm`, `1800W` / `120V` / `15A`, `1x c14` `inlet` + `8x nema-5-15` switched `out1`–`out8` across `Bank A` and `Bank B` at `46 mm` pitch on `face: rear` — compact 12U rack fit with zero port overlap).
 
 ```yaml
 hardware:

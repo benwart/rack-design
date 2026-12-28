@@ -7,7 +7,7 @@ This page demonstrates Rack Design's live validation diagnostics — including T
 Narrow 600 mm cabinets have limited side channel width. When several thick shielded Cat6A cables share a small vertical duct (`areaMm2: 120`), the router flags both **TIA-569 >40% fill warnings** and **bend-radius violation warnings** in the `diagnostics` SVG layer and the diagnostics panel below the diagram.
 
 ```rack
-schemaVersion: "1.1.0"
+schemaVersion: "2.0.0"
 name: Compact 600mm Rack (Fill & Bend-Radius Warning Demo)
 model: generic-open-cabinet
 uTotal: 8
@@ -72,7 +72,7 @@ cables:
 Plugging incompatible cable types into ports without a valid adapter — such as an AC power cord (`power-ac`) into an `rj45` Ethernet port, or an `hdmi` cable into a `usb-c` port — emits `PORT_CABLE_INCOMPATIBLE` error diagnostics in both the SVG `diagnostics` layer and the panel below.
 
 ```rack
-schemaVersion: "1.1.0"
+schemaVersion: "2.0.0"
 name: Connector Compatibility Error Demo
 model: generic-open-cabinet
 uTotal: 6
@@ -138,7 +138,7 @@ cables:
 Installing a full-height 2-slot GPU into a 1U low-profile slot (`PCIE_HEIGHT_INCOMPATIBLE`, `PCIE_WIDTH_OVERFLOW`), colliding a second card with a 2-slot GPU (`PCIE_SLOT_COLLISION`), and placing a 3.5" HDD or NVMe SSD into a 2.5" SATA-only bay (`DRIVE_FORM_FACTOR_INCOMPATIBLE`, `DRIVE_INTERFACE_INCOMPATIBLE`, `DRIVE_SPEED_MISMATCH`) surface actionable diagnostics automatically.
 
 ```rack
-schemaVersion: "1.1.0"
+schemaVersion: "2.0.0"
 name: Slot & Drive Validation Error Demo
 model: generic-open-cabinet
 uTotal: 6
@@ -190,7 +190,7 @@ devices:
 Exceeding the 19" clear opening (`DEVICE_WIDTH_OVERFLOW`), placing a second switch next to a full-width `extended-ear` kit (`DEVICE_HORIZONTAL_COLLISION`), mounting a sub-width switch without a `mountKit` (`DEVICE_UNSUPPORTED_MOUNT`), and installing incompatible, oversized, or colliding modules (`MODULE_FORM_FACTOR_INCOMPATIBLE`, `MODULE_SIZE_OVERFLOW`, `MODULE_BAY_COLLISION`) surface diagnostics automatically.
 
 ```rack
-schemaVersion: "1.1.0"
+schemaVersion: "2.0.0"
 name: Sub-Width & Carrier Tray Error Demo
 model: generic-open-cabinet
 uTotal: 6
@@ -255,7 +255,7 @@ devices:
 Placing a `50 mm` tall mini desktop on a 1U shelf with only `41.45 mm` usable clearance (`SHELF_HEIGHT_OVERFLOW`), overlapping two items horizontally on the same shelf (`SHELF_ITEM_COLLISION`), and mounting another rack device inside a shelf's reserved upper `clearanceU` headroom (`SHELF_CLEARANCE_COLLISION`) surface actionable error diagnostics automatically.
 
 ```rack
-schemaVersion: "1.1.0"
+schemaVersion: "2.0.0"
 name: Rack Shelf Validation Errors
 model: generic-open-cabinet
 uTotal: 6
@@ -311,7 +311,7 @@ devices:
 Mounting a `740 mm` deep 2U server inside an `800 mm` open cabinet (`usableDepthMm: 720`) triggers `DEVICE_DEPTH_EXCEEDS_RACK`, while a `710 mm` deep 1U server fits physically but overflows usable depth once rear cable boot clearance is added (`CABLE_DEPTH_CLEARANCE_EXCEEDED`). Both diagnostics render directly on the `4-wide` side elevations.
 
 ```rack
-schemaVersion: "1.1.0"
+schemaVersion: "2.0.0"
 name: Depth Validation Errors (4-Wide)
 model: generic-open-cabinet
 uTotal: 6
@@ -370,7 +370,7 @@ cables:
 Wiring Pro-AV production equipment with mismatched impedances, under-rated SDI coax, microphone cable on DMX512, unshielded UTP on AES50, +48V phantom power into unbalanced/AES3 endpoints, or speaker-level outputs into line inputs triggers domain-specific AV diagnostics (`SIGNAL_LEVEL_MISMATCH`, `IMPEDANCE_MISMATCH`, `SDI_STANDARD_MISMATCH`, `DMX_MIC_CABLE_MISMATCH`, `PHANTOM_POWER_HAZARD`, `AES50_UNSHIELDED_WARNING`, and `BALANCED_UNBALANCED_MISMATCH`).
 
 ```rack
-schemaVersion: "1.1.0"
+schemaVersion: "2.0.0"
 name: Pro-AV Signal & Cabling Hazards Demo
 model: generic-open-cabinet
 uTotal: 10
@@ -480,7 +480,7 @@ cables:
 Explicit cable lengths that fall short of the routed path (`CABLE_LENGTH_TOO_SHORT`), leave insufficient connector-replacement service loop (`SERVICE_LOOP_INSUFFICIENT`), create unmanaged excess slack without velcro or spool hardware (`EXCESS_SLACK_UNMANAGED`, `MISSING_VELCRO_SUPPORT`), exceed rated run distance (`CABLE_DISTANCE_EXCEEDED`), or route sensitive copper/fiber through a `zip-tie` corridor (`ZIP_TIE_ON_SENSITIVE_CABLE`) are caught automatically.
 
 ```rack
-schemaVersion: "1.1.0"
+schemaVersion: "2.0.0"
 name: Cable Length, Service Loop, Slack & Distance Violations Demo
 model: generic-open-cabinet
 uTotal: 8
@@ -541,4 +541,59 @@ cables:
     lengthMode: custom
     termination: field
     label: 125m Cat6A (>100m Max)
+```
+
+## Unsupported Schema Major Version (`UNSUPPORTED_SCHEMA_MAJOR`)
+
+In `v2.0.0`, explicit `1.x` documents (`schemaVersion: "1.0.0"` or `"1.1.0"`) are rejected at parse time with `UNSUPPORTED_SCHEMA_MAJOR` and a migration hint pointing to `2.0.0` and the archived `v1.1.0` reference.
+
+```rack
+schemaVersion: "1.1.0"
+name: Legacy v1.1.0 Schema Rejection Demo
+uTotal: 4
+widthMm: 800
+devices:
+  - id: sw-legacy
+    name: Legacy Switch
+    slug: generic-switch-24p-poe
+    uStart: 4
+    uHeight: 1
+    face: front
+```
+
+## Physical Port Overlap & Out-of-Bounds Warnings (`PORT_OVERLAP`, `PORT_OUT_OF_BOUNDS`)
+
+All 50 port connectors are validated against their real-world mechanical envelopes in `PORT_STANDARDS` (accounting for `rotationDeg`). Placing two `xlr-3` receptacles (`26.0 × 31.0 mm`) closer than `26.0 mm` center-to-center emits `PORT_OVERLAP`, and placing a port outside the `19"` clear opening (`[15.875, 466.725] mm`) emits `PORT_OUT_OF_BOUNDS`.
+
+```rack
+schemaVersion: "2.0.0"
+name: Physical Port Overlap & Out-of-Bounds Demo
+model: generic-open-cabinet
+uTotal: 4
+widthMm: 800
+devices:
+  - id: diag-ports-1u
+    name: Custom 1U Panel (Port Geometry Warnings)
+    uStart: 4
+    uHeight: 1
+    face: front
+    ports:
+      - portId: xlr-a
+        face: front
+        connector: xlr-3
+        category: audio
+        dxMm: 100
+        dyMm: 22.2
+      - portId: xlr-b
+        face: front
+        connector: xlr-3
+        category: audio
+        dxMm: 112
+        dyMm: 22.2
+      - portId: edge-rj45
+        face: front
+        connector: rj45
+        category: data
+        dxMm: 470
+        dyMm: 22.2
 ```
