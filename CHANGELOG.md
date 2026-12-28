@@ -1,3 +1,13 @@
+## [2.1.0](https://github.com/benwart/rack-design/compare/v2.0.0...v2.1.0) (2026-12-28)
+
+### Features
+
+* **router,render:** implement BICSI/TIA-569 bundle-aware cable ties and rail/bar anchors ([46c7273](https://github.com/benwart/rack-design/commit/46c7273ae918d8645e61d35fd9852f34acb54b75834a430f5c4d0cbb5dd62882))
+
+### Bug Fixes
+
+* **router,render:** deduplicate lacing-bar tie bands, bound tie attributes, and add finite guards ([c06e7a8](https://github.com/benwart/rack-design/commit/c06e7a8a2b0c8a7f23e096ffeb5f7ce82fb2f491ebc803bbc94e5edac4b67f06))
+
 ## [2.0.0](https://github.com/benwart/rack-design/compare/v1.17.0...v2.0.0) (2026-12-28)
 
 ### ⚠ BREAKING CHANGES
