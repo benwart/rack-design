@@ -40,13 +40,17 @@ const CONNECTOR_LABELS: Readonly<Record<PortConnector, string>> = {
   "dc-terminal": "DC Terminal",
   sma: "SMA",
   bnc: "BNC",
+  "micro-bnc": "Micro-BNC",
+  "din-1-0-2-3": "DIN 1.0/2.3",
   db9: "DB9",
   displayport: "DisplayPort",
   "smpte-311m": "SMPTE 311M",
   opticalcon: "opticalCON",
   "xlr-3": "XLR-3",
+  "xlr-4": "XLR-4",
   "xlr-5": "XLR-5",
   trs: '1/4" TRS',
+  "trs-3-5": "3.5mm TRS",
   ts: '1/4" TS',
   rca: "RCA",
   speakon: "speakON",
@@ -79,6 +83,8 @@ const AV_PROTOCOL_LABELS: Readonly<Record<NonNullable<ResolvedPort["avProtocol"]
   artnet: "Art-Net",
   sdi: "SDI",
   dmx: "DMX",
+  "smpte-2110": "SMPTE 2110",
+  madi: "MADI",
 };
 
 export function formatPortSpecs(port: ResolvedPort): string | undefined {

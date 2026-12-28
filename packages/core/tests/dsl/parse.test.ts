@@ -1527,3 +1527,195 @@ cables:
     expect(parseCableLengthMm(`${"1".repeat(100)}m`)).toBeUndefined();
   });
 });
+
+describe("Issues #13, #14, #15 DSL parsing (M.2 cards, 32-port caps, Pro-AV connectors/protocols/cables)", () => {
+  it("parses M.2 formFactor slots/cards without height, requires height for pcie, and rejects invalid formFactor", () => {
+    const valid = parseRackYaml(`
+uTotal: 4
+widthMm: 800
+devices:
+  - id: srv-1
+    uStart: 1
+    uHeight: 1
+    pcieSlots:
+      - id: m2-1
+        formFactor: m.2
+      - id: m2-2
+        form_factor: m.2
+      - id: pcie-1
+        formFactor: pcie
+        height: low-profile
+    cards:
+      - slot: m2-1
+        name: Capture M.2
+        form_factor: m.2
+`);
+    expect(valid.ok).toBe(true);
+    expect(valid.spec?.devices[0]?.pcieSlots?.[0]?.formFactor).toBe("m.2");
+    expect(valid.spec?.devices[0]?.pcieSlots?.[0]?.height).toBeUndefined();
+    expect(valid.spec?.devices[0]?.pcieSlots?.[1]?.formFactor).toBe("m.2");
+    expect(valid.spec?.devices[0]?.cards?.[0]?.formFactor).toBe("m.2");
+
+    const invalid = parseRackYaml(`
+uTotal: 4
+widthMm: 800
+devices:
+  - id: srv-1
+    uStart: 1
+    uHeight: 1
+    pcieSlots:
+      - id: pcie-no-height
+        formFactor: pcie
+      - id: bad-ff
+        formFactor: mxm
+        height: low-profile
+    cards:
+      - slot: bad-ff
+        formFactor: agp
+`);
+    expect(invalid.ok).toBe(false);
+    const codes = invalid.diagnostics.map((d) => d.code);
+    expect(codes).toContain("MISSING_FIELD");
+    expect(codes.filter((c) => c === "INVALID_CARD_FORM_FACTOR")).toHaveLength(2);
+  });
+
+  it("allows up to 32 ports on modules and shelf items and rejects 33", () => {
+    const ports32 = Array.from(
+      { length: 32 },
+      (_, i) =>
+        `          - portId: p${i + 1}\n            face: front\n            connector: micro-bnc`,
+    ).join("\n");
+    const ports33 = `${ports32}\n          - portId: p33\n            face: front\n            connector: micro-bnc`;
+
+    const okRes = parseRackYaml(`
+uTotal: 4
+widthMm: 800
+devices:
+  - id: chassis-1
+    uStart: 3
+    uHeight: 1
+    moduleBays:
+      - id: bay-1
+        widthMm: 200
+    modules:
+      - bay: bay-1
+        ports:
+${ports32}
+  - id: shelf-1
+    uStart: 1
+    uHeight: 1
+    shelf: {}
+    shelfItems:
+      - id: item-1
+        widthMm: 200
+        heightMm: 40
+        ports:
+${ports32}
+`);
+    expect(okRes.ok).toBe(true);
+    expect(okRes.spec?.devices[0]?.modules?.[0]?.ports).toHaveLength(32);
+    expect(okRes.spec?.devices[1]?.shelfItems?.[0]?.ports).toHaveLength(32);
+
+    const overflowRes = parseRackYaml(`
+uTotal: 4
+widthMm: 800
+devices:
+  - id: chassis-1
+    uStart: 3
+    uHeight: 1
+    moduleBays:
+      - id: bay-1
+        widthMm: 200
+    modules:
+      - bay: bay-1
+        ports:
+${ports33}
+  - id: shelf-1
+    uStart: 1
+    uHeight: 1
+    shelf: {}
+    shelfItems:
+      - id: item-1
+        widthMm: 200
+        heightMm: 40
+        ports:
+${ports33}
+`);
+    expect(overflowRes.ok).toBe(false);
+    const codes = overflowRes.diagnostics.map((d) => d.code);
+    expect(codes).toContain("MAX_MODULE_PORTS_EXCEEDED");
+    expect(codes).toContain("MAX_SHELF_ITEM_PORTS_EXCEEDED");
+  });
+
+  it("parses xlr-4, micro-bnc, din-1-0-2-3, trs-3-5 connectors, smpte-2110/madi protocols, and serial-rs422/gpi-tally-db25 cables", () => {
+    const res = parseRackYaml(`
+uTotal: 4
+widthMm: 800
+devices:
+  - id: av-1
+    uStart: 3
+    uHeight: 1
+    ports:
+      - portId: dc
+        face: rear
+        connector: xlr-4
+        category: power
+      - portId: mbnc
+        face: rear
+        connector: micro-bnc
+        category: video
+        avProtocol: smpte-2110
+      - portId: din
+        face: rear
+        connector: din-1-0-2-3
+        category: audio
+        avProtocol: madi
+      - portId: mini
+        face: front
+        connector: trs-3-5
+        category: audio
+      - portId: ctrl
+        face: rear
+        connector: db9
+        category: data
+      - portId: gpi
+        face: rear
+        connector: db25
+        category: data
+  - id: av-2
+    uStart: 1
+    uHeight: 1
+    ports:
+      - portId: ctrl
+        face: rear
+        connector: rj45
+        category: data
+      - portId: gpi
+        face: rear
+        connector: db25
+        category: data
+cables:
+  - id: c-422
+    type: serial-rs422
+    from: av-1:ctrl
+    to: av-2:ctrl
+  - id: c-gpi
+    type: gpi-tally-db25
+    from: av-1:gpi
+    to: av-2:gpi
+`);
+    expect(res.ok).toBe(true);
+    expect(res.diagnostics).toEqual([]);
+    expect(res.spec?.devices[0]?.ports?.map((p) => p.connector)).toEqual([
+      "xlr-4",
+      "micro-bnc",
+      "din-1-0-2-3",
+      "trs-3-5",
+      "db9",
+      "db25",
+    ]);
+    expect(res.spec?.devices[0]?.ports?.[1]?.avProtocol).toBe("smpte-2110");
+    expect(res.spec?.devices[0]?.ports?.[2]?.avProtocol).toBe("madi");
+    expect(res.spec?.cables.map((c) => c.type)).toEqual(["serial-rs422", "gpi-tally-db25"]);
+  });
+});

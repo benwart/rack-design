@@ -17,7 +17,7 @@ export interface ValidateCableCompatibilityOptions {
 }
 
 export const CONNECTOR_COMPATIBLE_CABLES: Readonly<Record<PortConnector, readonly CableType[]>> = {
-  rj45: ["cat6", "cat6a-utp", "cat6a-shielded", "cat6-slim", "serial-rs232"],
+  rj45: ["cat6", "cat6a-utp", "cat6a-shielded", "cat6-slim", "serial-rs232", "serial-rs422"],
   sfp: ["fiber-om3-om4", "fiber-os2", "dac-twinax"],
   "sfp+": ["fiber-om3-om4", "fiber-os2", "dac-twinax"],
   sfp28: ["fiber-om3-om4", "fiber-os2", "dac-twinax"],
@@ -46,18 +46,22 @@ export const CONNECTOR_COMPATIBLE_CABLES: Readonly<Record<PortConnector, readonl
   "dc-terminal": ["power-dc"],
   sma: ["coax"],
   bnc: ["coax", "sdi-3g", "sdi-12g", "sync-coax"],
-  db9: ["serial-rs232", "usb"],
+  "micro-bnc": ["coax", "sdi-3g", "sdi-12g", "sync-coax"],
+  "din-1-0-2-3": ["coax", "sdi-3g", "sdi-12g", "sync-coax"],
+  db9: ["serial-rs232", "serial-rs422", "usb"],
   console: ["cat6", "cat6-slim", "usb", "serial-rs232"],
   displayport: ["displayport"],
   "smpte-311m": ["smpte-fiber"],
   opticalcon: ["smpte-fiber", "fiber-om3-om4", "fiber-os2"],
   "xlr-3": ["audio-xlr", "audio-aes-ebu", "dmx"],
-  "xlr-5": ["dmx"],
+  "xlr-4": ["power-dc"],
+  "xlr-5": ["dmx", "audio-xlr"],
   trs: ["audio-trs", "audio-unbalanced"],
+  "trs-3-5": ["audio-trs", "audio-unbalanced"],
   ts: ["audio-unbalanced"],
   rca: ["audio-unbalanced"],
   speakon: ["audio-speaker"],
-  db25: ["audio-snake-db25", "audio-aes-ebu"],
+  db25: ["audio-snake-db25", "audio-aes-ebu", "gpi-tally-db25"],
   phoenix: ["audio-install"],
   ethercon: ["cat6", "cat6a-utp", "cat6a-shielded"],
   "powercon-20a": ["power-ac"],
@@ -195,7 +199,9 @@ function validateEndCompatibility(
         effectiveCableCategory === "data")) ||
     (effectiveCableCategory === "av" && (port.category === "video" || port.category === "audio"));
   const isBncCoaxCrossCategory =
-    port.connector === "bnc" &&
+    (port.connector === "bnc" ||
+      port.connector === "micro-bnc" ||
+      port.connector === "din-1-0-2-3") &&
     (effectiveType === "coax" ||
       effectiveType === "sdi-3g" ||
       effectiveType === "sdi-12g" ||
@@ -687,8 +693,11 @@ function validateAvSignalsAndDistance(
       (p) =>
         p.signalLevel === "dmx" ||
         p.avProtocol === "dmx" ||
-        p.connector === "xlr-5" ||
-        p.impedanceOhms === 120,
+        p.impedanceOhms === 120 ||
+        (p.connector === "xlr-5" &&
+          p.category !== "audio" &&
+          p.signalLevel !== "mic" &&
+          p.signalLevel !== "line"),
     );
     if (dmxPort) {
       diagnostics.push(

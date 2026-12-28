@@ -1,11 +1,15 @@
 import {
   CLEAR_OPENING_MM,
+  M2_2280_LENGTH_MM,
+  M2_2280_WIDTH_MM,
+  M2_SLOT_PITCH_MM,
   PANEL_WIDTH_MM,
   PCIE_BRACKET_THICKNESS_MM,
   PCIE_SLOT_PITCH_MM,
 } from "../standards.js";
 import type {
   AddInCardSpec,
+  CardFormFactor,
   DeviceMetadata,
   DevicePlacement,
   InstalledCardSpec,
@@ -44,7 +48,8 @@ export interface ResolvedInstalledCard {
   readonly slotGeometry: PcieSlotGeometry;
   readonly occupiedSlotIds: readonly string[];
   readonly name: string;
-  readonly height: PcieBracketHeight;
+  readonly formFactor: CardFormFactor;
+  readonly height?: PcieBracketHeight;
   readonly slotWidth: PcieSlotWidth;
   readonly lanes?: number;
   readonly pcieGen?: number;
@@ -80,14 +85,25 @@ export function computePcieSlotGeometries(params: {
       continue;
     }
     const face: ViewFace = slot.face ?? "rear";
-    const bracketLen = bracketRenderLengthMm(slot.height);
+    const formFactor: CardFormFactor = slot.formFactor ?? "pcie";
+    const isM2 = formFactor === "m.2";
+    const cardLen = isM2 ? M2_2280_LENGTH_MM : bracketRenderLengthMm(slot.height ?? "low-profile");
+    const slotThickness = isM2 ? M2_2280_WIDTH_MM : PCIE_BRACKET_THICKNESS_MM;
+    const slotPitch = isM2 ? M2_SLOT_PITCH_MM : PCIE_SLOT_PITCH_MM;
     const orientation: PcieSlotOrientation =
-      slot.orientation ?? (params.deviceHeightMm >= bracketLen + 6 ? "vertical" : "horizontal");
+      slot.orientation ??
+      (isM2
+        ? params.deviceHeightMm >= 86
+          ? "vertical"
+          : "horizontal"
+        : params.deviceHeightMm >= cardLen + 6
+          ? "vertical"
+          : "horizontal");
 
-    const widthMm = orientation === "horizontal" ? bracketLen : PCIE_BRACKET_THICKNESS_MM;
-    const heightMm = orientation === "horizontal" ? PCIE_BRACKET_THICKNESS_MM : bracketLen;
+    const widthMm = orientation === "horizontal" ? cardLen : slotThickness;
+    const heightMm = orientation === "horizontal" ? slotThickness : cardLen;
 
-    const autoKey = `${face}:${orientation}`;
+    const autoKey = `${face}:${formFactor}:${orientation}`;
     const autoIdx = autoCountByFaceOrient.get(autoKey) ?? 0;
 
     let cxMm: number;
@@ -96,14 +112,9 @@ export function computePcieSlotGeometries(params: {
     } else if (slot.nx !== undefined) {
       cxMm = params.panelLeftMm + slot.nx * PANEL_WIDTH_MM;
     } else if (orientation === "vertical") {
-      cxMm =
-        params.panelLeftMm +
-        RAIL_WIDTH_MM +
-        14 +
-        autoIdx * PCIE_SLOT_PITCH_MM +
-        PCIE_BRACKET_THICKNESS_MM / 2;
+      cxMm = params.panelLeftMm + RAIL_WIDTH_MM + 14 + autoIdx * slotPitch + slotThickness / 2;
     } else {
-      cxMm = params.panelLeftMm + RAIL_WIDTH_MM + 12 + bracketLen / 2;
+      cxMm = params.panelLeftMm + RAIL_WIDTH_MM + 12 + cardLen / 2;
     }
 
     let cyMm: number;
@@ -114,7 +125,7 @@ export function computePcieSlotGeometries(params: {
     } else if (orientation === "vertical") {
       cyMm = params.deviceTopYMm + params.deviceHeightMm / 2;
     } else {
-      cyMm = params.deviceTopYMm + 4 + autoIdx * PCIE_SLOT_PITCH_MM + PCIE_BRACKET_THICKNESS_MM / 2;
+      cyMm = params.deviceTopYMm + 4 + autoIdx * slotPitch + slotThickness / 2;
     }
 
     if (
@@ -163,7 +174,11 @@ export function resolveInstalledCards(params: {
       continue;
     }
     const catalog = card.slug ? params.resolveAddInCard(card.slug) : undefined;
-    const height: PcieBracketHeight = card.height ?? catalog?.height ?? slotGeom.slot.height;
+    const formFactor: CardFormFactor = card.formFactor ?? catalog?.formFactor ?? "pcie";
+    const isM2 = formFactor === "m.2";
+    const height: PcieBracketHeight | undefined = isM2
+      ? (card.height ?? catalog?.height ?? slotGeom.slot.height)
+      : (card.height ?? catalog?.height ?? slotGeom.slot.height ?? "low-profile");
     const slotWidth: PcieSlotWidth = card.slotWidth ?? catalog?.slotWidth ?? 1;
     const name = card.name ?? catalog?.name ?? card.slug ?? card.slot;
     const lanes = card.lanes ?? catalog?.lanes;
@@ -185,8 +200,10 @@ export function resolveInstalledCards(params: {
       }
     }
 
-    const cardLen = bracketRenderLengthMm(height);
-    const spanThickness = (slotWidth - 1) * PCIE_SLOT_PITCH_MM + PCIE_BRACKET_THICKNESS_MM;
+    const cardLen = isM2 ? M2_2280_LENGTH_MM : bracketRenderLengthMm(height ?? "low-profile");
+    const spanThickness = isM2
+      ? M2_2280_WIDTH_MM
+      : (slotWidth - 1) * PCIE_SLOT_PITCH_MM + PCIE_BRACKET_THICKNESS_MM;
 
     const widthMm = slotGeom.orientation === "horizontal" ? cardLen : spanThickness;
     const heightMm = slotGeom.orientation === "horizontal" ? spanThickness : cardLen;
@@ -198,7 +215,8 @@ export function resolveInstalledCards(params: {
       slotGeometry: slotGeom,
       occupiedSlotIds,
       name,
-      height,
+      formFactor,
+      ...(height !== undefined ? { height } : {}),
       slotWidth,
       ...(lanes !== undefined ? { lanes } : {}),
       ...(pcieGen !== undefined ? { pcieGen } : {}),
@@ -294,6 +312,13 @@ export function resolveCardPorts(
       ...(coord.switched !== undefined ? { switched: coord.switched } : {}),
       ...(coord.batteryBacked !== undefined ? { batteryBacked: coord.batteryBacked } : {}),
       ...(coord.surgeProtected !== undefined ? { surgeProtected: coord.surgeProtected } : {}),
+      ...(coord.impedanceOhms !== undefined ? { impedanceOhms: coord.impedanceOhms } : {}),
+      ...(coord.sdiStandard !== undefined ? { sdiStandard: coord.sdiStandard } : {}),
+      ...(coord.signalLevel !== undefined ? { signalLevel: coord.signalLevel } : {}),
+      ...(coord.balanced !== undefined ? { balanced: coord.balanced } : {}),
+      ...(coord.phantomPower48v !== undefined ? { phantomPower48v: coord.phantomPower48v } : {}),
+      ...(coord.avProtocol !== undefined ? { avProtocol: coord.avProtocol } : {}),
+      ...(coord.dmxUniverse !== undefined ? { dmxUniverse: coord.dmxUniverse } : {}),
     });
   }
 

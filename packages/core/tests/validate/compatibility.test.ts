@@ -959,16 +959,20 @@ cables:
     }
   });
 
-  it("maps all 46 PortConnector types and all 28 CableType entries consistently", () => {
+  it("maps all 50 PortConnector types and all 30 CableType entries consistently", () => {
     const connectors = Object.keys(CONNECTOR_COMPATIBLE_CABLES);
-    expect(connectors).toHaveLength(46);
+    expect(connectors).toHaveLength(50);
     for (const conn of [
       "displayport",
       "smpte-311m",
       "opticalcon",
       "xlr-3",
+      "xlr-4",
       "xlr-5",
+      "micro-bnc",
+      "din-1-0-2-3",
       "trs",
+      "trs-3-5",
       "ts",
       "rca",
       "speakon",
@@ -981,6 +985,27 @@ cables:
       expect(CONNECTOR_COMPATIBLE_CABLES[conn].length).toBeGreaterThan(0);
     }
     expect(CONNECTOR_COMPATIBLE_CABLES.bnc).toEqual(["coax", "sdi-3g", "sdi-12g", "sync-coax"]);
+    expect(CONNECTOR_COMPATIBLE_CABLES["micro-bnc"]).toEqual([
+      "coax",
+      "sdi-3g",
+      "sdi-12g",
+      "sync-coax",
+    ]);
+    expect(CONNECTOR_COMPATIBLE_CABLES["din-1-0-2-3"]).toEqual([
+      "coax",
+      "sdi-3g",
+      "sdi-12g",
+      "sync-coax",
+    ]);
+    expect(CONNECTOR_COMPATIBLE_CABLES["xlr-4"]).toEqual(["power-dc"]);
+    expect(CONNECTOR_COMPATIBLE_CABLES["trs-3-5"]).toEqual(["audio-trs", "audio-unbalanced"]);
+    expect(CONNECTOR_COMPATIBLE_CABLES.db9).toEqual(["serial-rs232", "serial-rs422", "usb"]);
+    expect(CONNECTOR_COMPATIBLE_CABLES["xlr-5"]).toEqual(["dmx", "audio-xlr"]);
+    expect(CONNECTOR_COMPATIBLE_CABLES.db25).toEqual([
+      "audio-snake-db25",
+      "audio-aes-ebu",
+      "gpi-tally-db25",
+    ]);
   });
 
   it("validates all 8 Pro-AV signal and cable distance diagnostics", () => {
@@ -1201,5 +1226,201 @@ cables:
       sdi12Port,
     );
     expect(longSdi12g.some((d) => d.code === "CABLE_DISTANCE_EXCEEDED")).toBe(true);
+  });
+
+  it("supports new broadcast connectors, RS-422, GPI/Tally DB25, and XLR-5 audio intercom without false positives", () => {
+    // xlr-4 DC power
+    const xlr4Src = makePort({
+      deviceId: "psu",
+      portId: "dc1",
+      connector: "xlr-4",
+      category: "power",
+    });
+    const xlr4Dst = makePort({
+      deviceId: "cam",
+      portId: "pwr",
+      connector: "xlr-4",
+      category: "power",
+    });
+    expect(
+      validateCableCompatibility(
+        {
+          id: "c-xlr4",
+          type: "power-dc",
+          from: { deviceId: "psu", portId: "dc1" },
+          to: { deviceId: "cam", portId: "pwr" },
+        },
+        xlr4Src,
+        xlr4Dst,
+      ),
+    ).toEqual([]);
+
+    // micro-bnc and din-1-0-2-3 cross-category with sdi-12g / coax / sync-coax
+    for (const conn of ["micro-bnc", "din-1-0-2-3"] as const) {
+      const p1 = makePort({
+        deviceId: "rtr",
+        portId: "sdi1",
+        connector: conn,
+        category: "data",
+        impedanceOhms: 75,
+        sdiStandard: "12g-sdi",
+      });
+      const p2 = makePort({
+        deviceId: "card",
+        portId: "in1",
+        connector: conn,
+        category: "video",
+        impedanceOhms: 75,
+        sdiStandard: "12g-sdi",
+      });
+      expect(
+        validateCableCompatibility(
+          {
+            id: `c-${conn}`,
+            type: "sdi-12g",
+            from: { deviceId: "rtr", portId: "sdi1" },
+            to: { deviceId: "card", portId: "in1" },
+          },
+          p1,
+          p2,
+        ),
+      ).toEqual([]);
+    }
+
+    // trs-3-5 does not trigger implicit balanced/unbalanced warning unless balanced flag is set
+    const mini1 = makePort({
+      deviceId: "rec",
+      portId: "phones",
+      connector: "trs-3-5",
+      category: "audio",
+    });
+    const mini2 = makePort({
+      deviceId: "mon",
+      portId: "aux",
+      connector: "trs-3-5",
+      category: "audio",
+    });
+    expect(
+      validateCableCompatibility(
+        {
+          id: "c-mini-unbal",
+          type: "audio-unbalanced",
+          from: { deviceId: "rec", portId: "phones" },
+          to: { deviceId: "mon", portId: "aux" },
+        },
+        mini1,
+        mini2,
+      ),
+    ).toEqual([]);
+
+    // xlr-5 broadcast intercom (category: audio) produces 0 warnings/errors with audio-xlr
+    const intercomA = makePort({
+      deviceId: "ic",
+      portId: "headset",
+      connector: "xlr-5",
+      category: "audio",
+      signalLevel: "mic",
+    });
+    const intercomB = makePort({
+      deviceId: "bp",
+      portId: "in",
+      connector: "xlr-5",
+      category: "audio",
+    });
+    expect(
+      validateCableCompatibility(
+        {
+          id: "c-intercom",
+          type: "audio-xlr",
+          from: { deviceId: "ic", portId: "headset" },
+          to: { deviceId: "bp", portId: "in" },
+        },
+        intercomA,
+        intercomB,
+      ),
+    ).toEqual([]);
+
+    // untyped xlr-5 still warns DMX_MIC_CABLE_MISMATCH with audio-xlr
+    const untypedXlr5 = makePort({
+      deviceId: "lx",
+      portId: "out",
+      connector: "xlr-5",
+    });
+    expect(
+      validateCableCompatibility(
+        {
+          id: "c-untyped-xlr5",
+          type: "audio-xlr",
+          from: { deviceId: "lx", portId: "out" },
+          to: { deviceId: "lx", portId: "out" },
+        },
+        untypedXlr5,
+        untypedXlr5,
+      ).some((d) => d.code === "DMX_MIC_CABLE_MISMATCH"),
+    ).toBe(true);
+
+    // serial-rs422 on db9 and rj45
+    const db9Port = makePort({
+      deviceId: "deck",
+      portId: "ctrl",
+      connector: "db9",
+      category: "data",
+    });
+    const rj45Port = makePort({
+      deviceId: "ctrl",
+      portId: "rs422",
+      connector: "rj45",
+      category: "data",
+    });
+    expect(
+      validateCableCompatibility(
+        {
+          id: "c-rs422",
+          type: "serial-rs422",
+          from: { deviceId: "deck", portId: "ctrl" },
+          to: { deviceId: "ctrl", portId: "rs422" },
+        },
+        db9Port,
+        rj45Port,
+      ),
+    ).toEqual([]);
+
+    // gpi-tally-db25 succeeds on data db25, fails on audio db25
+    const gpiPort = makePort({
+      deviceId: "sw",
+      portId: "gpi",
+      connector: "db25",
+      category: "data",
+    });
+    const audioDb25Port = makePort({
+      deviceId: "mix",
+      portId: "snake",
+      connector: "db25",
+      category: "audio",
+    });
+    expect(
+      validateCableCompatibility(
+        {
+          id: "c-gpi-ok",
+          type: "gpi-tally-db25",
+          from: { deviceId: "sw", portId: "gpi" },
+          to: { deviceId: "sw", portId: "gpi" },
+        },
+        gpiPort,
+        gpiPort,
+      ),
+    ).toEqual([]);
+    expect(
+      validateCableCompatibility(
+        {
+          id: "c-gpi-bad",
+          type: "gpi-tally-db25",
+          from: { deviceId: "sw", portId: "gpi" },
+          to: { deviceId: "mix", portId: "snake" },
+        },
+        gpiPort,
+        audioDb25Port,
+      ).some((d) => d.code === "PORT_CABLE_INCOMPATIBLE"),
+    ).toBe(true);
   });
 });

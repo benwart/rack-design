@@ -31,6 +31,7 @@ import type {
   CableSpec,
   CableTermination,
   CableType,
+  CardFormFactor,
   DeviceHorizontalAlign,
   DeviceMountKitEarSide,
   DeviceMountKitSpec,
@@ -196,6 +197,8 @@ const VALID_AV_PROTOCOLS: ReadonlySet<string> = new Set([
   "artnet",
   "sdi",
   "dmx",
+  "smpte-2110",
+  "madi",
 ]);
 const VALID_CABLE_LENGTH_MODES: ReadonlySet<string> = new Set(["standard", "custom"]);
 const VALID_CABLE_LENGTH_UNITS: ReadonlySet<string> = new Set(["metric", "imperial"]);
@@ -251,6 +254,7 @@ const VALID_EXIT_DIRS: ReadonlySet<string> = new Set(["up", "down", "left", "rig
 const VALID_DRIVE_FORM_FACTORS: ReadonlySet<string> = new Set(["2.5", "3.5", "m.2"]);
 const VALID_DRIVE_ORIENTATIONS: ReadonlySet<string> = new Set(["horizontal", "vertical"]);
 const VALID_DRIVE_INTERFACES: ReadonlySet<string> = new Set(["sata", "sas", "nvme"]);
+const VALID_CARD_FORM_FACTORS: ReadonlySet<string> = new Set(["pcie", "m.2"]);
 const VALID_PCIE_ORIENTATIONS: ReadonlySet<string> = new Set(["horizontal", "vertical"]);
 const VALID_PCIE_LANES: ReadonlySet<number> = new Set([1, 2, 4, 8, 16]);
 const VALID_DEVICE_ALIGNS: ReadonlySet<string> = new Set(["left", "center", "right"]);
@@ -313,14 +317,18 @@ const VALID_CONNECTORS: ReadonlySet<string> = new Set([
   "dc-terminal",
   "sma",
   "bnc",
+  "micro-bnc",
+  "din-1-0-2-3",
   "db9",
   "console",
   "displayport",
   "smpte-311m",
   "opticalcon",
   "xlr-3",
+  "xlr-4",
   "xlr-5",
   "trs",
+  "trs-3-5",
   "ts",
   "rca",
   "speakon",
@@ -1088,7 +1096,25 @@ function parsePcieSlots(ctx: ParseContext, seqNode: Node | undefined): PcieSlotS
       }
     }
 
-    const heightField = readString(ctx, item, ["height"], true);
+    const formFactorField = readString(ctx, item, ["formFactor", "form_factor"]);
+    let formFactor: CardFormFactor | undefined;
+    let formFactorValid = true;
+    if (formFactorField.value !== undefined) {
+      if (VALID_CARD_FORM_FACTORS.has(formFactorField.value)) {
+        formFactor = formFactorField.value as CardFormFactor;
+      } else {
+        formFactorValid = false;
+        addError(
+          ctx,
+          "INVALID_CARD_FORM_FACTOR",
+          `Invalid card formFactor '${formFactorField.value}'; expected 'pcie' or 'm.2'`,
+          formFactorField.node,
+        );
+      }
+    }
+
+    const isM2 = formFactor === "m.2";
+    const heightField = readString(ctx, item, ["height"], !isM2);
     let height: PcieBracketHeight | undefined;
     if (heightField.value !== undefined) {
       height = normalizePcieHeight(heightField.value);
@@ -1148,10 +1174,16 @@ function parsePcieSlots(ctx: ParseContext, seqNode: Node | undefined): PcieSlotS
     const nx = readNumber(ctx, item, ["nx"]).value;
     const ny = readNumber(ctx, item, ["ny"]).value;
 
-    if (idValid && idField.value !== undefined && height !== undefined) {
+    if (
+      idValid &&
+      idField.value !== undefined &&
+      formFactorValid &&
+      (isM2 || height !== undefined)
+    ) {
       slots.push({
         id: idField.value,
-        height,
+        ...(formFactor !== undefined ? { formFactor } : {}),
+        ...(height !== undefined ? { height } : {}),
         ...(orientation !== undefined ? { orientation } : {}),
         ...(maxSlotWidth !== undefined ? { maxSlotWidth } : {}),
         ...(lanes !== undefined ? { lanes } : {}),
@@ -1232,6 +1264,21 @@ function parseInstalledCards(
       }
     }
 
+    const formFactorField = readString(ctx, item, ["formFactor", "form_factor"]);
+    let formFactor: CardFormFactor | undefined;
+    if (formFactorField.value !== undefined) {
+      if (VALID_CARD_FORM_FACTORS.has(formFactorField.value)) {
+        formFactor = formFactorField.value as CardFormFactor;
+      } else {
+        addError(
+          ctx,
+          "INVALID_CARD_FORM_FACTOR",
+          `Invalid card formFactor '${formFactorField.value}'; expected 'pcie' or 'm.2'`,
+          formFactorField.node,
+        );
+      }
+    }
+
     const heightField = readString(ctx, item, ["height"]);
     let height: PcieBracketHeight | undefined;
     if (heightField.value !== undefined) {
@@ -1283,6 +1330,7 @@ function parseInstalledCards(
         slot: slotField.value,
         ...(slug !== undefined ? { slug } : {}),
         ...(name !== undefined ? { name } : {}),
+        ...(formFactor !== undefined ? { formFactor } : {}),
         ...(height !== undefined ? { height } : {}),
         ...(slotWidth !== undefined ? { slotWidth } : {}),
         ...(lanes !== undefined ? { lanes } : {}),

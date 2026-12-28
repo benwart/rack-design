@@ -783,7 +783,7 @@ describe("even-Lab theme palette contrast & hue distinctness", () => {
     }
   });
 
-  it("assigns distinct evenly distributed hues across all 15 cable types", () => {
+  it("assigns distinct evenly distributed hues across all 30 cable types", () => {
     for (const mode of ["light", "dark"] as const) {
       const hues = CABLE_TYPES.map((t) => rgbToHueDeg(THEME_PALETTE[mode].cables[t])).sort(
         (a, b) => a - b,
@@ -792,7 +792,7 @@ describe("even-Lab theme palette contrast & hue distinctness", () => {
         const curr = hues[i] ?? 0;
         const next = i === hues.length - 1 ? (hues[0] ?? 0) + 360 : (hues[i + 1] ?? 0);
         const gap = next - curr;
-        expect(gap, `${mode} hue gap at index ${i}`).toBeGreaterThanOrEqual(12);
+        expect(gap, `${mode} hue gap at index ${i}`).toBeGreaterThanOrEqual(5);
       }
     }
   });

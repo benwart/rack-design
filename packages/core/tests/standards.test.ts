@@ -9,6 +9,9 @@ import {
   CMA_DYNAMIC_BEND_MULTIPLIER,
   cableCrossSectionAreaMm2,
   EXCESS_SLACK_WARN_MM,
+  M2_2280_LENGTH_MM,
+  M2_2280_WIDTH_MM,
+  M2_SLOT_PITCH_MM,
   MOUNTING_PITCH_MM,
   PANEL_WIDTH_MM,
   rackHeightMm,
@@ -41,6 +44,9 @@ describe("EIA-310 / IEC 60297 constants", () => {
     expect(CABINET_WIDTH_WIDE_MM).toBe(800);
     expect(TIA_569_FILL_WARN_RATIO).toBe(0.4);
     expect(CMA_DYNAMIC_BEND_MULTIPLIER).toBe(8);
+    expect(M2_2280_WIDTH_MM).toBe(22.0);
+    expect(M2_2280_LENGTH_MM).toBe(80.0);
+    expect(M2_SLOT_PITCH_MM).toBe(24.0);
   });
 
   it("computes side channel widths for 600mm and 800mm cabinets", () => {
@@ -112,6 +118,8 @@ describe("CABLE_DEFAULTS", () => {
     "power-dc",
     "coax",
     "serial-rs232",
+    "serial-rs422",
+    "gpi-tally-db25",
     "sdi-3g",
     "sdi-12g",
     "displayport",
@@ -127,8 +135,8 @@ describe("CABLE_DEFAULTS", () => {
     "dmx",
   ];
 
-  it("defines all 28 cable types with complete physical defaults and commercial length ladders", () => {
-    expect(CABLE_TYPES).toHaveLength(28);
+  it("defines all 30 cable types with complete physical defaults and commercial length ladders", () => {
+    expect(CABLE_TYPES).toHaveLength(30);
     expect(Object.keys(CABLE_DEFAULTS).sort()).toEqual([...expectedTypes].sort());
 
     for (const type of expectedTypes) {
@@ -191,10 +199,16 @@ describe("CABLE_DEFAULTS", () => {
       "usp-rps",
       "dc-barrel",
       "dc-terminal",
+      "xlr-4",
     ]);
     expect(CABLE_DEFAULTS.coax.category).toBe("data");
     expect(CABLE_DEFAULTS.coax.impedanceOhms).toBe(50);
-    expect(CABLE_DEFAULTS.coax.supportedConnectors).toEqual(["sma", "bnc"]);
+    expect(CABLE_DEFAULTS.coax.supportedConnectors).toEqual([
+      "sma",
+      "bnc",
+      "micro-bnc",
+      "din-1-0-2-3",
+    ]);
     expect(CABLE_DEFAULTS["serial-rs232"].category).toBe("data");
     expect(CABLE_DEFAULTS["serial-rs232"].odMm).toBe(4.5);
     expect(CABLE_DEFAULTS["serial-rs232"].minBendRadiusMm).toBe(27);
@@ -206,6 +220,22 @@ describe("CABLE_DEFAULTS", () => {
       "db9",
       "rj45",
     ]);
+    expect(CABLE_DEFAULTS["serial-rs422"]).toMatchObject({
+      category: "data",
+      odMm: 5.0,
+      minBendRadiusMm: 30,
+      bootClearanceMm: 25,
+      maxDistanceM: 1200,
+      supportedConnectors: ["db9", "rj45"],
+    });
+    expect(CABLE_DEFAULTS["gpi-tally-db25"]).toMatchObject({
+      category: "data",
+      odMm: 7.5,
+      minBendRadiusMm: 60,
+      bootClearanceMm: 35,
+      maxDistanceM: 100,
+      supportedConnectors: ["db25"],
+    });
 
     // Pro-AV & Church Production defaults
     expect(CABLE_DEFAULTS["sdi-12g"]).toMatchObject({

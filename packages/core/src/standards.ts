@@ -80,6 +80,15 @@ export const PCIE_LOW_PROFILE_BRACKET_MM = 79.2;
 /** Single-slot PCIe bracket faceplate thickness inside the 20.32 mm pitch. */
 export const PCIE_BRACKET_THICKNESS_MM = 18.4;
 
+/** Standard M.2 2280 card width in millimeters. */
+export const M2_2280_WIDTH_MM = 22.0;
+
+/** Standard M.2 2280 card length in millimeters. */
+export const M2_2280_LENGTH_MM = 80.0;
+
+/** Standard M.2 expansion slot pitch in millimeters. */
+export const M2_SLOT_PITCH_MM = 24.0;
+
 /** Standard commercial in-cabinet patch cable lengths in meters. */
 export const STANDARD_IN_CABINET_LENGTHS_M = [0.15, 0.3, 0.5, 0.6, 1.0, 1.5, 1.8, 3.0] as const;
 
@@ -159,9 +168,10 @@ export function cableCrossSectionAreaMm2(odMm: number): number {
 }
 
 /**
- * Authoritative physical defaults for all 28 cable types from
+ * Authoritative physical defaults for all 30 cable types from
  * EIA/TIA-568, ITU-T G.652/G.657, SFF-8431, MIL-C-17, TIA/EIA-232-F,
- * SMPTE ST 2082/311M, AES3, ANSI E1.11 (DMX512-A), and UL 62 / NEC Art. 400.
+ * TIA/EIA-422-B, SMPTE ST 207M/2082/311M, AES3, ANSI E1.11 (DMX512-A),
+ * and UL 62 / NEC Art. 400.
  */
 export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> = {
   cat6: {
@@ -431,7 +441,7 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     minBendRadiusMm: 45,
     bootClearanceMm: 35,
     defaultColor: "#ab1c43",
-    supportedConnectors: ["usp-rps", "dc-barrel", "dc-terminal"],
+    supportedConnectors: ["usp-rps", "dc-barrel", "dc-terminal", "xlr-4"],
     standardLengthsMm: STANDARD_POWER_LENGTHS_MM,
     minFactorySlackMm: 100,
     minFieldServiceLoopMm: 300,
@@ -450,7 +460,7 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     minBendRadiusMm: 25,
     bootClearanceMm: 20,
     defaultColor: "#116718",
-    supportedConnectors: ["sma", "bnc"],
+    supportedConnectors: ["sma", "bnc", "micro-bnc", "din-1-0-2-3"],
     standardLengthsMm: STANDARD_AV_LENGTHS_MM,
     minFactorySlackMm: 100,
     minFieldServiceLoopMm: 300,
@@ -477,6 +487,44 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     forbidsZipTie: false,
     maxDistanceM: 15,
   },
+  "serial-rs422": {
+    type: "serial-rs422",
+    category: "data",
+    label: "RS-422 Serial (Sony 9-Pin DB9)",
+    standard: "TIA/EIA-422-B / SMPTE 207M",
+    odMm: 5.0,
+    odRangeMm: [4.0, 6.0],
+    bendMultiplier: 6,
+    dynamicBendMultiplier: 10,
+    minBendRadiusMm: 30,
+    bootClearanceMm: 25,
+    defaultColor: "#096642",
+    supportedConnectors: ["db9", "rj45"],
+    standardLengthsMm: STANDARD_COPPER_LENGTHS_MM,
+    minFactorySlackMm: 75,
+    minFieldServiceLoopMm: 250,
+    forbidsZipTie: false,
+    maxDistanceM: 1200,
+  },
+  "gpi-tally-db25": {
+    type: "gpi-tally-db25",
+    category: "data",
+    label: "GPI / Tally Control (DB25)",
+    standard: "Broadcast Contact-Closure GPI/Tally",
+    odMm: 7.5,
+    odRangeMm: [6.0, 9.0],
+    bendMultiplier: 8,
+    dynamicBendMultiplier: 10,
+    minBendRadiusMm: 60,
+    bootClearanceMm: 35,
+    defaultColor: "#185b9a",
+    supportedConnectors: ["db25"],
+    standardLengthsMm: STANDARD_COPPER_LENGTHS_MM,
+    minFactorySlackMm: 100,
+    minFieldServiceLoopMm: 300,
+    forbidsZipTie: false,
+    maxDistanceM: 100,
+  },
   "sdi-3g": {
     type: "sdi-3g",
     category: "video",
@@ -489,7 +537,7 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     minBendRadiusMm: 60,
     bootClearanceMm: 30,
     defaultColor: "#2041c5",
-    supportedConnectors: ["bnc"],
+    supportedConnectors: ["bnc", "micro-bnc", "din-1-0-2-3"],
     standardLengthsMm: STANDARD_AV_LENGTHS_MM,
     minFactorySlackMm: 100,
     minFieldServiceLoopMm: 300,
@@ -511,7 +559,7 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     minBendRadiusMm: 70,
     bootClearanceMm: 35,
     defaultColor: "#2320c5",
-    supportedConnectors: ["bnc"],
+    supportedConnectors: ["bnc", "micro-bnc", "din-1-0-2-3"],
     standardLengthsMm: STANDARD_AV_LENGTHS_MM,
     minFactorySlackMm: 100,
     minFieldServiceLoopMm: 300,
@@ -573,7 +621,7 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     minBendRadiusMm: 40,
     bootClearanceMm: 25,
     defaultColor: "#4620c5",
-    supportedConnectors: ["bnc"],
+    supportedConnectors: ["bnc", "micro-bnc", "din-1-0-2-3"],
     standardLengthsMm: STANDARD_AV_LENGTHS_MM,
     minFactorySlackMm: 100,
     minFieldServiceLoopMm: 300,
@@ -593,7 +641,7 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     minBendRadiusMm: 36,
     bootClearanceMm: 35,
     defaultColor: "#5b5c0f",
-    supportedConnectors: ["xlr-3"],
+    supportedConnectors: ["xlr-3", "xlr-5"],
     standardLengthsMm: STANDARD_AV_LENGTHS_MM,
     minFactorySlackMm: 100,
     minFieldServiceLoopMm: 300,
@@ -636,7 +684,7 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     minBendRadiusMm: 36,
     bootClearanceMm: 30,
     defaultColor: "#7b5014",
-    supportedConnectors: ["trs"],
+    supportedConnectors: ["trs", "trs-3-5"],
     standardLengthsMm: STANDARD_AV_LENGTHS_MM,
     minFactorySlackMm: 100,
     minFieldServiceLoopMm: 300,
@@ -657,7 +705,7 @@ export const CABLE_DEFAULTS: Readonly<Record<CableType, CablePhysicalDefaults>> 
     minBendRadiusMm: 30,
     bootClearanceMm: 25,
     defaultColor: "#a21a79",
-    supportedConnectors: ["ts", "rca"],
+    supportedConnectors: ["ts", "rca", "trs-3-5"],
     standardLengthsMm: STANDARD_AV_LENGTHS_MM,
     minFactorySlackMm: 75,
     minFieldServiceLoopMm: 250,

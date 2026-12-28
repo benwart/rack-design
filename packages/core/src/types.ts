@@ -31,6 +31,8 @@ export type CableType =
   | "power-dc"
   | "coax"
   | "serial-rs232"
+  | "serial-rs422"
+  | "gpi-tally-db25"
   | "sdi-3g"
   | "sdi-12g"
   | "displayport"
@@ -49,7 +51,8 @@ export type SdiStandard = "hd-sdi" | "3g-sdi" | "6g-sdi" | "12g-sdi";
 
 export type AudioSignalLevel = "mic" | "line" | "speaker" | "aes-ebu" | "dmx";
 
-export type AvProtocol = "dante" | "aes67" | "aes50" | "ndi" | "sacn" | "artnet" | "sdi" | "dmx";
+export type AvProtocol =
+  "dante" | "aes67" | "aes50" | "ndi" | "sacn" | "artnet" | "sdi" | "dmx" | "smpte-2110" | "madi";
 
 export type CableLengthMode = "standard" | "custom";
 
@@ -139,14 +142,18 @@ export type PortConnector =
   | "dc-terminal"
   | "sma"
   | "bnc"
+  | "micro-bnc"
+  | "din-1-0-2-3"
   | "db9"
   | "console"
   | "displayport"
   | "smpte-311m"
   | "opticalcon"
   | "xlr-3"
+  | "xlr-4"
   | "xlr-5"
   | "trs"
+  | "trs-3-5"
   | "ts"
   | "rca"
   | "speakon"
@@ -265,6 +272,8 @@ export interface DriveBayArraySpec {
   readonly slots?: readonly DriveBaySlotSpec[];
 }
 
+export type CardFormFactor = "pcie" | "m.2";
+
 export type PcieBracketHeight = "full-height" | "low-profile";
 
 export type PcieSlotWidth = 1 | 2 | 3 | 4;
@@ -273,7 +282,8 @@ export type PcieSlotOrientation = "horizontal" | "vertical";
 
 export interface PcieSlotSpec {
   readonly id: string;
-  readonly height: PcieBracketHeight;
+  readonly formFactor?: CardFormFactor;
+  readonly height?: PcieBracketHeight;
   readonly orientation?: PcieSlotOrientation;
   readonly maxSlotWidth?: PcieSlotWidth;
   readonly lanes?: number;
@@ -289,8 +299,9 @@ export interface PcieSlotSpec {
 export interface AddInCardSpec {
   readonly slug: string;
   readonly name: string;
-  readonly height: PcieBracketHeight;
-  readonly slotWidth: PcieSlotWidth;
+  readonly formFactor?: CardFormFactor;
+  readonly height?: PcieBracketHeight;
+  readonly slotWidth?: PcieSlotWidth;
   readonly lanes?: number;
   readonly pcieGen?: number;
   readonly powerWatts?: number;
@@ -303,6 +314,7 @@ export interface InstalledCardSpec {
   readonly slot: string;
   readonly slug?: string;
   readonly name?: string;
+  readonly formFactor?: CardFormFactor;
   readonly height?: PcieBracketHeight;
   readonly slotWidth?: PcieSlotWidth;
   readonly lanes?: number;

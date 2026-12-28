@@ -274,6 +274,13 @@ export function resolveModulePorts(
         ...(coord.switched !== undefined ? { switched: coord.switched } : {}),
         ...(coord.batteryBacked !== undefined ? { batteryBacked: coord.batteryBacked } : {}),
         ...(coord.surgeProtected !== undefined ? { surgeProtected: coord.surgeProtected } : {}),
+        ...(coord.impedanceOhms !== undefined ? { impedanceOhms: coord.impedanceOhms } : {}),
+        ...(coord.sdiStandard !== undefined ? { sdiStandard: coord.sdiStandard } : {}),
+        ...(coord.signalLevel !== undefined ? { signalLevel: coord.signalLevel } : {}),
+        ...(coord.balanced !== undefined ? { balanced: coord.balanced } : {}),
+        ...(coord.phantomPower48v !== undefined ? { phantomPower48v: coord.phantomPower48v } : {}),
+        ...(coord.avProtocol !== undefined ? { avProtocol: coord.avProtocol } : {}),
+        ...(coord.dmxUniverse !== undefined ? { dmxUniverse: coord.dmxUniverse } : {}),
       });
     }
   }

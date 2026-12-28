@@ -14,7 +14,10 @@ import type {
 import { renderClippedFaceplateImage } from "./faceplate-image.js";
 import { fmtNum, sanitizeSvgId, svgEl } from "./svg-escape.js";
 
-function formatHeightLabel(height: PcieBracketHeight): string {
+function formatHeightLabel(height?: PcieBracketHeight): string {
+  if (height === undefined) {
+    return "M.2";
+  }
   return height === "full-height" ? "Full-Height" : "Low-Profile";
 }
 

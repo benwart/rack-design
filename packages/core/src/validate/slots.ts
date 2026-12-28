@@ -86,6 +86,8 @@ function validateDevicePcieCards(
 
     const catalog = card.slug ? registry.getAddInCard(card.slug) : undefined;
     const cardLabel = card.name ?? catalog?.name ?? card.slug ?? card.slot;
+    const slotFormFactor = slotGeom.slot.formFactor ?? "pcie";
+    const cardFormFactor = card.formFactor ?? catalog?.formFactor ?? "pcie";
     const cardHeight = card.height ?? catalog?.height;
     const slotWidth = card.slotWidth ?? catalog?.slotWidth ?? 1;
     const cardLanes = card.lanes ?? catalog?.lanes;
@@ -93,7 +95,23 @@ function validateDevicePcieCards(
     const cardPower = card.powerWatts ?? catalog?.powerWatts;
     const loc = { xMm: slotGeom.cxMm, yMm: slotGeom.cyMm, face: slotGeom.face };
 
-    if (cardHeight === "full-height" && slotGeom.slot.height === "low-profile") {
+    if (cardFormFactor !== slotFormFactor) {
+      diagnostics.push({
+        severity: "error",
+        code: "PCIE_FORM_FACTOR_INCOMPATIBLE",
+        message: `Card "${cardLabel}" (${cardFormFactor}) on "${device.id}" is incompatible with ${slotFormFactor} slot "${slotGeom.slot.id}".`,
+        location: loc,
+        ...(card.line !== undefined ? { line: card.line } : {}),
+        ...(card.column !== undefined ? { column: card.column } : {}),
+      });
+    }
+
+    if (
+      slotFormFactor === "pcie" &&
+      cardFormFactor === "pcie" &&
+      cardHeight === "full-height" &&
+      slotGeom.slot.height === "low-profile"
+    ) {
       diagnostics.push({
         severity: "error",
         code: "PCIE_HEIGHT_INCOMPATIBLE",
@@ -114,7 +132,16 @@ function validateDevicePcieCards(
       }
     }
 
-    if (slotGeom.slot.maxSlotWidth !== undefined && slotWidth > slotGeom.slot.maxSlotWidth) {
+    if (slotFormFactor === "m.2" && slotWidth > 1) {
+      diagnostics.push({
+        severity: "error",
+        code: "PCIE_WIDTH_OVERFLOW",
+        message: `Card "${cardLabel}" on "${device.id}" requires ${slotWidth} slots, but M.2 slot "${slotGeom.slot.id}" is single-slot.`,
+        location: loc,
+        ...(card.line !== undefined ? { line: card.line } : {}),
+        ...(card.column !== undefined ? { column: card.column } : {}),
+      });
+    } else if (slotGeom.slot.maxSlotWidth !== undefined && slotWidth > slotGeom.slot.maxSlotWidth) {
       diagnostics.push({
         severity: "error",
         code: "PCIE_WIDTH_OVERFLOW",

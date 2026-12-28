@@ -706,3 +706,171 @@ devices:
     }
   });
 });
+
+describe("M.2 add-in card slots, formFactor validation & Pro-AV port metadata forwarding", () => {
+  it("validates M.2 card compatibility, rejects cross-form-factor and multi-slot M.2, and preserves perf/power checks", () => {
+    const parsed = parseRackYaml(`
+uTotal: 6
+widthMm: 800
+devices:
+  - id: srv-av
+    uStart: 3
+    uHeight: 2
+    face: front
+    isFullDepth: true
+    pcieSlots:
+      - id: m2-1
+        formFactor: m.2
+        lanes: 4
+        pcieGen: 3
+        maxPowerWatts: 10
+      - id: m2-2
+        formFactor: m.2
+        lanes: 4
+        pcieGen: 4
+      - id: pcie-1
+        height: low-profile
+        lanes: 8
+        pcieGen: 4
+    cards:
+      - slot: m2-1
+        name: DeckLink Micro Recorder
+        formFactor: m.2
+        lanes: 4
+        pcieGen: 4
+        powerWatts: 12
+        ports:
+          - portId: sdi1
+            face: rear
+            connector: micro-bnc
+            category: video
+            impedanceOhms: 75
+            sdiStandard: 12g-sdi
+            avProtocol: sdi
+      - slot: m2-2
+        name: Wide M.2 Card
+        formFactor: m.2
+        slotWidth: 2
+      - slot: pcie-1
+        name: M.2 in PCIe Slot
+        formFactor: m.2
+`);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.spec) {
+      return;
+    }
+
+    const diags = validateDeviceSlots(parsed.spec);
+    // m2-1: gen4 > gen3 (PCIE_PERF_MISMATCH) + 12W > 10W (PCIE_POWER_MISMATCH), no height error
+    expect(diags.some((d) => d.code === "PCIE_PERF_MISMATCH")).toBe(true);
+    expect(diags.some((d) => d.code === "PCIE_POWER_MISMATCH")).toBe(true);
+    expect(diags.some((d) => d.code === "PCIE_HEIGHT_INCOMPATIBLE")).toBe(false);
+    // m2-2: slotWidth 2 > 1 -> PCIE_WIDTH_OVERFLOW
+    expect(
+      diags.some((d) => d.code === "PCIE_WIDTH_OVERFLOW" && d.message.includes("single-slot")),
+    ).toBe(true);
+    // pcie-1: m.2 card in pcie slot -> PCIE_FORM_FACTOR_INCOMPATIBLE
+    expect(
+      diags.some((d) => d.code === "PCIE_FORM_FACTOR_INCOMPATIBLE" && d.message.includes("pcie-1")),
+    ).toBe(true);
+
+    // Pro-AV port metadata is forwarded through resolvePorts for card ports
+    const ports = resolvePorts(parsed.spec);
+    const cardPort = ports.get("srv-av:m2-1/sdi1");
+    expect(cardPort).toMatchObject({
+      connector: "micro-bnc",
+      category: "video",
+      impedanceOhms: 75,
+      sdiStandard: "12g-sdi",
+      avProtocol: "sdi",
+    });
+  });
+
+  it("rejects PCIe catalog card installed in an M.2 slot with PCIE_FORM_FACTOR_INCOMPATIBLE", () => {
+    const parsed = parseRackYaml(`
+uTotal: 4
+widthMm: 800
+devices:
+  - id: srv-m2
+    uStart: 1
+    uHeight: 1
+    face: front
+    isFullDepth: true
+    pcieSlots:
+      - id: m2-1
+        formFactor: m.2
+    cards:
+      - slot: m2-1
+        slug: generic-nic-2x10g-sfp+
+`);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.spec) {
+      return;
+    }
+    const diags = validateDeviceSlots(parsed.spec);
+    expect(diags.some((d) => d.code === "PCIE_FORM_FACTOR_INCOMPATIBLE")).toBe(true);
+    expect(diags.some((d) => d.code === "PCIE_HEIGHT_INCOMPATIBLE")).toBe(false);
+  });
+
+  it("forwards Pro-AV port metadata on module and shelf-item ports", () => {
+    const parsed = parseRackYaml(`
+uTotal: 6
+widthMm: 800
+devices:
+  - id: chassis-1
+    uStart: 4
+    uHeight: 1
+    face: front
+    moduleBays:
+      - id: bay-1
+        widthMm: 140
+    modules:
+      - bay: bay-1
+        name: MADI Module
+        ports:
+          - portId: madi1
+            face: front
+            connector: bnc
+            category: audio
+            impedanceOhms: 75
+            avProtocol: madi
+            signalLevel: line
+            balanced: true
+            phantomPower48v: false
+  - id: shelf-1
+    slug: generic-shelf-1u
+    uStart: 2
+    uHeight: 1
+    face: front
+    shelfItems:
+      - id: node-1
+        widthMm: 160
+        heightMm: 40
+        ports:
+          - portId: st2110
+            face: rear
+            connector: sfp28
+            category: video
+            avProtocol: smpte-2110
+            sdiStandard: 12g-sdi
+            dmxUniverse: 2
+`);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.spec) {
+      return;
+    }
+    const ports = resolvePorts(parsed.spec);
+    expect(ports.get("chassis-1:bay-1/madi1")).toMatchObject({
+      impedanceOhms: 75,
+      avProtocol: "madi",
+      signalLevel: "line",
+      balanced: true,
+      phantomPower48v: false,
+    });
+    expect(ports.get("shelf-1:node-1/st2110")).toMatchObject({
+      avProtocol: "smpte-2110",
+      sdiStandard: "12g-sdi",
+      dmxUniverse: 2,
+    });
+  });
+});
