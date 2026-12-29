@@ -1,3 +1,9 @@
+## [2.4.0](https://github.com/benwart/rack-design/compare/v2.3.0...v2.4.0) (2026-12-29)
+
+### Features
+
+* **core:** add mini-pcie (50.8 x 30 mm) card form factor support ([#16](https://github.com/benwart/rack-design/issues/16)) ([5247848](https://github.com/benwart/rack-design/commit/52478481237ce7e729b4bf3fa2cdf75d1269bcfea9038c942b1ddf56bf06c492))
+
 ## [2.3.0](https://github.com/benwart/rack-design/compare/v2.2.0...v2.3.0) (2026-12-28)
 
 ### Features
