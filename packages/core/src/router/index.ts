@@ -110,8 +110,12 @@ export {
 export {
   BUNDLE_CLUSTER_MAX_GAP_MM,
   computeBundleTies,
+  computeSideBundleTies,
   HORIZONTAL_STATION_STEP_MM,
   RAIL_ANCHOR_REACH_MM,
+  type SideLacingBarBand,
+  type SideTieEligibleLeg,
+  type SideTrunkZone,
   TIE_END_CLEARANCE_MM,
   TIE_WRAP_OVERHANG_MM,
   VERTICAL_STATION_STEP_U,

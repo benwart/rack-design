@@ -1749,6 +1749,7 @@ export function composeRackSvg(
         resolveZeroUPdu,
         ...(options.resolveCable ? { resolveCable: options.resolveCable } : {}),
         scopeId,
+        hiddenLayers: hiddenSet,
       });
       if (sideBuckets.devices.length > 0) {
         layerContent.get(placement.face)?.push(wrap(sideBuckets.devices));
@@ -1782,6 +1783,9 @@ export function composeRackSvg(
       }
       if (sideBuckets.cablesLighting.length > 0) {
         layerContent.get("cables-lighting")?.push(wrap(sideBuckets.cablesLighting));
+      }
+      if (sideBuckets.cableTies.length > 0) {
+        cableTiesMarkup.push(wrap(sideBuckets.cableTies));
       }
 
       // Side enclosure panel (high z-order)

@@ -18,10 +18,23 @@ import {
   TOP_BADGE_Y_MM,
 } from "../router/entries.js";
 import { filletPolyline, type Point2D } from "../router/fillets.js";
-import { buildRackLayout, type RackLayout } from "../router/geometry.js";
-import { assignCorridorTracks, type TrackInterval } from "../router/tracks.js";
+import { buildRackLayout, type RackLayout, type VerticalCorridor } from "../router/geometry.js";
+import {
+  BUNDLE_CLUSTER_MAX_GAP_MM,
+  computeSideBundleTies,
+  type SideLacingBarBand,
+  type SideTieEligibleLeg,
+  type SideTrunkZone,
+} from "../router/ties.js";
+import {
+  assignCorridorTracks,
+  DEFAULT_VISUAL_GAP_MM,
+  type TrackAssignment,
+  type TrackInterval,
+} from "../router/tracks.js";
 import {
   CABLE_DEFAULTS,
+  cableStrokeWidthMm,
   rackHeightMm,
   sideChannelWidthMm,
   U_HEIGHT_MM,
@@ -32,6 +45,7 @@ import type {
   CableCategory,
   CableManagementItem,
   CableSpec,
+  CableTieCategoryGroup,
   DeviceMetadata,
   DevicePlacement,
   DevicePowerSpec,
@@ -44,6 +58,7 @@ import type {
   RouteResult,
   ShelfItemCatalogSpec,
   SideFace,
+  SvgLayerName,
   ZeroUPduCatalogSpec,
 } from "../types.js";
 import { isExternalEndpoint } from "../types.js";
@@ -84,6 +99,7 @@ export interface SideViewRenderBuckets {
   readonly cablesVideo: string;
   readonly cablesAudio: string;
   readonly cablesLighting: string;
+  readonly cableTies: string;
 }
 
 /**
@@ -764,6 +780,405 @@ function formatSideCableTooltip(
   return parts.join(" \u2022 ");
 }
 
+const SIDE_CATEGORY_SEPARATION_MM = BUNDLE_CLUSTER_MAX_GAP_MM + 4;
+
+interface SideTrunkInterval extends TrackInterval {
+  readonly categoryGroup: CableTieCategoryGroup;
+  readonly isHairpin?: boolean;
+  readonly singleOdMm?: number;
+  readonly corridorX?: number;
+}
+
+function extractCorridorVerticalX(
+  svgPathD: string,
+  corridor: VerticalCorridor | undefined,
+): number | undefined {
+  if (!corridor) return undefined;
+  const tokens = svgPathD.match(/[MmLlHhVvQqCcAaZz]|-?\d+(?:\.\d+)?/g);
+  if (!tokens) return undefined;
+
+  let cmd = "";
+  let x = 0;
+  let y = 0;
+  let i = 0;
+  let bestX: number | undefined;
+  let bestLen = 0;
+
+  const nextNum = (): number => {
+    const val = Number(tokens[i]);
+    i += 1;
+    return Number.isFinite(val) ? val : 0;
+  };
+
+  const recordVert = (vx: number, y1: number, y2: number): void => {
+    const len = Math.abs(y2 - y1);
+    if (len < 2) return;
+    if (vx >= corridor.minX - 1 && vx <= corridor.maxX + 1 && len > bestLen) {
+      bestLen = len;
+      bestX = vx;
+    }
+  };
+
+  while (i < tokens.length) {
+    const tok = tokens[i] ?? "";
+    if (/^[MmLlHhVvQqCcAaZz]$/.test(tok)) {
+      cmd = tok;
+      i += 1;
+      continue;
+    }
+    if (cmd === "M" || cmd === "m") {
+      const nx = cmd === "m" ? x + nextNum() : nextNum();
+      const ny = cmd === "m" ? y + nextNum() : nextNum();
+      x = nx;
+      y = ny;
+      cmd = cmd === "m" ? "l" : "L";
+    } else if (cmd === "L" || cmd === "l") {
+      const nx = cmd === "l" ? x + nextNum() : nextNum();
+      const ny = cmd === "l" ? y + nextNum() : nextNum();
+      if (Math.abs(nx - x) < 0.1) recordVert((x + nx) / 2, y, ny);
+      x = nx;
+      y = ny;
+    } else if (cmd === "H" || cmd === "h") {
+      x = cmd === "h" ? x + nextNum() : nextNum();
+    } else if (cmd === "V" || cmd === "v") {
+      const ny = cmd === "v" ? y + nextNum() : nextNum();
+      recordVert(x, y, ny);
+      y = ny;
+    } else if (cmd === "Q" || cmd === "q") {
+      nextNum();
+      nextNum();
+      x = cmd === "q" ? x + nextNum() : nextNum();
+      y = cmd === "q" ? y + nextNum() : nextNum();
+    } else if (cmd === "C" || cmd === "c") {
+      nextNum();
+      nextNum();
+      nextNum();
+      nextNum();
+      x = cmd === "c" ? x + nextNum() : nextNum();
+      y = cmd === "c" ? y + nextNum() : nextNum();
+    } else if (cmd === "A" || cmd === "a") {
+      nextNum();
+      nextNum();
+      nextNum();
+      nextNum();
+      nextNum();
+      x = cmd === "a" ? x + nextNum() : nextNum();
+      y = cmd === "a" ? y + nextNum() : nextNum();
+    } else {
+      i += 1;
+    }
+  }
+
+  return bestX;
+}
+
+function assignGroupSideTracks(
+  intervals: readonly SideTrunkInterval[],
+  pinched: boolean,
+): ReadonlyMap<string, TrackAssignment> {
+  if (intervals.length === 0) {
+    return new Map();
+  }
+  const hasCorridorOrder = intervals.some((item) => item.corridorX !== undefined);
+  if (!hasCorridorOrder) {
+    return assignCorridorTracks(intervals, { pinched });
+  }
+
+  const normalized = intervals
+    .map((item) => ({
+      id: item.id,
+      lo: Math.min(item.start, item.end),
+      hi: Math.max(item.start, item.end),
+      odMm: Number.isFinite(item.odMm) && item.odMm > 0 ? item.odMm : 1,
+      corridorX: item.corridorX,
+    }))
+    .sort((a, b) => {
+      const ax = a.corridorX ?? Infinity;
+      const bx = b.corridorX ?? Infinity;
+      if (ax !== bx) return ax - bx;
+      if (a.lo !== b.lo) return a.lo - b.lo;
+      if (a.hi !== b.hi) return a.hi - b.hi;
+      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+    });
+
+  const tracks: Array<{
+    corridorX: number | undefined;
+    items: Array<{ lo: number; hi: number; odMm: number }>;
+  }> = [];
+  const itemTrack = new Map<string, number>();
+
+  for (const item of normalized) {
+    let assigned = -1;
+    for (let t = 0; t < tracks.length; t++) {
+      const track = tracks[t];
+      if (!track) continue;
+      const sameCorridorLane =
+        item.corridorX === undefined ||
+        (track.corridorX !== undefined && Math.abs(track.corridorX - item.corridorX) <= 0.5) ||
+        t === tracks.length - 1;
+      if (!sameCorridorLane) continue;
+      const hasOverlap = track.items.some((o) => o.lo <= item.hi && item.lo <= o.hi);
+      if (!hasOverlap) {
+        track.items.push({ lo: item.lo, hi: item.hi, odMm: item.odMm });
+        assigned = t;
+        break;
+      }
+    }
+    if (assigned === -1) {
+      assigned = tracks.length;
+      tracks.push({
+        corridorX: item.corridorX,
+        items: [{ lo: item.lo, hi: item.hi, odMm: item.odMm }],
+      });
+    }
+    itemTrack.set(item.id, assigned);
+  }
+
+  const trackMaxOd = tracks.map((track) =>
+    track.items.reduce((maxOd, item) => Math.max(maxOd, item.odMm), 0),
+  );
+  const visualGap = pinched ? 0 : DEFAULT_VISUAL_GAP_MM;
+  const rawCenters: number[] = [0];
+  for (let t = 1; t < trackMaxOd.length; t++) {
+    const prevCenter = rawCenters[t - 1] as number;
+    const prevOd = trackMaxOd[t - 1] as number;
+    const currOd = trackMaxOd[t] as number;
+    rawCenters.push(prevCenter + (prevOd + currOd) / 2 + visualGap);
+  }
+  const mid = (rawCenters[rawCenters.length - 1] as number) / 2;
+  const centeredOffsets = rawCenters.map((c) => {
+    const val = c - mid;
+    return Object.is(val, -0) ? 0 : val;
+  });
+
+  const result = new Map<string, TrackAssignment>();
+  for (const [id, trackIndex] of itemTrack.entries()) {
+    result.set(id, {
+      trackIndex,
+      offsetMm: centeredOffsets[trackIndex] as number,
+    });
+  }
+  return result;
+}
+
+function toSideCategoryGroup(category: CableCategory): CableTieCategoryGroup {
+  return category === "power" ? "power" : "data";
+}
+
+function layerForSideCableCategory(category: CableCategory): SvgLayerName {
+  switch (category) {
+    case "power":
+      return "cables-power";
+    case "av":
+    case "video":
+      return "cables-video";
+    case "audio":
+      return "cables-audio";
+    case "lighting":
+      return "cables-lighting";
+    default:
+      return "cables-data";
+  }
+}
+
+function computeTrackGroupBounds(
+  intervals: readonly SideTrunkInterval[],
+  assigned: ReadonlyMap<string, TrackAssignment>,
+): { readonly minEdge: number; readonly maxEdge: number } {
+  let minEdge = Infinity;
+  let maxEdge = -Infinity;
+  for (const item of intervals) {
+    const track = assigned.get(item.id);
+    if (!track) continue;
+    const halfOd = (Number.isFinite(item.odMm) && item.odMm > 0 ? item.odMm : 1) / 2;
+    minEdge = Math.min(minEdge, track.offsetMm - halfOd);
+    maxEdge = Math.max(maxEdge, track.offsetMm + halfOd);
+  }
+  return { minEdge, maxEdge };
+}
+
+/**
+ * Assign side-view trunk lanes grouped by categoryGroup (data vs power) using
+ * the same pinched track packing as front/rear vertical corridors so bundled
+ * cables stay adjacent and never interleave across power/data boundaries.
+ */
+function assignSideTrunkTracks(
+  intervals: readonly SideTrunkInterval[],
+  pinched: boolean,
+): ReadonlyMap<string, TrackAssignment> {
+  if (intervals.length === 0) {
+    return new Map();
+  }
+  const expandHairpins = (
+    list: readonly SideTrunkInterval[],
+    assigned: ReadonlyMap<string, TrackAssignment>,
+  ): Map<string, TrackAssignment> => {
+    const out = new Map<string, TrackAssignment>();
+    for (const item of list) {
+      const track = assigned.get(item.id);
+      if (!track) continue;
+      if (item.isHairpin) {
+        const legOd = item.singleOdMm ?? item.odMm / 2;
+        const legPitch = Math.min(legOd, Math.max(4, cableStrokeWidthMm(legOd) + 1.5));
+        const halfPitch = legPitch / 2;
+        out.set(item.id, {
+          trackIndex: track.trackIndex,
+          offsetMm: track.offsetMm - halfPitch,
+        });
+        out.set(`${item.id}:slack`, {
+          trackIndex: track.trackIndex,
+          offsetMm: track.offsetMm + halfPitch,
+        });
+      } else {
+        out.set(item.id, track);
+      }
+    }
+    return out;
+  };
+
+  const dataIntervals = intervals.filter((item) => item.categoryGroup === "data");
+  const powerIntervals = intervals.filter((item) => item.categoryGroup === "power");
+  const dataRaw = assignGroupSideTracks(dataIntervals, pinched);
+  const powerRaw = assignGroupSideTracks(powerIntervals, pinched);
+
+  if (dataRaw.size === 0) return expandHairpins(powerIntervals, powerRaw);
+  if (powerRaw.size === 0) return expandHairpins(dataIntervals, dataRaw);
+
+  const dataBounds = computeTrackGroupBounds(dataIntervals, dataRaw);
+  const powerBounds = computeTrackGroupBounds(powerIntervals, powerRaw);
+  const dataSpan = dataBounds.maxEdge - dataBounds.minEdge;
+  const powerSpan = powerBounds.maxEdge - powerBounds.minEdge;
+  const totalSpan = dataSpan + SIDE_CATEGORY_SEPARATION_MM + powerSpan;
+  const dataShift = -totalSpan / 2 - dataBounds.minEdge;
+  const powerShift = dataShift + dataSpan + SIDE_CATEGORY_SEPARATION_MM - powerBounds.minEdge;
+
+  const dataExpanded = expandHairpins(dataIntervals, dataRaw);
+  const powerExpanded = expandHairpins(powerIntervals, powerRaw);
+  const merged = new Map<string, TrackAssignment>();
+  let maxDataTrack = -1;
+  for (const [id, track] of dataExpanded.entries()) {
+    maxDataTrack = Math.max(maxDataTrack, track.trackIndex);
+    merged.set(id, {
+      trackIndex: track.trackIndex,
+      offsetMm: track.offsetMm + dataShift,
+    });
+  }
+  const powerTrackBase = maxDataTrack + 1;
+  for (const [id, track] of powerExpanded.entries()) {
+    merged.set(id, {
+      trackIndex: powerTrackBase + track.trackIndex,
+      offsetMm: track.offsetMm + powerShift,
+    });
+  }
+  return merged;
+}
+
+function computeSideTrunkShift(
+  baseTrunkX: number,
+  dir: 1 | -1,
+  tracks: ReadonlyMap<string, TrackAssignment>,
+  depthMm: number,
+): number {
+  if (tracks.size === 0) return 0;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  for (const track of tracks.values()) {
+    const x = baseTrunkX + dir * track.offsetMm;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+  }
+  const margin = 8;
+  if (minX < margin && maxX > depthMm - margin) {
+    return 0;
+  }
+  if (minX < margin) {
+    return margin - minX;
+  }
+  if (maxX > depthMm - margin) {
+    return depthMm - margin - maxX;
+  }
+  return 0;
+}
+
+function buildSideTrunkZones(params: {
+  readonly rack: RackSpec;
+  readonly config: ResolvedRackConfiguration;
+  readonly geom: SideViewGeometry;
+  readonly layout: RackLayout;
+  readonly frontDir: 1 | -1;
+  readonly rearDir: 1 | -1;
+}): readonly SideTrunkZone[] {
+  const { rack, config, geom, layout, frontDir, rearDir } = params;
+  const zones: SideTrunkZone[] = [];
+
+  for (const trunkFace of ["front", "rear"] as const) {
+    const corridor = layout.verticalCorridors.get(`${trunkFace}:${geom.face}`);
+    if (!corridor?.pinchKind) continue;
+
+    const railEdgeX =
+      trunkFace === "front"
+        ? geom.frontRailX + frontDir * (SIDE_RAIL_THICKNESS_MM / 2)
+        : geom.rearLimitX + rearDir * (SIDE_RAIL_THICKNESS_MM / 2);
+
+    const anchorXs: number[] = [railEdgeX];
+    if (trunkFace === "rear") {
+      for (const item of rack.hardware) {
+        if (item.kind !== "vertical-duct" || !hardwareMatchesSide(item, geom.face)) continue;
+        const ductW = 34;
+        const rearEdgeX =
+          geom.face === "left"
+            ? Math.max(4, geom.rearLimitX - ductW - 6)
+            : Math.min(config.depthMm - ductW - 4, geom.rearLimitX + 6);
+        anchorXs.push(rearEdgeX, rearEdgeX + ductW);
+      }
+    }
+
+    const lacingBarBands: SideLacingBarBand[] = [];
+    for (const item of rack.hardware) {
+      if (item.kind !== "lacing-bar") continue;
+      const anchorFace = item.face === "front" ? "front" : "rear";
+      if (anchorFace !== trunkFace && item.face !== "both") continue;
+      const uStart = item.uStart ?? 1;
+      const uHeight = item.uHeight ?? 1;
+      const yTop = uToTopYMm(rack.uTotal, uStart, uHeight);
+      const yBottom = yTop + uHeight * U_HEIGHT_MM;
+      const barX =
+        trunkFace === "front"
+          ? geom.frontRailX + (geom.face === "left" ? 6 : -14)
+          : geom.rearLimitX + (geom.face === "left" ? -14 : 6);
+      lacingBarBands.push({ yTop, yBottom, anchorX: barX + 4 });
+    }
+
+    const minX =
+      trunkFace === "front"
+        ? geom.face === "left"
+          ? geom.frontRailX - SIDE_RAIL_THICKNESS_MM / 2 - 2
+          : 0
+        : geom.face === "left"
+          ? 0
+          : geom.rearLimitX - SIDE_RAIL_THICKNESS_MM / 2 - 2;
+    const maxX =
+      trunkFace === "front"
+        ? geom.face === "left"
+          ? geom.depthMm
+          : geom.frontRailX + SIDE_RAIL_THICKNESS_MM / 2 + 2
+        : geom.face === "left"
+          ? geom.rearLimitX + SIDE_RAIL_THICKNESS_MM / 2 + 2
+          : geom.depthMm;
+
+    zones.push({
+      trunkFace,
+      pinchKind: corridor.pinchKind,
+      minX,
+      maxX,
+      anchorXs,
+      lacingBarBands,
+    });
+  }
+
+  return zones;
+}
+
 function resolveSideHairpinReturnX(
   trunkX: number,
   dir: 1 | -1,
@@ -783,12 +1198,24 @@ function buildSideCablePolyline(params: {
   readonly planned: PlannedSideCable;
   readonly frontTrunkX: number;
   readonly rearTrunkX: number;
+  readonly frontReturnX?: number;
+  readonly rearReturnX?: number;
   readonly frontDir: 1 | -1;
   readonly rearDir: 1 | -1;
   readonly depthMm: number;
   readonly passthroughY: number | undefined;
 }): readonly Point2D[] {
-  const { planned, frontTrunkX, rearTrunkX, frontDir, rearDir, depthMm, passthroughY } = params;
+  const {
+    planned,
+    frontTrunkX,
+    rearTrunkX,
+    frontReturnX,
+    rearReturnX,
+    frontDir,
+    rearDir,
+    depthMm,
+    passthroughY,
+  } = params;
   const { fromPort, toPort, fromAnchor, toAnchor } = planned;
   const hairpin =
     planned.segment?.slackLoop?.method === "vertical-hairpin"
@@ -797,7 +1224,8 @@ function buildSideCablePolyline(params: {
 
   if (fromPort.face === "front" && toPort.face === "front") {
     if (hairpin) {
-      const returnX = resolveSideHairpinReturnX(frontTrunkX, frontDir, planned.odMm, depthMm);
+      const returnX =
+        frontReturnX ?? resolveSideHairpinReturnX(frontTrunkX, frontDir, planned.odMm, depthMm);
       return [
         fromAnchor,
         { x: frontTrunkX, y: fromAnchor.y },
@@ -817,7 +1245,8 @@ function buildSideCablePolyline(params: {
 
   if (fromPort.face === "rear" && toPort.face === "rear") {
     if (hairpin) {
-      const returnX = resolveSideHairpinReturnX(rearTrunkX, rearDir, planned.odMm, depthMm);
+      const returnX =
+        rearReturnX ?? resolveSideHairpinReturnX(rearTrunkX, rearDir, planned.odMm, depthMm);
       return [
         fromAnchor,
         { x: rearTrunkX, y: fromAnchor.y },
@@ -838,7 +1267,8 @@ function buildSideCablePolyline(params: {
   const passY = passthroughY ?? (fromAnchor.y + toAnchor.y) / 2;
   if (fromPort.face === "front") {
     if (hairpin && hairpin.face === "front") {
-      const returnX = resolveSideHairpinReturnX(frontTrunkX, frontDir, planned.odMm, depthMm);
+      const returnX =
+        frontReturnX ?? resolveSideHairpinReturnX(frontTrunkX, frontDir, planned.odMm, depthMm);
       return [
         fromAnchor,
         { x: frontTrunkX, y: fromAnchor.y },
@@ -851,7 +1281,8 @@ function buildSideCablePolyline(params: {
       ];
     }
     if (hairpin && hairpin.face === "rear") {
-      const returnX = resolveSideHairpinReturnX(rearTrunkX, rearDir, planned.odMm, depthMm);
+      const returnX =
+        rearReturnX ?? resolveSideHairpinReturnX(rearTrunkX, rearDir, planned.odMm, depthMm);
       return [
         fromAnchor,
         { x: frontTrunkX, y: fromAnchor.y },
@@ -874,7 +1305,8 @@ function buildSideCablePolyline(params: {
   }
 
   if (hairpin && hairpin.face === "rear") {
-    const returnX = resolveSideHairpinReturnX(rearTrunkX, rearDir, planned.odMm, depthMm);
+    const returnX =
+      rearReturnX ?? resolveSideHairpinReturnX(rearTrunkX, rearDir, planned.odMm, depthMm);
     return [
       fromAnchor,
       { x: rearTrunkX, y: fromAnchor.y },
@@ -887,7 +1319,8 @@ function buildSideCablePolyline(params: {
     ];
   }
   if (hairpin && hairpin.face === "front") {
-    const returnX = resolveSideHairpinReturnX(frontTrunkX, frontDir, planned.odMm, depthMm);
+    const returnX =
+      frontReturnX ?? resolveSideHairpinReturnX(frontTrunkX, frontDir, planned.odMm, depthMm);
     return [
       fromAnchor,
       { x: rearTrunkX, y: fromAnchor.y },
@@ -919,6 +1352,7 @@ function renderSideCables(params: {
   readonly deviceSpans: ReadonlyMap<string, SideHorizontalSpan>;
   readonly shelfItemSpans: ReadonlyMap<string, SideHorizontalSpan>;
   readonly resolveCable?: (slug: string) => CableCatalogSpec | undefined;
+  readonly hiddenLayers?: ReadonlySet<SvgLayerName>;
 }): {
   readonly data: string;
   readonly power: string;
@@ -926,9 +1360,19 @@ function renderSideCables(params: {
   readonly video: string;
   readonly audio: string;
   readonly lighting: string;
+  readonly cableTies: string;
 } {
-  const { rack, config, geom, ports, routeResult, deviceSpans, shelfItemSpans, resolveCable } =
-    params;
+  const {
+    rack,
+    config,
+    geom,
+    ports,
+    routeResult,
+    deviceSpans,
+    shelfItemSpans,
+    resolveCable,
+    hiddenLayers,
+  } = params;
   const portIndex = buildPortIndex(ports);
   const layout = buildRackLayout(rack, rack.hardware);
   const resolvedEntries = resolveCabinetEntries(layout, config.enclosure);
@@ -943,11 +1387,28 @@ function renderSideCables(params: {
   }
 
   const { frontDir, rearDir, baseFrontTrunkX, baseRearTrunkX } = computeSideBaseTrunks(geom);
+  const frontCorridor = layout.verticalCorridors.get(`front:${geom.face}`);
+  const rearCorridor = layout.verticalCorridors.get(`rear:${geom.face}`);
+
+  const findSegmentCorridorX = (
+    segs: readonly RoutedSegment[] | undefined,
+    trunkFace: "front" | "rear",
+  ): number | undefined => {
+    if (!segs) return undefined;
+    const corridor = trunkFace === "front" ? frontCorridor : rearCorridor;
+    if (!corridor) return undefined;
+    for (const seg of segs) {
+      if (seg.face !== trunkFace) continue;
+      const x = extractCorridorVerticalX(seg.svgPathD, corridor);
+      if (x !== undefined) return x;
+    }
+    return undefined;
+  };
 
   const visibleCables: PlannedSideCable[] = [];
   const visibleExternalCables: PlannedSideExternalCable[] = [];
-  const frontIntervals: TrackInterval[] = [];
-  const rearIntervals: TrackInterval[] = [];
+  const frontIntervals: SideTrunkInterval[] = [];
+  const rearIntervals: SideTrunkInterval[] = [];
   const passIntervalsByKey = new Map<string, TrackInterval[]>();
   const rackH = rackHeightMm(rack.uTotal);
 
@@ -964,6 +1425,7 @@ function renderSideCables(params: {
     }
     const defaults = CABLE_DEFAULTS[resolvedCable.type];
     const category = resolvedCable.category;
+    const categoryGroup = toSideCategoryGroup(category);
     const segments = segmentsByCableId.get(cable.id);
 
     if (fromExt || toExt) {
@@ -999,17 +1461,36 @@ function renderSideCables(params: {
       const targetFace: "front" | "rear" =
         matchedEntry && matchedEntry.face !== "both" ? matchedEntry.face : rackPort.face;
       const exitY = exitEdge === "top" ? 0 : exitEdge === "bottom" ? rackH : rackAnchor.y;
-      const interval: TrackInterval = {
-        id: `ext:${cable.id}`,
-        start: rackAnchor.y,
-        end: exitY,
-        odMm: resolvedCable.odMm,
-        destSortKey: exitY,
-      };
-      if (targetFace === "front") {
-        frontIntervals.push(interval);
+      const extHairpin =
+        extSeg?.slackLoop?.method === "vertical-hairpin" ? extSeg.slackLoop : undefined;
+      const targetIntervals = targetFace === "front" ? frontIntervals : rearIntervals;
+
+      const extCorridorX = findSegmentCorridorX(segments, targetFace);
+
+      if (extHairpin) {
+        const minSpanY = Math.min(rackAnchor.y, exitY, extHairpin.yMm);
+        const maxSpanY = Math.max(rackAnchor.y, exitY, extHairpin.yMm);
+        targetIntervals.push({
+          id: `ext:${cable.id}`,
+          start: minSpanY,
+          end: maxSpanY,
+          odMm: resolvedCable.odMm * 2,
+          singleOdMm: resolvedCable.odMm,
+          isHairpin: true,
+          destSortKey: extHairpin.yMm,
+          categoryGroup,
+          ...(extCorridorX !== undefined ? { corridorX: extCorridorX } : {}),
+        });
       } else {
-        rearIntervals.push(interval);
+        targetIntervals.push({
+          id: `ext:${cable.id}`,
+          start: rackAnchor.y,
+          end: exitY,
+          odMm: resolvedCable.odMm,
+          destSortKey: exitY,
+          categoryGroup,
+          ...(extCorridorX !== undefined ? { corridorX: extCorridorX } : {}),
+        });
       }
       visibleExternalCables.push({
         cable,
@@ -1061,6 +1542,9 @@ function renderSideCables(params: {
       ? resolvedCable.color
       : defaults.defaultColor;
     const color = resolveCableColorCss(rawColor);
+    const primarySeg = segments?.[0];
+    const hairpin =
+      primarySeg?.slackLoop?.method === "vertical-hairpin" ? primarySeg.slackLoop : undefined;
 
     let passthroughY: number | undefined;
     let passthroughKey: string | undefined;
@@ -1085,39 +1569,79 @@ function renderSideCables(params: {
       passIntervalsByKey.set(pass.key, list);
     }
 
+    const pushTrunkIntervals = (
+      target: SideTrunkInterval[],
+      trunkFace: "front" | "rear",
+      startY: number,
+      endY: number,
+      destSortKey: number,
+      hasHairpin: boolean,
+    ): void => {
+      const corridorX = findSegmentCorridorX(segments, trunkFace);
+      if (hasHairpin && hairpin) {
+        const minSpanY = Math.min(startY, endY, hairpin.yMm);
+        const maxSpanY = Math.max(startY, endY, hairpin.yMm);
+        target.push({
+          id: cable.id,
+          start: minSpanY,
+          end: maxSpanY,
+          odMm: odMm * 2,
+          singleOdMm: odMm,
+          isHairpin: true,
+          destSortKey: hairpin.yMm,
+          categoryGroup,
+          ...(corridorX !== undefined ? { corridorX } : {}),
+        });
+      } else {
+        target.push({
+          id: cable.id,
+          start: startY,
+          end: endY,
+          odMm,
+          destSortKey,
+          categoryGroup,
+          ...(corridorX !== undefined ? { corridorX } : {}),
+        });
+      }
+    };
+
     if (fromPort.face === "front" && toPort.face === "front") {
-      frontIntervals.push({
-        id: cable.id,
-        start: fromAnchor.y,
-        end: toAnchor.y,
-        odMm,
-        destSortKey: toAnchor.y,
-      });
+      pushTrunkIntervals(
+        frontIntervals,
+        "front",
+        fromAnchor.y,
+        toAnchor.y,
+        toAnchor.y,
+        hairpin !== undefined,
+      );
     } else if (fromPort.face === "rear" && toPort.face === "rear") {
-      rearIntervals.push({
-        id: cable.id,
-        start: fromAnchor.y,
-        end: toAnchor.y,
-        odMm,
-        destSortKey: toAnchor.y,
-      });
+      pushTrunkIntervals(
+        rearIntervals,
+        "rear",
+        fromAnchor.y,
+        toAnchor.y,
+        toAnchor.y,
+        hairpin !== undefined,
+      );
     } else if (passthroughY !== undefined) {
       const frontY = fromPort.face === "front" ? fromAnchor.y : toAnchor.y;
       const rearY = fromPort.face === "rear" ? fromAnchor.y : toAnchor.y;
-      frontIntervals.push({
-        id: cable.id,
-        start: frontY,
-        end: passthroughY,
-        odMm,
-        destSortKey: passthroughY,
-      });
-      rearIntervals.push({
-        id: cable.id,
-        start: passthroughY,
-        end: rearY,
-        odMm,
-        destSortKey: rearY,
-      });
+      pushTrunkIntervals(
+        frontIntervals,
+        "front",
+        frontY,
+        passthroughY,
+        passthroughY,
+        hairpin?.face === "front",
+      );
+      pushTrunkIntervals(
+        rearIntervals,
+        "rear",
+        passthroughY,
+        rearY,
+        rearY,
+        hairpin?.face === "rear",
+      );
     }
 
     visibleCables.push({
@@ -1133,12 +1657,22 @@ function renderSideCables(params: {
       toAnchor,
       ...(passthroughY !== undefined ? { passthroughY } : {}),
       ...(passthroughKey !== undefined ? { passthroughKey } : {}),
-      ...(segments?.[0] !== undefined ? { segment: segments[0] } : {}),
+      ...(primarySeg !== undefined ? { segment: primarySeg } : {}),
     });
   }
 
-  const frontTracks = assignCorridorTracks(frontIntervals);
-  const rearTracks = assignCorridorTracks(rearIntervals);
+  const frontPinched = layout.verticalCorridors.get(`front:${geom.face}`)?.pinched ?? false;
+  const rearPinched = layout.verticalCorridors.get(`rear:${geom.face}`)?.pinched ?? false;
+  const frontTracks = assignSideTrunkTracks(frontIntervals, frontPinched);
+  const rearTracks = assignSideTrunkTracks(rearIntervals, rearPinched);
+  const frontTrunkShift = computeSideTrunkShift(
+    baseFrontTrunkX,
+    frontDir,
+    frontTracks,
+    geom.depthMm,
+  );
+  const rearTrunkShift = computeSideTrunkShift(baseRearTrunkX, rearDir, rearTracks, geom.depthMm);
+
   const passTracksByKey = new Map<string, ReadonlyMap<string, { readonly offsetMm: number }>>();
   for (const [key, intervals] of passIntervalsByKey.entries()) {
     passTracksByKey.set(key, assignCorridorTracks(intervals));
@@ -1152,17 +1686,39 @@ function renderSideCables(params: {
     audio: [],
     lighting: [],
   };
+  const sideTieLegs: SideTieEligibleLeg[] = [];
+
+  const clampFrontTrunkX = (rawX: number, frontPortXs: readonly number[]): number => {
+    let x = rawX;
+    if (frontPortXs.length > 0) {
+      x =
+        frontDir > 0
+          ? Math.max(x, Math.max(...frontPortXs) + 12)
+          : Math.min(x, Math.min(...frontPortXs) - 12);
+    }
+    return x;
+  };
+
+  const clampRearTrunkX = (rawX: number, rearPortXs: readonly number[]): number => {
+    let x = rawX;
+    if (rearPortXs.length > 0) {
+      x =
+        rearDir > 0
+          ? Math.max(x, Math.max(...rearPortXs) + 14)
+          : Math.min(x, Math.min(...rearPortXs) - 14);
+    }
+    return x;
+  };
 
   for (const planned of visibleCables) {
     const frontOffset = frontTracks.get(planned.cable.id)?.offsetMm ?? 0;
     const rearOffset = rearTracks.get(planned.cable.id)?.offsetMm ?? 0;
+    const frontSlackTrack = frontTracks.get(`${planned.cable.id}:slack`);
+    const rearSlackTrack = rearTracks.get(`${planned.cable.id}:slack`);
     const passOffset =
       planned.passthroughKey !== undefined
         ? (passTracksByKey.get(planned.passthroughKey)?.get(planned.cable.id)?.offsetMm ?? 0)
         : 0;
-
-    let frontTrunkX = baseFrontTrunkX + frontDir * frontOffset;
-    let rearTrunkX = baseRearTrunkX + rearDir * rearOffset;
 
     // Guarantee trunk clears both port faces even for overflowing devices
     const frontPortXs: number[] = [];
@@ -1172,18 +1728,28 @@ function renderSideCables(params: {
     if (planned.toPort.face === "front") frontPortXs.push(planned.toAnchor.x);
     else rearPortXs.push(planned.toAnchor.x);
 
-    if (frontPortXs.length > 0) {
-      frontTrunkX =
-        frontDir > 0
-          ? Math.max(frontTrunkX, Math.max(...frontPortXs) + 12)
-          : Math.min(frontTrunkX, Math.min(...frontPortXs) - 12);
-    }
-    if (rearPortXs.length > 0) {
-      rearTrunkX =
-        rearDir > 0
-          ? Math.max(rearTrunkX, Math.max(...rearPortXs) + 14)
-          : Math.min(rearTrunkX, Math.min(...rearPortXs) - 14);
-    }
+    const frontTrunkX = clampFrontTrunkX(
+      baseFrontTrunkX + frontDir * frontOffset + frontTrunkShift,
+      frontPortXs,
+    );
+    const rearTrunkX = clampRearTrunkX(
+      baseRearTrunkX + rearDir * rearOffset + rearTrunkShift,
+      rearPortXs,
+    );
+    const frontReturnX =
+      frontSlackTrack !== undefined
+        ? clampFrontTrunkX(
+            baseFrontTrunkX + frontDir * frontSlackTrack.offsetMm + frontTrunkShift,
+            frontPortXs,
+          )
+        : undefined;
+    const rearReturnX =
+      rearSlackTrack !== undefined
+        ? clampRearTrunkX(
+            baseRearTrunkX + rearDir * rearSlackTrack.offsetMm + rearTrunkShift,
+            rearPortXs,
+          )
+        : undefined;
 
     const passthroughY =
       planned.passthroughY !== undefined ? planned.passthroughY + passOffset : undefined;
@@ -1192,6 +1758,8 @@ function renderSideCables(params: {
       planned,
       frontTrunkX,
       rearTrunkX,
+      ...(frontReturnX !== undefined ? { frontReturnX } : {}),
+      ...(rearReturnX !== undefined ? { rearReturnX } : {}),
       frontDir,
       rearDir,
       depthMm: geom.depthMm,
@@ -1207,7 +1775,16 @@ function renderSideCables(params: {
       continue;
     }
 
-    const coreWidth = Math.max(1.5, Math.min(10, planned.odMm * 0.65));
+    if (!hiddenLayers?.has(layerForSideCableCategory(planned.category))) {
+      sideTieLegs.push({
+        cableId: planned.cable.id,
+        category: planned.category,
+        odMm: planned.odMm,
+        straightSegments: filleted.straightSegments,
+      });
+    }
+
+    const coreWidth = cableStrokeWidthMm(planned.odMm);
     const haloWidth = coreWidth + 2.6;
     const tooltipText = formatSideCableTooltip(
       planned.cable,
@@ -1233,27 +1810,6 @@ function renderSideCables(params: {
         "stroke-linejoin": "round",
       }),
     ];
-
-    if (planned.segment?.tiePoints) {
-      const sideMinY = Math.min(planned.fromAnchor.y, planned.toAnchor.y);
-      const sideMaxY = Math.max(planned.fromAnchor.y, planned.toAnchor.y);
-      for (const tp of planned.segment.tiePoints) {
-        if (tp.orientation === "vertical") continue;
-        if (tp.yMm < sideMinY || tp.yMm > sideMaxY) continue;
-        const tieX = tp.face === "front" ? frontTrunkX : rearTrunkX;
-        cableChildren.push(
-          renderCableTiePoint(
-            {
-              ...tp,
-              xMm: tieX,
-              orientation: "horizontal",
-              spanMm: Math.max(8, coreWidth + 3),
-            },
-            planned.cable.id,
-          ),
-        );
-      }
-    }
 
     buckets[planned.category].push(
       svgEl(
@@ -1281,16 +1837,24 @@ function renderSideCables(params: {
 
   for (const ext of visibleExternalCables) {
     const trackKey = `ext:${ext.cable.id}`;
-    const trackOffset =
-      ext.targetFace === "front"
-        ? (frontTracks.get(trackKey)?.offsetMm ?? 0)
-        : (rearTracks.get(trackKey)?.offsetMm ?? 0);
-    const trunkDir: 1 | -1 = ext.targetFace === "front" ? frontDir : rearDir;
-    const rawTrunkX =
-      ext.targetFace === "front"
-        ? baseFrontTrunkX + frontDir * trackOffset
-        : baseRearTrunkX + rearDir * trackOffset;
+    const slackTrackKey = `ext:${ext.cable.id}:slack`;
+    const isFront = ext.targetFace === "front";
+    const trackOffset = isFront
+      ? (frontTracks.get(trackKey)?.offsetMm ?? 0)
+      : (rearTracks.get(trackKey)?.offsetMm ?? 0);
+    const slackTrack = isFront ? frontTracks.get(slackTrackKey) : rearTracks.get(slackTrackKey);
+    const trunkDir: 1 | -1 = isFront ? frontDir : rearDir;
+    const trunkShift = isFront ? frontTrunkShift : rearTrunkShift;
+    const baseTrunkX = isFront ? baseFrontTrunkX : baseRearTrunkX;
+    const rawTrunkX = baseTrunkX + trunkDir * trackOffset + trunkShift;
     const trunkX = Math.min(Math.max(rawTrunkX, 8), geom.depthMm - 8);
+    const allocatedReturnX =
+      slackTrack !== undefined
+        ? Math.min(
+            Math.max(baseTrunkX + trunkDir * slackTrack.offsetMm + trunkShift, 8),
+            geom.depthMm - 8,
+          )
+        : undefined;
     const hairpin =
       ext.segment?.slackLoop?.method === "vertical-hairpin" ? ext.segment.slackLoop : undefined;
 
@@ -1299,7 +1863,8 @@ function renderSideCables(params: {
     if (ext.exitEdge === "top" || ext.exitEdge === "bottom") {
       const edgeY = ext.exitEdge === "top" ? 0 : rackH;
       if (hairpin) {
-        const returnX = resolveSideHairpinReturnX(trunkX, trunkDir, ext.odMm, geom.depthMm);
+        const returnX =
+          allocatedReturnX ?? resolveSideHairpinReturnX(trunkX, trunkDir, ext.odMm, geom.depthMm);
         exitPoint = { x: returnX, y: edgeY };
         polyline = [
           ext.rackAnchor,
@@ -1315,7 +1880,8 @@ function renderSideCables(params: {
     } else if (ext.exitEdge === "rear") {
       exitPoint = { x: geom.face === "left" ? 0 : geom.depthMm, y: ext.rackAnchor.y };
       if (hairpin) {
-        const returnX = resolveSideHairpinReturnX(trunkX, trunkDir, ext.odMm, geom.depthMm);
+        const returnX =
+          allocatedReturnX ?? resolveSideHairpinReturnX(trunkX, trunkDir, ext.odMm, geom.depthMm);
         polyline = [
           ext.rackAnchor,
           { x: trunkX, y: ext.rackAnchor.y },
@@ -1384,7 +1950,7 @@ function renderSideCables(params: {
     }
   }
 
-  for (const { ext, trunkX, exitPoint, polyline } of preparedExternals) {
+  for (const { ext, exitPoint, polyline } of preparedExternals) {
     const filleted = filletPolyline({
       points: polyline,
       minBendRadiusMm: ext.minBendRadiusMm,
@@ -1395,7 +1961,16 @@ function renderSideCables(params: {
       continue;
     }
 
-    const coreWidth = Math.max(1.5, Math.min(10, ext.odMm * 0.65));
+    if (!hiddenLayers?.has(layerForSideCableCategory(ext.category))) {
+      sideTieLegs.push({
+        cableId: ext.cable.id,
+        category: ext.category,
+        odMm: ext.odMm,
+        straightSegments: filleted.straightSegments,
+      });
+    }
+
+    const coreWidth = cableStrokeWidthMm(ext.odMm);
     const haloWidth = coreWidth + 2.6;
     const badgePos = sideBadgeCoords.get(ext.cable.id);
     const exitMarker: ExternalExitMarker = {
@@ -1430,26 +2005,6 @@ function renderSideCables(params: {
       renderExternalExitBadge(exitMarker, ext.cable.id, ext.color),
     ];
 
-    if (ext.segment?.tiePoints) {
-      const sideMinY = Math.min(ext.rackAnchor.y, exitPoint.y);
-      const sideMaxY = Math.max(ext.rackAnchor.y, exitPoint.y);
-      for (const tp of ext.segment.tiePoints) {
-        if (tp.orientation === "vertical") continue;
-        if (tp.yMm < sideMinY || tp.yMm > sideMaxY) continue;
-        extChildren.push(
-          renderCableTiePoint(
-            {
-              ...tp,
-              xMm: trunkX,
-              orientation: "horizontal",
-              spanMm: Math.max(8, coreWidth + 3),
-            },
-            ext.cable.id,
-          ),
-        );
-      }
-    }
-
     buckets[ext.category].push(
       svgEl(
         "g",
@@ -1467,6 +2022,22 @@ function renderSideCables(params: {
     );
   }
 
+  const trunkZones = buildSideTrunkZones({
+    rack,
+    config,
+    geom,
+    layout,
+    frontDir,
+    rearDir,
+  });
+  const sideBundleTies = computeSideBundleTies({
+    uTotal: rack.uTotal,
+    totalHeightMm: rackH,
+    zones: trunkZones,
+    legs: sideTieLegs,
+  });
+  const cableTies = sideBundleTies.map((tie) => renderCableTiePoint(tie)).join("");
+
   return {
     data: buckets.data.join(""),
     power: buckets.power.join(""),
@@ -1474,6 +2045,7 @@ function renderSideCables(params: {
     video: buckets.video.join(""),
     audio: buckets.audio.join(""),
     lighting: buckets.lighting.join(""),
+    cableTies,
   };
 }
 
@@ -1488,6 +2060,7 @@ export function renderSideViewContents(params: {
   readonly resolveZeroUPdu?: (slug: string) => ZeroUPduCatalogSpec | undefined;
   readonly resolveCable?: (slug: string) => CableCatalogSpec | undefined;
   readonly scopeId?: string;
+  readonly hiddenLayers?: ReadonlySet<SvgLayerName>;
 }): SideViewRenderBuckets {
   const {
     rack,
@@ -1500,6 +2073,7 @@ export function renderSideViewContents(params: {
     resolveZeroUPdu,
     resolveCable,
     scopeId,
+    hiddenLayers,
   } = params;
   const scopedId = (raw: string): string =>
     scopeId ? sanitizeSvgId(`${scopeId}_${raw}`) : sanitizeSvgId(raw);
@@ -1938,6 +2512,7 @@ export function renderSideViewContents(params: {
     deviceSpans,
     shelfItemSpans,
     ...(resolveCable ? { resolveCable } : {}),
+    ...(hiddenLayers ? { hiddenLayers } : {}),
   });
 
   return {
@@ -1952,5 +2527,6 @@ export function renderSideViewContents(params: {
     cablesVideo: sideCables.video,
     cablesAudio: sideCables.audio,
     cablesLighting: sideCables.lighting,
+    cableTies: sideCables.cableTies,
   };
 }

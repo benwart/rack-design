@@ -47,6 +47,28 @@ export interface BundleTiesResult {
   readonly tiePointsByLegKey: ReadonlyMap<string, readonly BundleTie[]>;
 }
 
+export interface SideTieEligibleLeg {
+  readonly cableId: string;
+  readonly category: CableCategory;
+  readonly odMm: number;
+  readonly straightSegments: readonly StraightSegment[];
+}
+
+export interface SideLacingBarBand {
+  readonly yTop: number;
+  readonly yBottom: number;
+  readonly anchorX: number;
+}
+
+export interface SideTrunkZone {
+  readonly trunkFace: ViewFace;
+  readonly pinchKind: "velcro" | "zip-tie";
+  readonly minX: number;
+  readonly maxX: number;
+  readonly anchorXs: readonly number[];
+  readonly lacingBarBands: readonly SideLacingBarBand[];
+}
+
 interface StationCrossing {
   readonly legKey: string;
   readonly cableId: string;
@@ -534,4 +556,158 @@ export function computeBundleTies(
   }
 
   return { bundleTies, tiePointsByLegKey };
+}
+
+function findSidePhysicalAnchor(
+  cluster: readonly StationCrossing[],
+  stationY: number,
+  zone: SideTrunkZone,
+): { readonly anchorX: number; readonly anchorKind: "rail" | "lacing-bar" } | undefined {
+  let bestAnchorX: number | undefined;
+  let bestGap = Infinity;
+  let bestKind: "rail" | "lacing-bar" = "rail";
+
+  for (const crossing of cluster) {
+    for (const anchorX of zone.anchorXs) {
+      const gap = Math.max(0, Math.abs(crossing.pos - anchorX) - crossing.halfStroke);
+      if (gap <= RAIL_ANCHOR_REACH_MM && gap < bestGap) {
+        bestGap = gap;
+        bestAnchorX = anchorX;
+        bestKind = "rail";
+      }
+    }
+    for (const band of zone.lacingBarBands) {
+      if (stationY < band.yTop - 0.5 || stationY > band.yBottom + 0.5) continue;
+      const gap = Math.max(0, Math.abs(crossing.pos - band.anchorX) - crossing.halfStroke);
+      if (gap <= RAIL_ANCHOR_REACH_MM && gap < bestGap) {
+        bestGap = gap;
+        bestAnchorX = band.anchorX;
+        bestKind = "lacing-bar";
+      }
+    }
+  }
+
+  return bestAnchorX !== undefined ? { anchorX: bestAnchorX, anchorKind: bestKind } : undefined;
+}
+
+/**
+ * Compute bundle-wide side-view ties directly from post-fillet straight vertical
+ * segments of rendered side-view cables, guaranteeing zero orphan anchors and
+ * congruent multi-cable straps above the cable layers.
+ */
+export function computeSideBundleTies(params: {
+  readonly uTotal: number;
+  readonly totalHeightMm: number;
+  readonly zones: readonly SideTrunkZone[];
+  readonly legs: readonly SideTieEligibleLeg[];
+}): readonly BundleTie[] {
+  const { uTotal, totalHeightMm, zones, legs } = params;
+  if (zones.length === 0 || legs.length === 0) {
+    return [];
+  }
+
+  const verticalStations = computeVerticalStations(uTotal, totalHeightMm);
+  const ties: BundleTie[] = [];
+  const seenTieKeys = new Set<string>();
+
+  for (const zone of zones) {
+    for (const stationY of verticalStations) {
+      const crossings: StationCrossing[] = [];
+      const seenCrossingPos = new Set<string>();
+
+      for (const leg of legs) {
+        const halfStroke = cableStrokeWidthMm(leg.odMm) / 2;
+        const categoryGroup = toCategoryGroup(leg.category);
+
+        for (const seg of leg.straightSegments) {
+          if (
+            !Number.isFinite(seg.x1) ||
+            !Number.isFinite(seg.y1) ||
+            !Number.isFinite(seg.x2) ||
+            !Number.isFinite(seg.y2)
+          ) {
+            continue;
+          }
+          if (Math.abs(seg.x1 - seg.x2) > ORTHO_EPS) continue;
+          const x = (seg.x1 + seg.x2) / 2;
+          if (x < zone.minX - CORRIDOR_X_TOL || x > zone.maxX + CORRIDOR_X_TOL) {
+            continue;
+          }
+          const yLo = Math.min(seg.y1, seg.y2);
+          const yHi = Math.max(seg.y1, seg.y2);
+          if (stationY < yLo + TIE_END_CLEARANCE_MM || stationY > yHi - TIE_END_CLEARANCE_MM) {
+            continue;
+          }
+          const posKey = `${leg.cableId}:${round2(x)}`;
+          if (seenCrossingPos.has(posKey)) continue;
+          seenCrossingPos.add(posKey);
+          crossings.push({
+            legKey: leg.cableId,
+            cableId: leg.cableId,
+            categoryGroup,
+            pos: x,
+            halfStroke,
+          });
+        }
+      }
+
+      if (crossings.length === 0) continue;
+
+      for (const cluster of clusterCrossings(crossings)) {
+        const categoryGroup = (cluster[0] as StationCrossing).categoryGroup;
+        const distinctCableIds = [...new Set(cluster.map((c) => c.cableId))];
+
+        if (distinctCableIds.length >= 2) {
+          const minEdge = Math.min(...cluster.map((c) => c.pos - c.halfStroke));
+          const maxEdge = Math.max(...cluster.map((c) => c.pos + c.halfStroke));
+          const spanMm = round2(maxEdge - minEdge + 2 * TIE_WRAP_OVERHANG_MM);
+          const xMm = round2((minEdge + maxEdge) / 2);
+          const dedupeKey = `${zone.trunkFace}:horizontal:${xMm}:${stationY}:${categoryGroup}`;
+          if (seenTieKeys.has(dedupeKey)) continue;
+          seenTieKeys.add(dedupeKey);
+          ties.push({
+            kind: zone.pinchKind,
+            orientation: "horizontal",
+            xMm,
+            yMm: stationY,
+            spanMm,
+            face: zone.trunkFace,
+            categoryGroup,
+            cableIds: distinctCableIds,
+            anchored: false,
+          });
+        } else {
+          const anchor = findSidePhysicalAnchor(cluster, stationY, zone);
+          if (!anchor) continue;
+          const minX = Math.min(
+            ...cluster.map((c) => c.pos - c.halfStroke - TIE_WRAP_OVERHANG_MM),
+            anchor.anchorX - 1.5,
+          );
+          const maxX = Math.max(
+            ...cluster.map((c) => c.pos + c.halfStroke + TIE_WRAP_OVERHANG_MM),
+            anchor.anchorX + 1.5,
+          );
+          const spanMm = round2(Math.max(8, maxX - minX));
+          const xMm = round2((minX + maxX) / 2);
+          const dedupeKey = `${zone.trunkFace}:horizontal:${xMm}:${stationY}:${categoryGroup}`;
+          if (seenTieKeys.has(dedupeKey)) continue;
+          seenTieKeys.add(dedupeKey);
+          ties.push({
+            kind: zone.pinchKind,
+            orientation: "horizontal",
+            xMm,
+            yMm: stationY,
+            spanMm,
+            face: zone.trunkFace,
+            categoryGroup,
+            cableIds: distinctCableIds,
+            anchored: true,
+            anchorKind: anchor.anchorKind,
+          });
+        }
+      }
+    }
+  }
+
+  return ties;
 }
