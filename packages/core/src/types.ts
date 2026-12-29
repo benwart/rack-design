@@ -837,6 +837,7 @@ export interface CableTiePoint {
   readonly xMm: number;
   readonly yMm: number;
   readonly face: ViewFace;
+  readonly side?: SideFace;
   readonly orientation?: CableTieOrientation;
   readonly spanMm?: number;
   readonly categoryGroup?: CableTieCategoryGroup;

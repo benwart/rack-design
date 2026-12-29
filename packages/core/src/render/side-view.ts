@@ -17,7 +17,7 @@ import {
   SIDE_BADGE_OFFSET_X_MM,
   TOP_BADGE_Y_MM,
 } from "../router/entries.js";
-import { filletPolyline, type Point2D } from "../router/fillets.js";
+import { filletPolyline, type Point2D, type StraightSegment } from "../router/fillets.js";
 import { buildRackLayout, type RackLayout, type VerticalCorridor } from "../router/geometry.js";
 import {
   BUNDLE_CLUSTER_MAX_GAP_MM,
@@ -41,6 +41,7 @@ import {
   uToTopYMm,
 } from "../standards.js";
 import type {
+  BundleTie,
   CableCatalogSpec,
   CableCategory,
   CableManagementItem,
@@ -631,6 +632,11 @@ function resolveCableCabinetSide(params: {
         return seg.side;
       }
     }
+    for (const seg of segments) {
+      if (seg.slackLoop?.method === "vertical-hairpin" && Number.isFinite(seg.slackLoop.xMm)) {
+        return seg.slackLoop.xMm < rack.widthMm / 2 ? "left" : "right";
+      }
+    }
     const avgX = (fromPort.xMm + toPort.xMm) / 2;
     return avgX < rack.widthMm / 2 ? "left" : "right";
   }
@@ -781,28 +787,27 @@ function formatSideCableTooltip(
 }
 
 const SIDE_CATEGORY_SEPARATION_MM = BUNDLE_CLUSTER_MAX_GAP_MM + 4;
+const SIDE_BUNDLE_SEPARATION_MM = 6;
 
 interface SideTrunkInterval extends TrackInterval {
   readonly categoryGroup: CableTieCategoryGroup;
-  readonly isHairpin?: boolean;
-  readonly singleOdMm?: number;
   readonly corridorX?: number;
+  readonly inBundle?: boolean;
 }
 
-function extractCorridorVerticalX(
+function extractCorridorVerticalXs(
   svgPathD: string,
   corridor: VerticalCorridor | undefined,
-): number | undefined {
-  if (!corridor) return undefined;
+): readonly number[] {
+  if (!corridor) return [];
   const tokens = svgPathD.match(/[MmLlHhVvQqCcAaZz]|-?\d+(?:\.\d+)?/g);
-  if (!tokens) return undefined;
+  if (!tokens) return [];
 
   let cmd = "";
   let x = 0;
   let y = 0;
   let i = 0;
-  let bestX: number | undefined;
-  let bestLen = 0;
+  const runs: Array<{ x: number; len: number }> = [];
 
   const nextNum = (): number => {
     const val = Number(tokens[i]);
@@ -813,9 +818,12 @@ function extractCorridorVerticalX(
   const recordVert = (vx: number, y1: number, y2: number): void => {
     const len = Math.abs(y2 - y1);
     if (len < 2) return;
-    if (vx >= corridor.minX - 1 && vx <= corridor.maxX + 1 && len > bestLen) {
-      bestLen = len;
-      bestX = vx;
+    if (vx < corridor.minX - 1 || vx > corridor.maxX + 1) return;
+    const prev = runs[runs.length - 1];
+    if (prev && Math.abs(prev.x - vx) <= 0.5) {
+      prev.len += len;
+    } else {
+      runs.push({ x: vx, len });
     }
   };
 
@@ -869,7 +877,64 @@ function extractCorridorVerticalX(
     }
   }
 
-  return bestX;
+  return runs.map((r) => r.x);
+}
+
+interface PackedSideTrack {
+  readonly corridorX: number | undefined;
+  readonly inBundle: boolean;
+  readonly items: Array<{ lo: number; hi: number; odMm: number }>;
+}
+
+function packSideTrackBucket(
+  items: ReadonlyArray<{
+    readonly id: string;
+    readonly lo: number;
+    readonly hi: number;
+    readonly odMm: number;
+    readonly corridorX: number | undefined;
+    readonly inBundle: boolean;
+  }>,
+  strictCorridorLane: boolean,
+): {
+  readonly tracks: readonly PackedSideTrack[];
+  readonly itemTrack: ReadonlyMap<string, number>;
+} {
+  const tracks: PackedSideTrack[] = [];
+  const itemTrack = new Map<string, number>();
+
+  for (const item of items) {
+    let assigned = -1;
+    for (let t = 0; t < tracks.length; t++) {
+      const track = tracks[t];
+      if (!track) continue;
+      const sameCorridorLane = strictCorridorLane
+        ? item.corridorX !== undefined &&
+          track.corridorX !== undefined &&
+          Math.abs(track.corridorX - item.corridorX) <= 0.5
+        : item.corridorX === undefined ||
+          (track.corridorX !== undefined && Math.abs(track.corridorX - item.corridorX) <= 0.5) ||
+          t === tracks.length - 1;
+      if (!sameCorridorLane) continue;
+      const hasOverlap = track.items.some((o) => o.lo <= item.hi && item.lo <= o.hi);
+      if (!hasOverlap) {
+        track.items.push({ lo: item.lo, hi: item.hi, odMm: item.odMm });
+        assigned = t;
+        break;
+      }
+    }
+    if (assigned === -1) {
+      assigned = tracks.length;
+      tracks.push({
+        corridorX: item.corridorX,
+        inBundle: item.inBundle,
+        items: [{ lo: item.lo, hi: item.hi, odMm: item.odMm }],
+      });
+    }
+    itemTrack.set(item.id, assigned);
+  }
+
+  return { tracks, itemTrack };
 }
 
 function assignGroupSideTracks(
@@ -891,6 +956,7 @@ function assignGroupSideTracks(
       hi: Math.max(item.start, item.end),
       odMm: Number.isFinite(item.odMm) && item.odMm > 0 ? item.odMm : 1,
       corridorX: item.corridorX,
+      inBundle: item.inBundle === true,
     }))
     .sort((a, b) => {
       const ax = a.corridorX ?? Infinity;
@@ -901,49 +967,53 @@ function assignGroupSideTracks(
       return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
     });
 
-  const tracks: Array<{
-    corridorX: number | undefined;
-    items: Array<{ lo: number; hi: number; odMm: number }>;
-  }> = [];
-  const itemTrack = new Map<string, number>();
+  const hasBundled = normalized.some((item) => item.inBundle);
+  const bundledItems = hasBundled ? normalized.filter((item) => item.inBundle) : [];
+  const unbundledItems = hasBundled ? normalized.filter((item) => !item.inBundle) : normalized;
 
-  for (const item of normalized) {
-    let assigned = -1;
-    for (let t = 0; t < tracks.length; t++) {
-      const track = tracks[t];
-      if (!track) continue;
-      const sameCorridorLane =
-        item.corridorX === undefined ||
-        (track.corridorX !== undefined && Math.abs(track.corridorX - item.corridorX) <= 0.5) ||
-        t === tracks.length - 1;
-      if (!sameCorridorLane) continue;
-      const hasOverlap = track.items.some((o) => o.lo <= item.hi && item.lo <= o.hi);
-      if (!hasOverlap) {
-        track.items.push({ lo: item.lo, hi: item.hi, odMm: item.odMm });
-        assigned = t;
-        break;
-      }
-    }
-    if (assigned === -1) {
-      assigned = tracks.length;
-      tracks.push({
-        corridorX: item.corridorX,
-        items: [{ lo: item.lo, hi: item.hi, odMm: item.odMm }],
-      });
-    }
-    itemTrack.set(item.id, assigned);
+  const bundledPacked = packSideTrackBucket(bundledItems, true);
+  const unbundledPacked = packSideTrackBucket(unbundledItems, false);
+
+  const tracks: PackedSideTrack[] = [...bundledPacked.tracks, ...unbundledPacked.tracks];
+  const itemTrack = new Map<string, number>();
+  for (const [id, idx] of bundledPacked.itemTrack.entries()) {
+    itemTrack.set(id, idx);
+  }
+  const unbundledOffset = bundledPacked.tracks.length;
+  for (const [id, idx] of unbundledPacked.itemTrack.entries()) {
+    itemTrack.set(id, unbundledOffset + idx);
   }
 
   const trackMaxOd = tracks.map((track) =>
     track.items.reduce((maxOd, item) => Math.max(maxOd, item.odMm), 0),
   );
-  const visualGap = pinched ? 0 : DEFAULT_VISUAL_GAP_MM;
+  const baseVisualGap = pinched ? 0 : DEFAULT_VISUAL_GAP_MM;
   const rawCenters: number[] = [0];
   for (let t = 1; t < trackMaxOd.length; t++) {
+    const prevTrack = tracks[t - 1] as PackedSideTrack;
+    const currTrack = tracks[t] as PackedSideTrack;
     const prevCenter = rawCenters[t - 1] as number;
     const prevOd = trackMaxOd[t - 1] as number;
     const currOd = trackMaxOd[t] as number;
-    rawCenters.push(prevCenter + (prevOd + currOd) / 2 + visualGap);
+
+    let gap = baseVisualGap;
+    if (prevTrack.inBundle !== currTrack.inBundle) {
+      gap = Math.max(gap, SIDE_BUNDLE_SEPARATION_MM);
+    } else if (
+      prevTrack.inBundle &&
+      prevTrack.corridorX !== undefined &&
+      currTrack.corridorX !== undefined
+    ) {
+      const corridorEdgeGap =
+        currTrack.corridorX -
+        cableStrokeWidthMm(currOd) / 2 -
+        (prevTrack.corridorX + cableStrokeWidthMm(prevOd) / 2);
+      if (corridorEdgeGap > BUNDLE_CLUSTER_MAX_GAP_MM) {
+        gap = Math.max(gap, SIDE_BUNDLE_SEPARATION_MM);
+      }
+    }
+
+    rawCenters.push(prevCenter + (prevOd + currOd) / 2 + gap);
   }
   const mid = (rawCenters[rawCenters.length - 1] as number) / 2;
   const centeredOffsets = rawCenters.map((c) => {
@@ -1009,40 +1079,14 @@ function assignSideTrunkTracks(
   if (intervals.length === 0) {
     return new Map();
   }
-  const expandHairpins = (
-    list: readonly SideTrunkInterval[],
-    assigned: ReadonlyMap<string, TrackAssignment>,
-  ): Map<string, TrackAssignment> => {
-    const out = new Map<string, TrackAssignment>();
-    for (const item of list) {
-      const track = assigned.get(item.id);
-      if (!track) continue;
-      if (item.isHairpin) {
-        const legOd = item.singleOdMm ?? item.odMm / 2;
-        const legPitch = Math.min(legOd, Math.max(4, cableStrokeWidthMm(legOd) + 1.5));
-        const halfPitch = legPitch / 2;
-        out.set(item.id, {
-          trackIndex: track.trackIndex,
-          offsetMm: track.offsetMm - halfPitch,
-        });
-        out.set(`${item.id}:slack`, {
-          trackIndex: track.trackIndex,
-          offsetMm: track.offsetMm + halfPitch,
-        });
-      } else {
-        out.set(item.id, track);
-      }
-    }
-    return out;
-  };
 
   const dataIntervals = intervals.filter((item) => item.categoryGroup === "data");
   const powerIntervals = intervals.filter((item) => item.categoryGroup === "power");
   const dataRaw = assignGroupSideTracks(dataIntervals, pinched);
   const powerRaw = assignGroupSideTracks(powerIntervals, pinched);
 
-  if (dataRaw.size === 0) return expandHairpins(powerIntervals, powerRaw);
-  if (powerRaw.size === 0) return expandHairpins(dataIntervals, dataRaw);
+  if (dataRaw.size === 0) return powerRaw;
+  if (powerRaw.size === 0) return dataRaw;
 
   const dataBounds = computeTrackGroupBounds(dataIntervals, dataRaw);
   const powerBounds = computeTrackGroupBounds(powerIntervals, powerRaw);
@@ -1052,11 +1096,9 @@ function assignSideTrunkTracks(
   const dataShift = -totalSpan / 2 - dataBounds.minEdge;
   const powerShift = dataShift + dataSpan + SIDE_CATEGORY_SEPARATION_MM - powerBounds.minEdge;
 
-  const dataExpanded = expandHairpins(dataIntervals, dataRaw);
-  const powerExpanded = expandHairpins(powerIntervals, powerRaw);
   const merged = new Map<string, TrackAssignment>();
   let maxDataTrack = -1;
-  for (const [id, track] of dataExpanded.entries()) {
+  for (const [id, track] of dataRaw.entries()) {
     maxDataTrack = Math.max(maxDataTrack, track.trackIndex);
     merged.set(id, {
       trackIndex: track.trackIndex,
@@ -1064,13 +1106,37 @@ function assignSideTrunkTracks(
     });
   }
   const powerTrackBase = maxDataTrack + 1;
-  for (const [id, track] of powerExpanded.entries()) {
+  for (const [id, track] of powerRaw.entries()) {
     merged.set(id, {
       trackIndex: powerTrackBase + track.trackIndex,
       offsetMm: track.offsetMm + powerShift,
     });
   }
   return merged;
+}
+
+function fitSideTracksToSetback(
+  tracks: ReadonlyMap<string, TrackAssignment>,
+  availableMm: number,
+): ReadonlyMap<string, TrackAssignment> {
+  if (tracks.size <= 1 || availableMm <= 0) return tracks;
+  let minOff = Infinity;
+  let maxOff = -Infinity;
+  for (const t of tracks.values()) {
+    if (t.offsetMm < minOff) minOff = t.offsetMm;
+    if (t.offsetMm > maxOff) maxOff = t.offsetMm;
+  }
+  const span = maxOff - minOff;
+  if (span <= availableMm || span <= 0) return tracks;
+  const scale = Math.max(0.65, availableMm / span);
+  const scaled = new Map<string, TrackAssignment>();
+  for (const [id, t] of tracks.entries()) {
+    scaled.set(id, {
+      trackIndex: t.trackIndex,
+      offsetMm: Math.round(t.offsetMm * scale * 100) / 100,
+    });
+  }
+  return scaled;
 }
 
 function computeSideTrunkShift(
@@ -1390,20 +1456,53 @@ function renderSideCables(params: {
   const frontCorridor = layout.verticalCorridors.get(`front:${geom.face}`);
   const rearCorridor = layout.verticalCorridors.get(`rear:${geom.face}`);
 
-  const findSegmentCorridorX = (
+  const canonicalMultiBundlesByFace = new Map<"front" | "rear", BundleTie[]>([
+    ["front", []],
+    ["rear", []],
+  ]);
+  if (routeResult?.bundleTies) {
+    for (const tie of routeResult.bundleTies) {
+      if (tie.orientation !== "horizontal" || tie.cableIds.length < 2) continue;
+      const tieSide = tie.side ?? (tie.xMm < rack.widthMm / 2 ? "left" : "right");
+      if (tieSide !== geom.face) continue;
+      canonicalMultiBundlesByFace.get(tie.face)?.push(tie);
+    }
+  }
+
+  const isLegInCanonicalBundle = (
+    cableId: string,
+    trunkFace: "front" | "rear",
+    corridorX: number | undefined,
+  ): boolean => {
+    const bundles = canonicalMultiBundlesByFace.get(trunkFace);
+    if (!bundles || bundles.length === 0) return false;
+    return bundles.some((tie) => {
+      if (!tie.cableIds.includes(cableId)) return false;
+      if (corridorX === undefined) return true;
+      const halfSpan = tie.spanMm / 2 + 4;
+      return corridorX >= tie.xMm - halfSpan && corridorX <= tie.xMm + halfSpan;
+    });
+  };
+
+  const findSegmentCorridorXs = (
     segs: readonly RoutedSegment[] | undefined,
     trunkFace: "front" | "rear",
-  ): number | undefined => {
-    if (!segs) return undefined;
+    reverseOrder = false,
+  ): readonly number[] => {
+    if (!segs) return [];
     const corridor = trunkFace === "front" ? frontCorridor : rearCorridor;
-    if (!corridor) return undefined;
+    if (!corridor) return [];
     for (const seg of segs) {
       if (seg.face !== trunkFace) continue;
-      const x = extractCorridorVerticalX(seg.svgPathD, corridor);
-      if (x !== undefined) return x;
+      const xs = extractCorridorVerticalXs(seg.svgPathD, corridor);
+      if (xs.length > 0) {
+        return reverseOrder && xs.length >= 2 ? [xs[xs.length - 1] as number, xs[0] as number] : xs;
+      }
     }
-    return undefined;
+    return [];
   };
+
+  const legCorridorXByKey = new Map<string, number>();
 
   const visibleCables: PlannedSideCable[] = [];
   const visibleExternalCables: PlannedSideExternalCable[] = [];
@@ -1465,21 +1564,35 @@ function renderSideCables(params: {
         extSeg?.slackLoop?.method === "vertical-hairpin" ? extSeg.slackLoop : undefined;
       const targetIntervals = targetFace === "front" ? frontIntervals : rearIntervals;
 
-      const extCorridorX = findSegmentCorridorX(segments, targetFace);
+      const extCorridorXs = findSegmentCorridorXs(segments, targetFace, fromExt);
+      const extLeg1X = extCorridorXs[0];
+      const extLeg2X =
+        extCorridorXs.length >= 2 ? extCorridorXs[extCorridorXs.length - 1] : extLeg1X;
+      if (extLeg1X !== undefined) legCorridorXByKey.set(`${targetFace}:ext:${cable.id}`, extLeg1X);
+      if (extLeg2X !== undefined) {
+        legCorridorXByKey.set(`${targetFace}:ext:${cable.id}:slack`, extLeg2X);
+      }
 
       if (extHairpin) {
-        const minSpanY = Math.min(rackAnchor.y, exitY, extHairpin.yMm);
-        const maxSpanY = Math.max(rackAnchor.y, exitY, extHairpin.yMm);
         targetIntervals.push({
           id: `ext:${cable.id}`,
-          start: minSpanY,
-          end: maxSpanY,
-          odMm: resolvedCable.odMm * 2,
-          singleOdMm: resolvedCable.odMm,
-          isHairpin: true,
+          start: rackAnchor.y,
+          end: extHairpin.yMm,
+          odMm: resolvedCable.odMm,
           destSortKey: extHairpin.yMm,
           categoryGroup,
-          ...(extCorridorX !== undefined ? { corridorX: extCorridorX } : {}),
+          inBundle: isLegInCanonicalBundle(cable.id, targetFace, extLeg1X),
+          ...(extLeg1X !== undefined ? { corridorX: extLeg1X } : {}),
+        });
+        targetIntervals.push({
+          id: `ext:${cable.id}:slack`,
+          start: extHairpin.yMm,
+          end: exitY,
+          odMm: resolvedCable.odMm,
+          destSortKey: exitY,
+          categoryGroup,
+          inBundle: isLegInCanonicalBundle(cable.id, targetFace, extLeg2X),
+          ...(extLeg2X !== undefined ? { corridorX: extLeg2X } : {}),
         });
       } else {
         targetIntervals.push({
@@ -1489,7 +1602,8 @@ function renderSideCables(params: {
           odMm: resolvedCable.odMm,
           destSortKey: exitY,
           categoryGroup,
-          ...(extCorridorX !== undefined ? { corridorX: extCorridorX } : {}),
+          inBundle: isLegInCanonicalBundle(cable.id, targetFace, extLeg1X),
+          ...(extLeg1X !== undefined ? { corridorX: extLeg1X } : {}),
         });
       }
       visibleExternalCables.push({
@@ -1577,20 +1691,32 @@ function renderSideCables(params: {
       destSortKey: number,
       hasHairpin: boolean,
     ): void => {
-      const corridorX = findSegmentCorridorX(segments, trunkFace);
+      const corridorXs = findSegmentCorridorXs(segments, trunkFace);
+      const leg1X = corridorXs[0];
+      const leg2X = corridorXs.length >= 2 ? corridorXs[corridorXs.length - 1] : leg1X;
+      if (leg1X !== undefined) legCorridorXByKey.set(`${trunkFace}:${cable.id}`, leg1X);
+      if (leg2X !== undefined) legCorridorXByKey.set(`${trunkFace}:${cable.id}:slack`, leg2X);
+
       if (hasHairpin && hairpin) {
-        const minSpanY = Math.min(startY, endY, hairpin.yMm);
-        const maxSpanY = Math.max(startY, endY, hairpin.yMm);
         target.push({
           id: cable.id,
-          start: minSpanY,
-          end: maxSpanY,
-          odMm: odMm * 2,
-          singleOdMm: odMm,
-          isHairpin: true,
+          start: startY,
+          end: hairpin.yMm,
+          odMm,
           destSortKey: hairpin.yMm,
           categoryGroup,
-          ...(corridorX !== undefined ? { corridorX } : {}),
+          inBundle: isLegInCanonicalBundle(cable.id, trunkFace, leg1X),
+          ...(leg1X !== undefined ? { corridorX: leg1X } : {}),
+        });
+        target.push({
+          id: `${cable.id}:slack`,
+          start: hairpin.yMm,
+          end: endY,
+          odMm,
+          destSortKey: endY,
+          categoryGroup,
+          inBundle: isLegInCanonicalBundle(cable.id, trunkFace, leg2X),
+          ...(leg2X !== undefined ? { corridorX: leg2X } : {}),
         });
       } else {
         target.push({
@@ -1600,7 +1726,8 @@ function renderSideCables(params: {
           odMm,
           destSortKey,
           categoryGroup,
-          ...(corridorX !== undefined ? { corridorX } : {}),
+          inBundle: isLegInCanonicalBundle(cable.id, trunkFace, leg1X),
+          ...(leg1X !== undefined ? { corridorX: leg1X } : {}),
         });
       }
     };
@@ -1663,8 +1790,14 @@ function renderSideCables(params: {
 
   const frontPinched = layout.verticalCorridors.get(`front:${geom.face}`)?.pinched ?? false;
   const rearPinched = layout.verticalCorridors.get(`rear:${geom.face}`)?.pinched ?? false;
-  const frontTracks = assignSideTrunkTracks(frontIntervals, frontPinched);
-  const rearTracks = assignSideTrunkTracks(rearIntervals, rearPinched);
+  const frontTracks = fitSideTracksToSetback(
+    assignSideTrunkTracks(frontIntervals, frontPinched),
+    Math.max(24, geom.frontSetbackMm - 10),
+  );
+  const rearTracks = fitSideTracksToSetback(
+    assignSideTrunkTracks(rearIntervals, rearPinched),
+    Math.max(24, geom.rearSetbackMm - 10),
+  );
   const frontTrunkShift = computeSideTrunkShift(
     baseFrontTrunkX,
     frontDir,
@@ -1708,6 +1841,40 @@ function renderSideCables(params: {
           : Math.min(x, Math.min(...rearPortXs) - 14);
     }
     return x;
+  };
+
+  const pushSideTieLegsForPath = (
+    cableId: string,
+    category: CableCategory,
+    odMm: number,
+    straightSegments: readonly StraightSegment[],
+    legSpecs: ReadonlyArray<{ readonly trunkX: number; readonly corridorX: number | undefined }>,
+  ): void => {
+    if (legSpecs.length <= 1) {
+      const corridorX = legSpecs[0]?.corridorX;
+      sideTieLegs.push({
+        cableId,
+        category,
+        odMm,
+        straightSegments,
+        ...(corridorX !== undefined ? { corridorX } : {}),
+      });
+      return;
+    }
+    for (const spec of legSpecs) {
+      const legSegs = straightSegments.filter(
+        (seg) =>
+          Math.abs(seg.x1 - seg.x2) <= 0.1 && Math.abs((seg.x1 + seg.x2) / 2 - spec.trunkX) <= 0.5,
+      );
+      if (legSegs.length === 0) continue;
+      sideTieLegs.push({
+        cableId,
+        category,
+        odMm,
+        straightSegments: legSegs,
+        ...(spec.corridorX !== undefined ? { corridorX: spec.corridorX } : {}),
+      });
+    }
   };
 
   for (const planned of visibleCables) {
@@ -1776,12 +1943,39 @@ function renderSideCables(params: {
     }
 
     if (!hiddenLayers?.has(layerForSideCableCategory(planned.category))) {
-      sideTieLegs.push({
-        cableId: planned.cable.id,
-        category: planned.category,
-        odMm: planned.odMm,
-        straightSegments: filleted.straightSegments,
-      });
+      const legSpecs: Array<{ readonly trunkX: number; readonly corridorX: number | undefined }> =
+        [];
+      if (planned.fromPort.face === "front" || planned.toPort.face === "front") {
+        legSpecs.push({
+          trunkX: frontTrunkX,
+          corridorX: legCorridorXByKey.get(`front:${planned.cable.id}`),
+        });
+        if (frontReturnX !== undefined) {
+          legSpecs.push({
+            trunkX: frontReturnX,
+            corridorX: legCorridorXByKey.get(`front:${planned.cable.id}:slack`),
+          });
+        }
+      }
+      if (planned.fromPort.face === "rear" || planned.toPort.face === "rear") {
+        legSpecs.push({
+          trunkX: rearTrunkX,
+          corridorX: legCorridorXByKey.get(`rear:${planned.cable.id}`),
+        });
+        if (rearReturnX !== undefined) {
+          legSpecs.push({
+            trunkX: rearReturnX,
+            corridorX: legCorridorXByKey.get(`rear:${planned.cable.id}:slack`),
+          });
+        }
+      }
+      pushSideTieLegsForPath(
+        planned.cable.id,
+        planned.category,
+        planned.odMm,
+        filleted.straightSegments,
+        legSpecs,
+      );
     }
 
     const coreWidth = cableStrokeWidthMm(planned.odMm);
@@ -1831,6 +2025,7 @@ function renderSideCables(params: {
   const preparedExternals: Array<{
     readonly ext: PlannedSideExternalCable;
     readonly trunkX: number;
+    readonly returnX?: number;
     readonly exitPoint: Point2D;
     readonly polyline: readonly Point2D[];
   }> = [];
@@ -1860,11 +2055,13 @@ function renderSideCables(params: {
 
     let exitPoint: Point2D;
     let polyline: readonly Point2D[];
+    let usedReturnX: number | undefined;
     if (ext.exitEdge === "top" || ext.exitEdge === "bottom") {
       const edgeY = ext.exitEdge === "top" ? 0 : rackH;
       if (hairpin) {
         const returnX =
           allocatedReturnX ?? resolveSideHairpinReturnX(trunkX, trunkDir, ext.odMm, geom.depthMm);
+        usedReturnX = returnX;
         exitPoint = { x: returnX, y: edgeY };
         polyline = [
           ext.rackAnchor,
@@ -1882,6 +2079,7 @@ function renderSideCables(params: {
       if (hairpin) {
         const returnX =
           allocatedReturnX ?? resolveSideHairpinReturnX(trunkX, trunkDir, ext.odMm, geom.depthMm);
+        usedReturnX = returnX;
         polyline = [
           ext.rackAnchor,
           { x: trunkX, y: ext.rackAnchor.y },
@@ -1898,7 +2096,13 @@ function renderSideCables(params: {
       polyline = [ext.rackAnchor, exitPoint];
     }
 
-    preparedExternals.push({ ext, trunkX, exitPoint, polyline });
+    preparedExternals.push({
+      ext,
+      trunkX,
+      ...(usedReturnX !== undefined ? { returnX: usedReturnX } : {}),
+      exitPoint,
+      polyline,
+    });
   }
 
   // Spread side-view external badges per edge to prevent overlap
@@ -1950,7 +2154,7 @@ function renderSideCables(params: {
     }
   }
 
-  for (const { ext, exitPoint, polyline } of preparedExternals) {
+  for (const { ext, trunkX, returnX, exitPoint, polyline } of preparedExternals) {
     const filleted = filletPolyline({
       points: polyline,
       minBendRadiusMm: ext.minBendRadiusMm,
@@ -1962,12 +2166,25 @@ function renderSideCables(params: {
     }
 
     if (!hiddenLayers?.has(layerForSideCableCategory(ext.category))) {
-      sideTieLegs.push({
-        cableId: ext.cable.id,
-        category: ext.category,
-        odMm: ext.odMm,
-        straightSegments: filleted.straightSegments,
-      });
+      const legSpecs: Array<{ readonly trunkX: number; readonly corridorX: number | undefined }> = [
+        {
+          trunkX,
+          corridorX: legCorridorXByKey.get(`${ext.targetFace}:ext:${ext.cable.id}`),
+        },
+      ];
+      if (returnX !== undefined) {
+        legSpecs.push({
+          trunkX: returnX,
+          corridorX: legCorridorXByKey.get(`${ext.targetFace}:ext:${ext.cable.id}:slack`),
+        });
+      }
+      pushSideTieLegsForPath(
+        ext.cable.id,
+        ext.category,
+        ext.odMm,
+        filleted.straightSegments,
+        legSpecs,
+      );
     }
 
     const coreWidth = cableStrokeWidthMm(ext.odMm);
@@ -2035,6 +2252,9 @@ function renderSideCables(params: {
     totalHeightMm: rackH,
     zones: trunkZones,
     legs: sideTieLegs,
+    side: geom.face,
+    rackWidthMm: rack.widthMm,
+    ...(routeResult?.bundleTies !== undefined ? { canonicalTies: routeResult.bundleTies } : {}),
   });
   const cableTies = sideBundleTies.map((tie) => renderCableTiePoint(tie)).join("");
 

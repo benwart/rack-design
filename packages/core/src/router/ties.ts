@@ -4,6 +4,7 @@ import type {
   CableCategory,
   CableManagementItem,
   CableTieCategoryGroup,
+  SideFace,
   ViewFace,
 } from "../types.js";
 import type { StraightSegment } from "./fillets.js";
@@ -52,6 +53,7 @@ export interface SideTieEligibleLeg {
   readonly category: CableCategory;
   readonly odMm: number;
   readonly straightSegments: readonly StraightSegment[];
+  readonly corridorX?: number;
 }
 
 export interface SideLacingBarBand {
@@ -393,6 +395,7 @@ export function computeBundleTies(
               yMm: stationY,
               spanMm,
               face: corridor.face,
+              side: corridor.side,
               categoryGroup,
               cableIds: cluster.map((c) => c.cableId),
               anchored: false,
@@ -415,6 +418,7 @@ export function computeBundleTies(
                 yMm: stationY,
                 spanMm,
                 face: corridor.face,
+                side: corridor.side,
                 categoryGroup,
                 cableIds: [solo.cableId],
                 anchored: true,
@@ -590,20 +594,245 @@ function findSidePhysicalAnchor(
   return bestAnchorX !== undefined ? { anchorX: bestAnchorX, anchorKind: bestKind } : undefined;
 }
 
+interface SideLegCrossing extends StationCrossing {
+  readonly corridorX?: number;
+}
+
+function collectZoneCrossingsAtY(
+  legs: readonly SideTieEligibleLeg[],
+  zone: SideTrunkZone,
+  stationY: number,
+  clearanceMm: number,
+): readonly SideLegCrossing[] {
+  const crossings: SideLegCrossing[] = [];
+  const seenCrossingPos = new Set<string>();
+
+  for (const leg of legs) {
+    const halfStroke = cableStrokeWidthMm(leg.odMm) / 2;
+    const categoryGroup = toCategoryGroup(leg.category);
+
+    for (const seg of leg.straightSegments) {
+      if (
+        !Number.isFinite(seg.x1) ||
+        !Number.isFinite(seg.y1) ||
+        !Number.isFinite(seg.x2) ||
+        !Number.isFinite(seg.y2)
+      ) {
+        continue;
+      }
+      if (Math.abs(seg.x1 - seg.x2) > ORTHO_EPS) continue;
+      const x = (seg.x1 + seg.x2) / 2;
+      if (x < zone.minX - CORRIDOR_X_TOL || x > zone.maxX + CORRIDOR_X_TOL) {
+        continue;
+      }
+      const yLo = Math.min(seg.y1, seg.y2);
+      const yHi = Math.max(seg.y1, seg.y2);
+      if (stationY < yLo + clearanceMm || stationY > yHi - clearanceMm) {
+        continue;
+      }
+      const posKey = `${leg.cableId}:${round2(x)}`;
+      if (seenCrossingPos.has(posKey)) continue;
+      seenCrossingPos.add(posKey);
+      crossings.push({
+        legKey: leg.cableId,
+        cableId: leg.cableId,
+        categoryGroup,
+        pos: x,
+        halfStroke,
+        ...(leg.corridorX !== undefined ? { corridorX: leg.corridorX } : {}),
+      });
+    }
+  }
+
+  return crossings;
+}
+
+function selectBestLegCrossing(
+  candidates: readonly SideLegCrossing[],
+  canonicalTie: BundleTie,
+): SideLegCrossing | undefined {
+  if (candidates.length === 0) return undefined;
+  if (candidates.length === 1) return candidates[0];
+
+  let best = candidates[0] as SideLegCrossing;
+  let bestDist =
+    best.corridorX !== undefined ? Math.abs(best.corridorX - canonicalTie.xMm) : Infinity;
+
+  for (let i = 1; i < candidates.length; i++) {
+    const cand = candidates[i] as SideLegCrossing;
+    const dist =
+      cand.corridorX !== undefined ? Math.abs(cand.corridorX - canonicalTie.xMm) : Infinity;
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = cand;
+    }
+  }
+  return best;
+}
+
+function projectCanonicalSideBundleTies(params: {
+  readonly zones: readonly SideTrunkZone[];
+  readonly legs: readonly SideTieEligibleLeg[];
+  readonly canonicalTies: readonly BundleTie[];
+  readonly side?: SideFace;
+  readonly rackWidthMm?: number;
+}): readonly BundleTie[] {
+  const { zones, legs, canonicalTies, side, rackWidthMm } = params;
+  const zoneByFace = new Map<ViewFace, SideTrunkZone>(zones.map((z) => [z.trunkFace, z]));
+  const ties: BundleTie[] = [];
+  const seenTieKeys = new Set<string>();
+
+  for (const canonicalTie of canonicalTies) {
+    if (canonicalTie.orientation !== "horizontal") continue;
+    if (
+      !Number.isFinite(canonicalTie.xMm) ||
+      !Number.isFinite(canonicalTie.yMm) ||
+      !Number.isFinite(canonicalTie.spanMm) ||
+      canonicalTie.spanMm <= 0 ||
+      canonicalTie.cableIds.length === 0
+    ) {
+      continue;
+    }
+
+    const tieSide: SideFace | undefined =
+      canonicalTie.side ??
+      (rackWidthMm !== undefined
+        ? canonicalTie.xMm < rackWidthMm / 2
+          ? "left"
+          : "right"
+        : undefined);
+    if (side !== undefined && tieSide !== undefined && tieSide !== side) {
+      continue;
+    }
+
+    const zone = zoneByFace.get(canonicalTie.face);
+    if (!zone) continue;
+
+    const stationY = round2(canonicalTie.yMm);
+    const clearance = canonicalTie.anchored ? 1 : TIE_END_CLEARANCE_MM;
+    const allCrossings = collectZoneCrossingsAtY(legs, zone, stationY, clearance);
+    if (allCrossings.length === 0) continue;
+
+    const matched: SideLegCrossing[] = [];
+    for (const cableId of canonicalTie.cableIds) {
+      const cableCrossings = allCrossings.filter((c) => c.cableId === cableId);
+      const best = selectBestLegCrossing(cableCrossings, canonicalTie);
+      if (best) {
+        matched.push(best);
+      }
+    }
+
+    if (canonicalTie.cableIds.length >= 2) {
+      if (matched.length < 2) continue;
+      const minEdge = Math.min(...matched.map((c) => c.pos - c.halfStroke));
+      const maxEdge = Math.max(...matched.map((c) => c.pos + c.halfStroke));
+      const spanMm = round2(maxEdge - minEdge + 2 * TIE_WRAP_OVERHANG_MM);
+      const xMm = round2((minEdge + maxEdge) / 2);
+      const dedupeKey = `${zone.trunkFace}:horizontal:${xMm}:${stationY}:${canonicalTie.categoryGroup}`;
+      if (seenTieKeys.has(dedupeKey)) continue;
+      seenTieKeys.add(dedupeKey);
+      ties.push({
+        kind: canonicalTie.kind,
+        orientation: "horizontal",
+        xMm,
+        yMm: stationY,
+        spanMm,
+        face: zone.trunkFace,
+        ...(tieSide !== undefined ? { side: tieSide } : {}),
+        categoryGroup: canonicalTie.categoryGroup,
+        cableIds: matched.map((c) => c.cableId),
+        anchored: false,
+      });
+    } else if (canonicalTie.anchored && matched.length === 1) {
+      const solo = matched[0] as SideLegCrossing;
+      const otherCrossings = allCrossings.filter((c) => c !== solo);
+      const anchor = findSidePhysicalAnchor([solo], stationY, zone);
+
+      let xMm = round2(solo.pos);
+      let spanMm = round2(Math.max(8, solo.halfStroke * 2 + 2 * TIE_WRAP_OVERHANG_MM));
+      let anchorKind = canonicalTie.anchorKind ?? "rail";
+
+      if (anchor) {
+        const minX = Math.min(
+          solo.pos - solo.halfStroke - TIE_WRAP_OVERHANG_MM,
+          anchor.anchorX - 1.5,
+        );
+        const maxX = Math.max(
+          solo.pos + solo.halfStroke + TIE_WRAP_OVERHANG_MM,
+          anchor.anchorX + 1.5,
+        );
+        const crossesOther = otherCrossings.some(
+          (other) => other.pos >= minX - 0.5 && other.pos <= maxX + 0.5,
+        );
+        if (!crossesOther) {
+          spanMm = round2(Math.max(8, maxX - minX));
+          xMm = round2((minX + maxX) / 2);
+          anchorKind = anchor.anchorKind;
+        }
+      }
+
+      if (xMm === round2(solo.pos)) {
+        const nearestOtherDist = otherCrossings.reduce(
+          (minDist, other) => Math.min(minDist, Math.abs(other.pos - solo.pos)),
+          Infinity,
+        );
+        const halfSpan = spanMm / 2;
+        if (nearestOtherDist <= halfSpan + 0.5) {
+          const safeHalf = Math.max(solo.halfStroke + 0.8, nearestOtherDist - 0.8);
+          spanMm = round2(safeHalf * 2);
+        }
+      }
+
+      const dedupeKey = `${zone.trunkFace}:horizontal:${xMm}:${stationY}:${canonicalTie.categoryGroup}`;
+      if (seenTieKeys.has(dedupeKey)) continue;
+      seenTieKeys.add(dedupeKey);
+      ties.push({
+        kind: canonicalTie.kind,
+        orientation: "horizontal",
+        xMm,
+        yMm: stationY,
+        spanMm,
+        face: zone.trunkFace,
+        ...(tieSide !== undefined ? { side: tieSide } : {}),
+        categoryGroup: canonicalTie.categoryGroup,
+        cableIds: [solo.cableId],
+        anchored: true,
+        anchorKind,
+      });
+    }
+  }
+
+  return ties;
+}
+
 /**
- * Compute bundle-wide side-view ties directly from post-fillet straight vertical
- * segments of rendered side-view cables, guaranteeing zero orphan anchors and
- * congruent multi-cable straps above the cable layers.
+ * Compute bundle-wide side-view ties from post-fillet straight vertical
+ * segments of rendered side-view cables. When canonical front/rear `bundleTies`
+ * are supplied, projects exact bundle and single-anchor memberships 1-to-1 onto
+ * the corresponding side-view legs with zero orphan anchors.
  */
 export function computeSideBundleTies(params: {
   readonly uTotal: number;
   readonly totalHeightMm: number;
   readonly zones: readonly SideTrunkZone[];
   readonly legs: readonly SideTieEligibleLeg[];
+  readonly side?: SideFace;
+  readonly rackWidthMm?: number;
+  readonly canonicalTies?: readonly BundleTie[];
 }): readonly BundleTie[] {
-  const { uTotal, totalHeightMm, zones, legs } = params;
+  const { uTotal, totalHeightMm, zones, legs, side, rackWidthMm, canonicalTies } = params;
   if (zones.length === 0 || legs.length === 0) {
     return [];
+  }
+
+  if (canonicalTies !== undefined) {
+    return projectCanonicalSideBundleTies({
+      zones,
+      legs,
+      canonicalTies,
+      ...(side !== undefined ? { side } : {}),
+      ...(rackWidthMm !== undefined ? { rackWidthMm } : {}),
+    });
   }
 
   const verticalStations = computeVerticalStations(uTotal, totalHeightMm);
@@ -612,45 +841,8 @@ export function computeSideBundleTies(params: {
 
   for (const zone of zones) {
     for (const stationY of verticalStations) {
-      const crossings: StationCrossing[] = [];
-      const seenCrossingPos = new Set<string>();
-
-      for (const leg of legs) {
-        const halfStroke = cableStrokeWidthMm(leg.odMm) / 2;
-        const categoryGroup = toCategoryGroup(leg.category);
-
-        for (const seg of leg.straightSegments) {
-          if (
-            !Number.isFinite(seg.x1) ||
-            !Number.isFinite(seg.y1) ||
-            !Number.isFinite(seg.x2) ||
-            !Number.isFinite(seg.y2)
-          ) {
-            continue;
-          }
-          if (Math.abs(seg.x1 - seg.x2) > ORTHO_EPS) continue;
-          const x = (seg.x1 + seg.x2) / 2;
-          if (x < zone.minX - CORRIDOR_X_TOL || x > zone.maxX + CORRIDOR_X_TOL) {
-            continue;
-          }
-          const yLo = Math.min(seg.y1, seg.y2);
-          const yHi = Math.max(seg.y1, seg.y2);
-          if (stationY < yLo + TIE_END_CLEARANCE_MM || stationY > yHi - TIE_END_CLEARANCE_MM) {
-            continue;
-          }
-          const posKey = `${leg.cableId}:${round2(x)}`;
-          if (seenCrossingPos.has(posKey)) continue;
-          seenCrossingPos.add(posKey);
-          crossings.push({
-            legKey: leg.cableId,
-            cableId: leg.cableId,
-            categoryGroup,
-            pos: x,
-            halfStroke,
-          });
-        }
-      }
-
+      if (!Number.isFinite(stationY)) continue;
+      const crossings = collectZoneCrossingsAtY(legs, zone, stationY, TIE_END_CLEARANCE_MM);
       if (crossings.length === 0) continue;
 
       for (const cluster of clusterCrossings(crossings)) {

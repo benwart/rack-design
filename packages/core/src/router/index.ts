@@ -1555,6 +1555,7 @@ export function routeCables(input: RouteInput): RouteResult {
             yMm: midY,
             spanMm,
             face: leg.face,
+            side: vCorr.side,
             categoryGroup: leg.category === "power" ? "power" : "data",
             cableIds: [entry.cableId],
             anchored: true,

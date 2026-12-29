@@ -168,22 +168,59 @@ function extractRenderedTies(svg: string): readonly ParsedSideTie[] {
   return ties;
 }
 
-function hasVerticalSegmentAt(
+function countVerticalLegsInsideBand(
   segs: readonly ParsedStraightSeg[],
   xMin: number,
   xMax: number,
   yCenter: number,
-): boolean {
+): number {
+  const xs: number[] = [];
   for (const seg of segs) {
     if (Math.abs(seg.x1 - seg.x2) > 0.1) continue;
     const x = (seg.x1 + seg.x2) / 2;
     const yLo = Math.min(seg.y1, seg.y2);
     const yHi = Math.max(seg.y1, seg.y2);
     if (x >= xMin - 0.5 && x <= xMax + 0.5 && yCenter >= yLo - 0.5 && yCenter <= yHi + 0.5) {
-      return true;
+      if (!xs.some((prev) => Math.abs(prev - x) <= 0.5)) {
+        xs.push(x);
+      }
     }
   }
-  return false;
+  return xs.length;
+}
+
+function hasVerticalSegmentAt(
+  segs: readonly ParsedStraightSeg[],
+  xMin: number,
+  xMax: number,
+  yCenter: number,
+): boolean {
+  return countVerticalLegsInsideBand(segs, xMin, xMax, yCenter) > 0;
+}
+
+function extractFrontRearCablesBySanitizedId(
+  svg: string,
+): ReadonlyMap<string, readonly ParsedStraightSeg[]> {
+  const result = new Map<string, ParsedStraightSeg[]>();
+  const cableGroupRe =
+    /<g[^>]*data-cable-id="([^"]+)"[^>]*data-cable-category="[^"]+"[^>]*>([\s\S]*?)<\/g>/g;
+  for (const match of svg.matchAll(cableGroupRe)) {
+    const cableId = match[1] ?? "";
+    const inner = match[2] ?? "";
+    const pathMatch = inner.match(/<path\s+d="([^"]+)"/);
+    if (!pathMatch) continue;
+    const segs = parseStraightSegmentsFromSvgPath(pathMatch[1] ?? "");
+    const existing = result.get(cableId) ?? [];
+    existing.push(...segs);
+    result.set(cableId, existing);
+  }
+  return result;
+}
+
+function normalizeTieSignature(tie: ParsedSideTie): string {
+  const yCenter = Math.round((tie.bandY + tie.bandHeight / 2) * 100) / 100;
+  const sortedIds = [...tie.cableIds].sort().join(",");
+  return `${yCenter.toFixed(2)}|${tie.anchored ? "anchor" : "bundle"}|${tie.category}|${sortedIds}`;
 }
 
 describe("Side-view cable bundle congruence and zero orphan anchors", () => {
@@ -224,31 +261,60 @@ describe("Side-view cable bundle congruence and zero orphan anchors", () => {
     const multiCableBundles = leftTies.filter((t) => t.count >= 2 && !t.anchored);
     expect(multiCableBundles.length).toBeGreaterThanOrEqual(2);
 
-    // At U6, all 5 cables from the rear 5-cable bundle must be wrapped together in one wide bundle strap
-    const expectedRearBundle = [
-      "rd-c-av-sdi-rtr-sw",
-      "rd-c-av-xlr-wless",
-      "rd-c-av-dmx-truss",
-      "rd-c-av-sacn-io",
-      "rd-c-av-foh-ext",
-    ];
-    const wideBundle = multiCableBundles.find((t) =>
-      expectedRearBundle.every((id) => t.cableIds.includes(id)),
+    // Rear view horizontal ties on the left corridor must match left side-view ties 1-to-1
+    // (both multi-cable bundles and anchored single-cable ties, including rd-c-av-hdmi-multiview)
+    const rearSvg = rearRes.svg ?? "";
+    const rearLeftTies = extractRenderedTies(rearSvg).filter(
+      (t) => t.orientation === "horizontal" && t.bandX + t.bandWidth / 2 < 400,
     );
-    expect(wideBundle).toBeDefined();
-    expect(wideBundle?.spanMm ?? 0).toBeGreaterThan(25);
+    const rearSignatures = rearLeftTies.map(normalizeTieSignature).sort();
+    const leftSignatures = leftTies.map(normalizeTieSignature).sort();
+    expect(leftSignatures).toEqual(rearSignatures);
 
-    // Rear U10 (xlr-wless + dmx-truss) and U2 (foh-ext + aes50-stage) bundles are also preserved in left view
-    expect(
-      multiCableBundles.some(
-        (t) => t.cableIds.includes("rd-c-av-xlr-wless") && t.cableIds.includes("rd-c-av-dmx-truss"),
-      ),
-    ).toBe(true);
-    expect(
-      multiCableBundles.some(
-        (t) => t.cableIds.includes("rd-c-av-foh-ext") && t.cableIds.includes("rd-c-av-aes50-stage"),
-      ),
-    ).toBe(true);
+    // At U6 (y=288.93), the 2-cable and 5-cable bundles must remain TWO separate bundles (not merged into 7)
+    const u6Bundles = multiCableBundles.filter(
+      (t) => Math.abs(t.bandY + t.bandHeight / 2 - 288.93) < 0.5,
+    );
+    expect(u6Bundles).toHaveLength(2);
+    expect(u6Bundles.map((t) => [...t.cableIds].sort()).sort()).toEqual([
+      [
+        "rd-c-av-dmx-truss",
+        "rd-c-av-foh-ext",
+        "rd-c-av-sacn-io",
+        "rd-c-av-sdi-rtr-sw",
+        "rd-c-av-xlr-wless",
+      ],
+      ["rd-c-av-sdi-io-rtr", "rd-c-av-xlr-pgmaud"],
+    ]);
+
+    // At U2 (y=466.73), only the canonical 2-cable bundle (foh-ext + aes50-stage) exists — no phantom SDI bundle
+    const u2Bundles = multiCableBundles.filter(
+      (t) => Math.abs(t.bandY + t.bandHeight / 2 - 466.73) < 0.5,
+    );
+    expect(u2Bundles).toHaveLength(1);
+    expect([...(u2Bundles[0]?.cableIds ?? [])].sort()).toEqual([
+      "rd-c-av-aes50-stage",
+      "rd-c-av-foh-ext",
+    ]);
+
+    // At U10 (y=111.13), 2-cable bundle + HDMI multiview anchor only — no phantom sdi-io-rtr anchor
+    const u10Ties = leftTies.filter((t) => Math.abs(t.bandY + t.bandHeight / 2 - 111.13) < 0.5);
+    expect(u10Ties.map((t) => [...t.cableIds].sort()).sort()).toEqual([
+      ["rd-c-av-dmx-truss", "rd-c-av-xlr-wless"],
+      ["rd-c-av-hdmi-multiview"],
+    ]);
+
+    // rd-c-av-hdmi-multiview anchors must exist in BOTH rear and left views at matching Y stations
+    const rearHdmiAnchors = rearLeftTies
+      .filter((t) => t.anchored && t.cableIds.includes("rd-c-av-hdmi-multiview"))
+      .map(normalizeTieSignature)
+      .sort();
+    const leftHdmiAnchors = leftTies
+      .filter((t) => t.anchored && t.cableIds.includes("rd-c-av-hdmi-multiview"))
+      .map(normalizeTieSignature)
+      .sort();
+    expect(rearHdmiAnchors.length).toBeGreaterThanOrEqual(2);
+    expect(leftHdmiAnchors).toEqual(rearHdmiAnchors);
 
     // No cable may be split across two different ties at the same Y station
     const seenCableAtY = new Set<string>();
@@ -263,7 +329,62 @@ describe("Side-view cable bundle congruence and zero orphan anchors", () => {
       }
     }
 
+    // Slack U-loop leg-level congruence: for every tie, the number of vertical legs of each cable
+    // inside the tie band in LEFT view must match REAR view (never wrapping both hairpin legs when rear wraps 1)
+    const rearCables = extractFrontRearCablesBySanitizedId(rearSvg);
+    const leftCables = extractSideCablesBySanitizedId(leftSvg);
+    const rearBySig = new Map(rearLeftTies.map((t) => [normalizeTieSignature(t), t]));
+    for (const leftTie of leftTies) {
+      const sig = normalizeTieSignature(leftTie);
+      const rearTie = rearBySig.get(sig);
+      expect(rearTie, `missing matching rear tie for ${sig}`).toBeDefined();
+      if (!rearTie) continue;
+      const rearCenterY = rearTie.bandY + rearTie.bandHeight / 2;
+      const leftCenterY = leftTie.bandY + leftTie.bandHeight / 2;
+      for (const cableId of leftTie.cableIds) {
+        const rearLegCount = countVerticalLegsInsideBand(
+          rearCables.get(cableId) ?? [],
+          rearTie.bandX,
+          rearTie.bandX + rearTie.bandWidth,
+          rearCenterY,
+        );
+        const leftLegCount = countVerticalLegsInsideBand(
+          leftCables.get(cableId) ?? [],
+          leftTie.bandX,
+          leftTie.bandX + leftTie.bandWidth,
+          leftCenterY,
+        );
+        expect(
+          leftLegCount,
+          `leg count mismatch for ${cableId} at ${sig}: rear=${rearLegCount}, left=${leftLegCount}`,
+        ).toBe(rearLegCount);
+        expect(leftLegCount, `${cableId} at ${sig} must have exactly 1 tied leg`).toBe(1);
+      }
+    }
+
+    // Explicitly verify that hairpin cables crossing U6 with 2 legs (sdi-rtr-sw, sdi-io-rtr)
+    // keep their untied return leg strictly OUTSIDE the U6 velcro bundle bands
+    for (const hairpinId of ["rd-c-av-sdi-rtr-sw", "rd-c-av-sdi-io-rtr"] as const) {
+      const allLegsAtU6 = countVerticalLegsInsideBand(
+        leftCables.get(hairpinId) ?? [],
+        0,
+        1000,
+        288.93,
+      );
+      expect(allLegsAtU6, `${hairpinId} has 2 vertical legs at U6`).toBe(2);
+      const u6Tie = u6Bundles.find((t) => t.cableIds.includes(hairpinId));
+      expect(u6Tie).toBeDefined();
+      const tiedLegsAtU6 = countVerticalLegsInsideBand(
+        leftCables.get(hairpinId) ?? [],
+        u6Tie?.bandX ?? 0,
+        (u6Tie?.bandX ?? 0) + (u6Tie?.bandWidth ?? 0),
+        288.93,
+      );
+      expect(tiedLegsAtU6, `${hairpinId} wraps only 1 leg inside U6 velcro tie`).toBe(1);
+    }
+
     // Every tie in left and right views must physically intersect EVERY referenced cable's actual rendered vertical segment
+    // AND must NOT cross any non-member cable's vertical segment at that Y
     for (const [label, svg] of [
       ["left", leftSvg],
       ["right", rightRes.svg ?? ""],
@@ -278,6 +399,7 @@ describe("Side-view cable bundle congruence and zero orphan anchors", () => {
         expect(Number.isFinite(tie.bandY), `${label} tie finite y`).toBe(true);
         expect(tie.cableIds.length, `${label} tie has cableIds`).toBeGreaterThan(0);
 
+        const memberSet = new Set(tie.cableIds);
         for (const cableId of tie.cableIds) {
           const segs = sideCables.get(cableId);
           expect(segs, `${label} tie references missing side cable ${cableId}`).toBeDefined();
@@ -285,6 +407,14 @@ describe("Side-view cable bundle congruence and zero orphan anchors", () => {
             hasVerticalSegmentAt(segs ?? [], xMin, xMax, tieCenterY),
             `${label} orphan tie at y=${tieCenterY} x=[${xMin},${xMax}] has no vertical segment for ${cableId}`,
           ).toBe(true);
+        }
+
+        for (const [otherId, segs] of sideCables.entries()) {
+          if (memberSet.has(otherId)) continue;
+          expect(
+            hasVerticalSegmentAt(segs, xMin, xMax, tieCenterY),
+            `${label} tie at y=${tieCenterY} x=[${xMin},${xMax}] crosses non-member cable ${otherId}`,
+          ).toBe(false);
         }
       }
     }
@@ -434,12 +564,24 @@ cables:
     expect(leftTies).toEqual([]);
   });
 
-  it("maintains zero orphan side-view ties across every example in docs/examples.md", async () => {
+  it("maintains zero orphan side-view ties and exact bundle congruence across every example in docs/examples.md", async () => {
     const blocks = await loadExampleRackBlocks();
     expect(blocks.length).toBeGreaterThan(0);
 
     for (let idx = 0; idx < blocks.length; idx++) {
       const yaml = blocks[idx] ?? "";
+      const widthMatch = yaml.match(/widthMm:\s*(\d+)/);
+      const halfWidth = widthMatch ? Number(widthMatch[1]) / 2 : 300;
+      const frontRes = renderRack(yaml, { view: "front" });
+      const rearRes = renderRack(yaml, { view: "rear" });
+      expect(frontRes.ok, `example #${idx + 1} (front) failed`).toBe(true);
+      expect(rearRes.ok, `example #${idx + 1} (rear) failed`).toBe(true);
+
+      const frontRearHorizontalTies = [
+        ...extractRenderedTies(frontRes.svg ?? ""),
+        ...extractRenderedTies(rearRes.svg ?? ""),
+      ].filter((t) => t.orientation === "horizontal");
+
       for (const face of ["left", "right"] as const) {
         const res = renderRack(yaml, { view: face });
         expect(res.ok, `example #${idx + 1} (${face}) failed to render`).toBe(true);
@@ -455,6 +597,15 @@ cables:
           );
         }
 
+        const expectedSideTies = frontRearHorizontalTies.filter((t) => {
+          const cx = t.bandX + t.bandWidth / 2;
+          return face === "left" ? cx < halfWidth : cx >= halfWidth;
+        });
+        expect(
+          ties.map(normalizeTieSignature).sort(),
+          `example #${idx + 1} (${face}) tie signature mismatch vs front/rear`,
+        ).toEqual(expectedSideTies.map(normalizeTieSignature).sort());
+
         for (const tie of ties) {
           const tieCenterY = tie.bandY + tie.bandHeight / 2;
           const xMin = tie.bandX;
@@ -463,6 +614,7 @@ cables:
           expect(Number.isFinite(tie.bandY)).toBe(true);
           expect(tie.spanMm).toBeGreaterThan(0);
 
+          const memberSet = new Set(tie.cableIds);
           for (const cableId of tie.cableIds) {
             const segs = sideCables.get(cableId);
             expect(
@@ -473,6 +625,14 @@ cables:
               hasVerticalSegmentAt(segs ?? [], xMin, xMax, tieCenterY),
               `example #${idx + 1} (${face}) orphan tie at y=${tieCenterY} x=[${xMin},${xMax}] for ${cableId}`,
             ).toBe(true);
+          }
+
+          for (const [otherId, segs] of sideCables.entries()) {
+            if (memberSet.has(otherId)) continue;
+            expect(
+              hasVerticalSegmentAt(segs, xMin, xMax, tieCenterY),
+              `example #${idx + 1} (${face}) tie at y=${tieCenterY} x=[${xMin},${xMax}] crosses non-member cable ${otherId}`,
+            ).toBe(false);
           }
         }
       }
@@ -558,5 +718,151 @@ cables:
       expect(Number.isFinite(tie.yMm)).toBe(true);
       expect(tie.spanMm).toBeGreaterThan(0);
     }
+  });
+
+  it("projects canonical front/rear bundles and single anchors 1-to-1 at the leg level without merging distinct bundles", () => {
+    const ties = computeSideBundleTies({
+      uTotal: 12,
+      totalHeightMm: 533.4,
+      side: "left",
+      rackWidthMm: 800,
+      zones: [
+        {
+          trunkFace: "rear",
+          pinchKind: "velcro",
+          minX: 0,
+          maxX: 110,
+          anchorXs: [97],
+          lacingBarBands: [],
+        },
+      ],
+      legs: [
+        // Bundle A: c1 + c2
+        {
+          cableId: "c1",
+          category: "audio",
+          odMm: 6,
+          corridorX: 35,
+          straightSegments: [{ x1: 80, y1: 50, x2: 80, y2: 400 }],
+        },
+        {
+          cableId: "c2",
+          category: "video",
+          odMm: 7,
+          corridorX: 44,
+          straightSegments: [{ x1: 73, y1: 50, x2: 73, y2: 400 }],
+        },
+        // Untied return leg of c2 (hairpin)
+        {
+          cableId: "c2",
+          category: "video",
+          odMm: 7,
+          corridorX: 150,
+          straightSegments: [{ x1: 20, y1: 50, x2: 20, y2: 400 }],
+        },
+        // Bundle B: c3 + c4 (separated from Bundle A)
+        {
+          cableId: "c3",
+          category: "data",
+          odMm: 6,
+          corridorX: 60,
+          straightSegments: [{ x1: 58, y1: 50, x2: 58, y2: 400 }],
+        },
+        {
+          cableId: "c4",
+          category: "data",
+          odMm: 6,
+          corridorX: 66,
+          straightSegments: [{ x1: 52, y1: 50, x2: 52, y2: 400 }],
+        },
+        // Anchored solo cable c5
+        {
+          cableId: "c5",
+          category: "video",
+          odMm: 6.5,
+          corridorX: 155,
+          straightSegments: [{ x1: 12, y1: 50, x2: 12, y2: 300 }],
+        },
+      ],
+      canonicalTies: [
+        {
+          kind: "velcro",
+          orientation: "horizontal",
+          xMm: Number.NaN,
+          yMm: 200,
+          spanMm: 10,
+          face: "rear",
+          side: "left",
+          categoryGroup: "data",
+          cableIds: ["c1", "c2"],
+          anchored: false,
+        },
+        {
+          kind: "velcro",
+          orientation: "horizontal",
+          xMm: 40,
+          yMm: 200,
+          spanMm: 16,
+          face: "rear",
+          side: "left",
+          categoryGroup: "data",
+          cableIds: ["c1", "c2"],
+          anchored: false,
+        },
+        {
+          kind: "velcro",
+          orientation: "horizontal",
+          xMm: 63,
+          yMm: 200,
+          spanMm: 14,
+          face: "rear",
+          side: "left",
+          categoryGroup: "data",
+          cableIds: ["c3", "c4"],
+          anchored: false,
+        },
+        {
+          kind: "velcro",
+          orientation: "horizontal",
+          xMm: 155,
+          yMm: 120,
+          spanMm: 9,
+          face: "rear",
+          side: "left",
+          categoryGroup: "data",
+          cableIds: ["c5"],
+          anchored: true,
+          anchorKind: "rail",
+        },
+        // Right-side tie must be ignored in left view
+        {
+          kind: "velcro",
+          orientation: "horizontal",
+          xMm: 720,
+          yMm: 200,
+          spanMm: 10,
+          face: "rear",
+          side: "right",
+          categoryGroup: "power",
+          cableIds: ["p1"],
+          anchored: true,
+          anchorKind: "rail",
+        },
+      ],
+    });
+
+    expect(ties).toHaveLength(3);
+    const bundleA = ties.find((t) => t.cableIds.join(",") === "c1,c2");
+    const bundleB = ties.find((t) => t.cableIds.join(",") === "c3,c4");
+    const anchorC5 = ties.find((t) => t.cableIds.join(",") === "c5");
+    expect(bundleA).toBeDefined();
+    expect(bundleB).toBeDefined();
+    expect(anchorC5).toBeDefined();
+    // Bundle A must wrap only c1 (x=80) and c2's tied leg (x=73), NOT c2's return leg (x=20)
+    expect(bundleA?.xMm).toBeGreaterThan(70);
+    expect(bundleA?.spanMm).toBeLessThan(20);
+    // Anchor on c5 must sit directly on c5's leg (x=12)
+    expect(anchorC5?.anchored).toBe(true);
+    expect(anchorC5?.xMm).toBe(12);
   });
 });
