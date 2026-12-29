@@ -2997,6 +2997,160 @@ describe("Wave 2A: Pro-AV connector icons, SMPTE 2110/MADI tooltips & M.2 2280 c
     expect(pcieCardMatch?.[0] ?? "").toContain("var(--rack-pcie-card-accent)");
     expect(pcieCardMatch?.[0] ?? "").toContain("Full-Height, 1-slot");
   });
+
+  it("renders Mini PCIe (50.8 x 30 mm) slots and cards with front/rear PCB layout, distinct edge-key + dual-standoff motif, and tooltips (#16)", () => {
+    const rack: RackSpec = {
+      name: "Mini PCIe Capture Rack",
+      uTotal: 4,
+      widthMm: 800,
+      depthMm: 1000,
+      devices: [
+        {
+          id: "mpcie-1u",
+          name: "1U Compact Capture",
+          uStart: 4,
+          uHeight: 1,
+          face: "front",
+          isFullDepth: true,
+          pcieSlots: [
+            {
+              id: "mpcie-f1",
+              face: "front",
+              formFactor: "mini-pcie",
+              pcieGen: 1,
+              lanes: 1,
+              maxPowerWatts: 5,
+            },
+            {
+              id: "mpcie-f2",
+              face: "front",
+              formFactor: "mini-pcie",
+              pcieGen: 3,
+              lanes: 1,
+              maxPowerWatts: 5,
+            },
+          ],
+          cards: [
+            {
+              slot: "mpcie-f1",
+              name: "DeckLink Micro Recorder",
+              formFactor: "mini-pcie",
+              pcieGen: 1,
+              lanes: 1,
+              powerWatts: 4,
+              ports: [
+                {
+                  portId: "sdi-in",
+                  face: "front",
+                  connector: "micro-bnc",
+                  category: "video",
+                  direction: "input",
+                  dxMm: 18,
+                  dyMm: 15,
+                },
+                {
+                  portId: "hdmi-in",
+                  face: "front",
+                  connector: "hdmi",
+                  category: "video",
+                  direction: "input",
+                  dxMm: 36,
+                  dyMm: 15,
+                },
+              ],
+            },
+          ],
+        },
+        {
+          id: "mpcie-2u",
+          name: "2U Vertical Mini PCIe Host",
+          uStart: 1,
+          uHeight: 2,
+          face: "front",
+          isFullDepth: true,
+          pcieSlots: [
+            {
+              id: "mpcie-v1",
+              face: "rear",
+              formFactor: "mini-pcie",
+              pcieGen: 3,
+              lanes: 1,
+            },
+          ],
+          cards: [
+            {
+              slot: "mpcie-v1",
+              name: "DeckLink SDI Micro",
+              formFactor: "mini-pcie",
+              pcieGen: 3,
+              lanes: 1,
+              powerWatts: 4,
+            },
+          ],
+        },
+      ],
+      hardware: [],
+      cables: [],
+    };
+
+    const ports = resolvePorts(rack);
+    const frontSvg = composeRackSvg(rack, ports, { view: "front" });
+    const rearSvg = composeRackSvg(rack, ports, { view: "rear" });
+
+    // 1U horizontal populated Mini PCIe card on front face: 50.8 x 30 mm
+    const cardMatch = frontSvg.match(
+      /<g[^>]*data-pcie-card="rd-mpcie-1u_mpcie-f1"[^>]*>([\s\S]*?)<\/g>/,
+    );
+    expect(cardMatch).not.toBeNull();
+    const cardFull = cardMatch?.[0] ?? "";
+    expect(cardFull).toContain('data-form-factor="mini-pcie"');
+    expect(cardFull).not.toContain("data-bracket-height=");
+    expect(cardFull).not.toContain("data-slot-width=");
+    expect(cardFull).not.toContain("var(--rack-pcie-card-accent)");
+    expect(cardFull).toContain('width="50.8"');
+    expect(cardFull).toContain('height="30"');
+    expect(cardFull).toContain('class="rack-mini-pcie-edge-key"');
+    expect(cardFull.match(/class="rack-mini-pcie-standoff"/g)).toHaveLength(2);
+    expect(cardFull).toContain(
+      "1U Compact Capture \u2014 mpcie-f1: DeckLink Micro Recorder \u2022 Mini PCIe \u2022 PCIe Gen1 x1 \u2022 4W",
+    );
+
+    // Front-face top-PCB ports render on the front view
+    expect(frontSvg).toContain('data-port-id="rd-mpcie-1u_mpcie-f1_sdi-in"');
+    expect(frontSvg).toContain('data-port-id="rd-mpcie-1u_mpcie-f1_hdmi-in"');
+
+    // Empty Mini PCIe slot on front face
+    const emptyMatch = frontSvg.match(
+      /<g[^>]*data-pcie-slot="rd-mpcie-1u_mpcie-f2"[^>]*>([\s\S]*?)<\/g>/,
+    );
+    expect(emptyMatch).not.toBeNull();
+    const emptyFull = emptyMatch?.[0] ?? "";
+    expect(emptyFull).toContain('data-form-factor="mini-pcie"');
+    expect(emptyFull).not.toContain("data-bracket-height=");
+    expect(emptyFull).toContain('width="50.8"');
+    expect(emptyFull).toContain('height="30"');
+    expect(emptyFull).toContain('class="rack-mini-pcie-edge-key"');
+    expect(emptyFull.match(/class="rack-mini-pcie-standoff"/g)).toHaveLength(2);
+    expect(emptyFull).toContain(
+      "1U Compact Capture \u2014 mpcie-f2 (Empty Mini PCIe Slot) \u2022 PCIe Gen3 x1 \u2022 max 5W",
+    );
+
+    // 2U vertical Mini PCIe card on rear face: 30 x 50.8 mm
+    const vertMatch = rearSvg.match(
+      /<g[^>]*data-pcie-card="rd-mpcie-2u_mpcie-v1"[^>]*>([\s\S]*?)<\/g>/,
+    );
+    expect(vertMatch).not.toBeNull();
+    const vertFull = vertMatch?.[0] ?? "";
+    expect(vertFull).toContain('data-form-factor="mini-pcie"');
+    expect(vertFull).not.toContain("var(--rack-pcie-card-accent)");
+    expect(vertFull).toContain('width="30"');
+    expect(vertFull).toContain('height="50.8"');
+    expect(vertFull).toContain('class="rack-mini-pcie-edge-key"');
+    expect(vertFull.match(/class="rack-mini-pcie-standoff"/g)).toHaveLength(2);
+    expect(vertFull).toContain(
+      "2U Vertical Mini PCIe Host \u2014 mpcie-v1: DeckLink SDI Micro \u2022 Mini PCIe \u2022 PCIe Gen3 x1 \u2022 4W",
+    );
+  });
 });
 
 describe("v2.0.0 Wave 2A: true-scale 50-connector SVG glyphs, renderStandardPortSvg, rotationDeg & VGA drive-bay avoidance", () => {

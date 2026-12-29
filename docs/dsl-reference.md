@@ -221,22 +221,22 @@ Each bay in `driveBays.slots[]` accepts an optional `drive` slug (or inline obje
 
 Mounting a `2.5"` drive in a `3.5"`-only bay requires `adapter: 2.5-to-3.5-caddy`; combo bays with `acceptedFormFactors: ["3.5", "2.5"]` accept both form factors natively.
 
-## PCIe & M.2 Expansion Slots & Add-In Cards (`pcieSlots` / `cards`)
+## PCIe, M.2 & Mini PCIe Expansion Slots & Add-In Cards (`pcieSlots` / `cards`)
 
-Devices can declare rear (or front) PCIe or M.2 expansion slots via `pcieSlots` (or inherit built-in server slots) and install add-in cards via `cards`. When `pcieSlots`/`cards` are omitted, rendering falls back cleanly with zero diagnostics.
+Devices can declare rear (or front) PCIe, M.2, or Mini PCIe expansion slots via `pcieSlots` (or inherit built-in server slots) and install add-in cards via `cards`. When `pcieSlots`/`cards` are omitted, rendering falls back cleanly with zero diagnostics.
 
 | `pcieSlots[]` Field | Type | Required | Description |
 | :--- | :--- | :---: | :--- |
-| `id` | `string` | Yes | Unique slot ID on the device (e.g. `slot-1`, `m2-1`) |
-| `formFactor` | `"pcie" \| "m.2"` | No | Expansion form factor (`form_factor`, default `"pcie"`). M.2 slots use M.2 2280 sizing (`22 × 80 mm`, `24 mm` pitch, single-slot) with no PCIe bracket assumed |
-| `height` | `"full-height" \| "low-profile"` | Yes* | Bracket height (`"half-height"` accepted as YAML alias for `"low-profile"`). Required when `formFactor` is `"pcie"` or omitted; optional when `formFactor: "m.2"` |
-| `orientation` | `"horizontal" \| "vertical"` | No | Slot orientation (auto-inferred from chassis height: M.2 renders `80 × 22 mm` horizontal in 1U and `22 × 80 mm` vertical in `>= 2U` or when `orientation: "vertical"`) |
-| `maxSlotWidth` | `1 \| 2 \| 3 \| 4` | No | Maximum contiguous card width in slots (`20.32 mm` pitch for PCIe; M.2 slots are single-slot) |
+| `id` | `string` | Yes | Unique slot ID on the device (e.g. `slot-1`, `m2-1`, `mpcie-1`) |
+| `formFactor` | `"pcie" \| "m.2" \| "mini-pcie"` | No | Expansion form factor (`form_factor`, default `"pcie"`). M.2 slots use M.2 2280 sizing (`22 × 80 mm`, `24 mm` pitch, single-slot) and Mini PCIe slots use full-height Mini PCIe sizing (`50.8 × 30.0 mm`, `32 mm` pitch, single-slot) with no rear PCIe I/O bracket assumed (supporting front-face / top-PCB connector placement) |
+| `height` | `"full-height" \| "low-profile"` | Yes* | Bracket height (`"half-height"` accepted as YAML alias for `"low-profile"`). Required when `formFactor` is `"pcie"` or omitted; optional when `formFactor` is `"m.2"` or `"mini-pcie"` |
+| `orientation` | `"horizontal" \| "vertical"` | No | Slot orientation (auto-inferred from chassis height: M.2 renders `80 × 22 mm` horizontal in 1U and `22 × 80 mm` vertical in `>= 2U`; Mini PCIe renders `50.8 × 30.0 mm` horizontal in 1U and `30.0 × 50.8 mm` vertical in `>= 2U` unless overridden) |
+| `maxSlotWidth` | `1 \| 2 \| 3 \| 4` | No | Maximum contiguous card width in slots (`20.32 mm` pitch for PCIe; M.2 and Mini PCIe slots are single-slot) |
 | `lanes` / `pcieGen` | `number` | No | Electrical lane count (`1..16`) and PCIe generation (`1..7`) |
 | `maxPowerWatts` | `number` | No | Slot power delivery budget in Watts |
 | `face` | `"front" \| "rear"` | No | Face where slot is rendered (default: `"rear"`) |
 
-`cards[]` entries (and catalog `AddInCardSpec`) also accept optional `formFactor` (`form_factor`: `"pcie" | "m.2"`, default `"pcie"`). When `formFactor: "m.2"`, both `height` and `slotWidth` are optional; installing an `"m.2"` card into a `"pcie"` slot (or vice versa) emits `PCIE_FORM_FACTOR_INCOMPATIBLE`, and invalid `formFactor` values emit `INVALID_CARD_FORM_FACTOR`. Each card may declare up to `16` ports (`MAX_CARD_PORTS`).
+`cards[]` entries (and catalog `AddInCardSpec`) also accept optional `formFactor` (`form_factor`: `"pcie" | "m.2" | "mini-pcie"`, default `"pcie"`). When `formFactor` is `"m.2"` or `"mini-pcie"`, both `height` and `slotWidth` are optional; installing a card into a slot with a different `formFactor` emits `PCIE_FORM_FACTOR_INCOMPATIBLE`, and invalid `formFactor` values emit `INVALID_CARD_FORM_FACTOR`. Each card may declare up to `16` ports (`MAX_CARD_PORTS`).
 
 ### Built-In Generic Add-In Cards
 
@@ -665,10 +665,10 @@ The router validates every cable automatically and surfaces diagnostics in both 
 | `CABLE_POWER_MISMATCH` | `warning` | Requested `powerWatts` or `poeWatts` exceeds the port or cable rating |
 | `ADAPTER_PERFORMANCE_LIMIT` | `warning` | Adapter `maxSpeedGbps`, `maxBandwidthGbps`, or `maxPowerWatts` caps the link below port or cable capability |
 | `PCIE_SLOT_UNKNOWN` | `error` | Installed card references a slot ID not defined on the device |
-| `INVALID_CARD_FORM_FACTOR` | `error` | `formFactor` on `pcieSlots[]` or `cards[]` is not `"pcie"` or `"m.2"` |
-| `PCIE_FORM_FACTOR_INCOMPATIBLE` | `error` | Installed card `formFactor` does not match slot `formFactor` (e.g. `"m.2"` card in `"pcie"` slot or vice versa) |
-| `PCIE_HEIGHT_INCOMPATIBLE` | `error` | `full-height` PCIe card installed in a `low-profile` PCIe slot (not evaluated for `"m.2"`) |
-| `PCIE_WIDTH_OVERFLOW` | `error` | Multi-slot card exceeds `maxSlotWidth` or available contiguous slots (including `slotWidth > 1` in a single-slot `"m.2"` slot) |
+| `INVALID_CARD_FORM_FACTOR` | `error` | `formFactor` on `pcieSlots[]` or `cards[]` is not `"pcie"`, `"m.2"`, or `"mini-pcie"` |
+| `PCIE_FORM_FACTOR_INCOMPATIBLE` | `error` | Installed card `formFactor` does not match slot `formFactor` (e.g. `"m.2"` or `"mini-pcie"` card in `"pcie"` slot or vice versa) |
+| `PCIE_HEIGHT_INCOMPATIBLE` | `error` | `full-height` PCIe card installed in a `low-profile` PCIe slot (not evaluated for `"m.2"` or `"mini-pcie"`) |
+| `PCIE_WIDTH_OVERFLOW` | `error` | Multi-slot card exceeds `maxSlotWidth` or available contiguous slots (including `slotWidth > 1` in a single-slot `"m.2"` or `"mini-pcie"` slot) |
 | `PCIE_SLOT_COLLISION` | `error` | Card overlaps one or more slots already occupied by another card |
 | `PCIE_PERF_MISMATCH` | `warning` | Card requires more PCIe lanes or a higher PCIe generation than the slot provides |
 | `PCIE_POWER_MISMATCH` | `warning` | Card power draw exceeds the slot's `maxPowerWatts` budget |

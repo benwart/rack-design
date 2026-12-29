@@ -1984,9 +1984,9 @@ cables:
     label: 3ft AC Power Cord
 ```
 
-## Broadcast IP & M.2 Capture Rack (SMPTE 2110, MADI, Intercom, GPI/Tally & RS-422)
+## Broadcast IP, M.2 & Mini PCIe Capture Rack (SMPTE 2110, MADI, Intercom, GPI/Tally & RS-422)
 
-A 10U 800mm broadcast production rack showcasing an **M.2 2280 capture card** (`formFactor: m.2`) installed in a native M.2 slot with **Micro-BNC** 12G-SDI inputs, a dense **20-port** broadcast router module (`> 16` ports, enabled by `MAX_MODULE_PORTS = 32`) with **DIN 1.0/2.3** 12G-SDI, **MADI** optical audio, **RS-422** deck control (`serial-rs422`), and **XLR-4** 12V DC power (`power-dc`), alongside **SMPTE 2110** 25G IP media switching, **XLR-5** broadcast intercom (`category: audio`, zero DMX warnings), **3.5mm TRS** cue monitoring (`trs-3-5`), and **DB25 GPI/Tally** contact-closure signaling (`gpi-tally-db25`) — rendering cleanly with **0 errors and 0 warnings**.
+A 10U 800mm broadcast production rack showcasing an **M.2 2280 capture card** (`formFactor: m.2`) installed in a rear M.2 slot with **Micro-BNC** 12G-SDI inputs, a **Mini PCIe (`50.8 × 30.0 mm`) capture card** (`formFactor: mini-pcie`) mounted on the front face with top-PCB **Micro-BNC** + **HDMI** breakout connectors and no rear I/O bracket, a dense **20-port** broadcast router module (`> 16` ports, enabled by `MAX_MODULE_PORTS = 32`) with **DIN 1.0/2.3** 12G-SDI, **MADI** optical audio, **RS-422** deck control (`serial-rs422`), and **XLR-4** 12V DC power (`power-dc`), alongside **SMPTE 2110** 25G IP media switching, **XLR-5** broadcast intercom (`category: audio`, zero DMX warnings), **3.5mm TRS** cue monitoring (`trs-3-5`), and **DB25 GPI/Tally** contact-closure signaling (`gpi-tally-db25`) — rendering cleanly with **0 errors and 0 warnings**.
 
 ```rack
 schemaVersion: "2.2.0"
@@ -2039,6 +2039,15 @@ devices:
         pcieGen: 4
         maxPowerWatts: 15
         face: rear
+      - id: mpcie-1
+        formFactor: mini-pcie
+        orientation: horizontal
+        lanes: 1
+        pcieGen: 1
+        maxPowerWatts: 5
+        face: front
+        dxMm: 220
+        dyMm: 44
     cards:
       - slot: m2-1
         formFactor: m.2
@@ -2079,6 +2088,30 @@ devices:
             impedanceOhms: 75
             sdiStandard: 12g-sdi
             avProtocol: sdi
+      - slot: mpcie-1
+        formFactor: mini-pcie
+        name: Mini PCIe HD-SDI / HDMI Capture
+        lanes: 1
+        pcieGen: 1
+        powerWatts: 4
+        ports:
+          - portId: sdi-in
+            face: front
+            connector: micro-bnc
+            category: video
+            direction: input
+            impedanceOhms: 75
+            sdiStandard: 3g-sdi
+            avProtocol: sdi
+            dxMm: 18
+            dyMm: 15
+          - portId: hdmi-in
+            face: front
+            connector: hdmi
+            category: video
+            direction: input
+            dxMm: 36
+            dyMm: 15
     ports:
       - portId: st2110-in
         face: rear

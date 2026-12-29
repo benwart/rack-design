@@ -4,6 +4,9 @@ import {
   M2_2280_LENGTH_MM,
   M2_2280_WIDTH_MM,
   M2_SLOT_PITCH_MM,
+  MINI_PCIE_LENGTH_MM,
+  MINI_PCIE_SLOT_PITCH_MM,
+  MINI_PCIE_WIDTH_MM,
   PANEL_WIDTH_MM,
   PCIE_BRACKET_THICKNESS_MM,
   PCIE_SLOT_PITCH_MM,
@@ -30,6 +33,31 @@ const LOW_PROFILE_RENDER_LEN_MM = 72;
 
 export function bracketRenderLengthMm(height: PcieBracketHeight): number {
   return height === "full-height" ? FULL_HEIGHT_RENDER_LEN_MM : LOW_PROFILE_RENDER_LEN_MM;
+}
+
+function cardFormFactorMetrics(
+  formFactor: CardFormFactor,
+  height?: PcieBracketHeight,
+): { readonly lengthMm: number; readonly thicknessMm: number; readonly pitchMm: number } {
+  if (formFactor === "m.2") {
+    return {
+      lengthMm: M2_2280_LENGTH_MM,
+      thicknessMm: M2_2280_WIDTH_MM,
+      pitchMm: M2_SLOT_PITCH_MM,
+    };
+  }
+  if (formFactor === "mini-pcie") {
+    return {
+      lengthMm: MINI_PCIE_LENGTH_MM,
+      thicknessMm: MINI_PCIE_WIDTH_MM,
+      pitchMm: MINI_PCIE_SLOT_PITCH_MM,
+    };
+  }
+  return {
+    lengthMm: bracketRenderLengthMm(height ?? "low-profile"),
+    thicknessMm: PCIE_BRACKET_THICKNESS_MM,
+    pitchMm: PCIE_SLOT_PITCH_MM,
+  };
 }
 
 export interface PcieSlotGeometry {
@@ -88,19 +116,12 @@ export function computePcieSlotGeometries(params: {
     }
     const face: ViewFace = slot.face ?? "rear";
     const formFactor: CardFormFactor = slot.formFactor ?? "pcie";
-    const isM2 = formFactor === "m.2";
-    const cardLen = isM2 ? M2_2280_LENGTH_MM : bracketRenderLengthMm(slot.height ?? "low-profile");
-    const slotThickness = isM2 ? M2_2280_WIDTH_MM : PCIE_BRACKET_THICKNESS_MM;
-    const slotPitch = isM2 ? M2_SLOT_PITCH_MM : PCIE_SLOT_PITCH_MM;
+    const metrics = cardFormFactorMetrics(formFactor, slot.height);
+    const cardLen = metrics.lengthMm;
+    const slotThickness = metrics.thicknessMm;
+    const slotPitch = metrics.pitchMm;
     const orientation: PcieSlotOrientation =
-      slot.orientation ??
-      (isM2
-        ? params.deviceHeightMm >= 86
-          ? "vertical"
-          : "horizontal"
-        : params.deviceHeightMm >= cardLen + 6
-          ? "vertical"
-          : "horizontal");
+      slot.orientation ?? (params.deviceHeightMm >= cardLen + 6 ? "vertical" : "horizontal");
 
     const widthMm = orientation === "horizontal" ? cardLen : slotThickness;
     const heightMm = orientation === "horizontal" ? slotThickness : cardLen;
@@ -177,8 +198,8 @@ export function resolveInstalledCards(params: {
     }
     const catalog = card.slug ? params.resolveAddInCard(card.slug) : undefined;
     const formFactor: CardFormFactor = card.formFactor ?? catalog?.formFactor ?? "pcie";
-    const isM2 = formFactor === "m.2";
-    const height: PcieBracketHeight | undefined = isM2
+    const isBracketless = formFactor === "m.2" || formFactor === "mini-pcie";
+    const height: PcieBracketHeight | undefined = isBracketless
       ? (card.height ?? catalog?.height ?? slotGeom.slot.height)
       : (card.height ?? catalog?.height ?? slotGeom.slot.height ?? "low-profile");
     const slotWidth: PcieSlotWidth = card.slotWidth ?? catalog?.slotWidth ?? 1;
@@ -202,9 +223,10 @@ export function resolveInstalledCards(params: {
       }
     }
 
-    const cardLen = isM2 ? M2_2280_LENGTH_MM : bracketRenderLengthMm(height ?? "low-profile");
-    const spanThickness = isM2
-      ? M2_2280_WIDTH_MM
+    const metrics = cardFormFactorMetrics(formFactor, height);
+    const cardLen = metrics.lengthMm;
+    const spanThickness = isBracketless
+      ? metrics.thicknessMm
       : (slotWidth - 1) * PCIE_SLOT_PITCH_MM + PCIE_BRACKET_THICKNESS_MM;
 
     const widthMm = slotGeom.orientation === "horizontal" ? cardLen : spanThickness;

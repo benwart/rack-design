@@ -321,7 +321,7 @@ export interface DriveBayArraySpec {
   readonly slots?: readonly DriveBaySlotSpec[];
 }
 
-export type CardFormFactor = "pcie" | "m.2";
+export type CardFormFactor = "pcie" | "m.2" | "mini-pcie";
 
 export type PcieBracketHeight = "full-height" | "low-profile";
 

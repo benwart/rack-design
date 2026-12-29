@@ -16,16 +16,24 @@ import { fmtNum, sanitizeSvgId, svgEl } from "./svg-escape.js";
 
 function formatHeightLabel(height?: PcieBracketHeight): string {
   if (height === undefined) {
-    return "M.2";
+    return "Low-Profile";
   }
   return height === "full-height" ? "Full-Height" : "Low-Profile";
 }
 
+function isBracketlessFormFactor(formFactor: string): boolean {
+  return formFactor === "m.2" || formFactor === "mini-pcie";
+}
+
 export function formatPcieSlotTooltip(deviceLabel: string, slot: PcieSlotSpec): string {
-  const isM2 = (slot.formFactor ?? "pcie") === "m.2";
-  const head = isM2
-    ? `${deviceLabel} \u2014 ${slot.id} (Empty M.2 2280 Slot)`
-    : `${deviceLabel} \u2014 ${slot.id} (Empty PCIe Slot, ${formatHeightLabel(slot.height)})`;
+  const formFactor = slot.formFactor ?? "pcie";
+  const isBracketless = isBracketlessFormFactor(formFactor);
+  const head =
+    formFactor === "m.2"
+      ? `${deviceLabel} \u2014 ${slot.id} (Empty M.2 2280 Slot)`
+      : formFactor === "mini-pcie"
+        ? `${deviceLabel} \u2014 ${slot.id} (Empty Mini PCIe Slot)`
+        : `${deviceLabel} \u2014 ${slot.id} (Empty PCIe Slot, ${formatHeightLabel(slot.height)})`;
   const parts: string[] = [head];
   const specs: string[] = [];
   if (slot.pcieGen !== undefined || slot.lanes !== undefined) {
@@ -33,7 +41,7 @@ export function formatPcieSlotTooltip(deviceLabel: string, slot: PcieSlotSpec): 
     const lanes = slot.lanes !== undefined ? `x${slot.lanes}` : "";
     specs.push(`PCIe ${[gen, lanes].filter(Boolean).join(" ")}`);
   }
-  if (!isM2 && slot.maxSlotWidth !== undefined) {
+  if (!isBracketless && slot.maxSlotWidth !== undefined) {
     specs.push(`max ${slot.maxSlotWidth}-slot`);
   }
   if (slot.maxPowerWatts !== undefined) {
@@ -49,14 +57,20 @@ export function formatInstalledCardTooltip(
   deviceLabel: string,
   installed: ResolvedInstalledCard,
 ): string {
-  const isM2 = installed.formFactor === "m.2";
+  const formFactor = installed.formFactor;
   const spanLabel =
     installed.occupiedSlotIds.length > 1
       ? `${installed.occupiedSlotIds[0]}..${installed.occupiedSlotIds[installed.occupiedSlotIds.length - 1]}`
       : installed.card.slot;
+  const formFactorLabel =
+    formFactor === "m.2"
+      ? "M.2 2280"
+      : formFactor === "mini-pcie"
+        ? "Mini PCIe"
+        : `${formatHeightLabel(installed.height)}, ${installed.slotWidth}-slot`;
   const parts: string[] = [
     `${deviceLabel} \u2014 ${spanLabel}: ${installed.name}`,
-    isM2 ? "M.2 2280" : `${formatHeightLabel(installed.height)}, ${installed.slotWidth}-slot`,
+    formFactorLabel,
   ];
   if (installed.pcieGen !== undefined || installed.lanes !== undefined) {
     const gen = installed.pcieGen !== undefined ? `Gen${installed.pcieGen}` : "";
@@ -223,13 +237,178 @@ function renderM2CardDetails(params: {
   return parts;
 }
 
+function renderStandoffScrew(params: {
+  readonly cx: number;
+  readonly cy: number;
+  readonly className: string;
+  readonly stroke: string;
+  readonly populated: boolean;
+}): string[] {
+  const parts: string[] = [
+    svgEl("circle", {
+      class: params.className,
+      cx: fmtNum(params.cx),
+      cy: fmtNum(params.cy),
+      r: 2.0,
+      fill: params.populated ? "var(--rack-pcie-card-bg)" : "none",
+      stroke: params.stroke,
+      "stroke-width": 0.85,
+    }),
+  ];
+  if (params.populated) {
+    parts.push(
+      svgEl("line", {
+        x1: fmtNum(params.cx - 1.1),
+        y1: fmtNum(params.cy),
+        x2: fmtNum(params.cx + 1.1),
+        y2: fmtNum(params.cy),
+        stroke: params.stroke,
+        "stroke-width": 0.75,
+      }),
+      svgEl("line", {
+        x1: fmtNum(params.cx),
+        y1: fmtNum(params.cy - 1.1),
+        x2: fmtNum(params.cx),
+        y2: fmtNum(params.cy + 1.1),
+        stroke: params.stroke,
+        "stroke-width": 0.75,
+      }),
+    );
+  }
+  return parts;
+}
+
+function renderMiniPcieCardDetails(params: {
+  readonly xMm: number;
+  readonly yMm: number;
+  readonly widthMm: number;
+  readonly heightMm: number;
+  readonly orientation: "horizontal" | "vertical";
+  readonly populated: boolean;
+}): string[] {
+  const stroke = params.populated ? "var(--rack-pcie-card-stroke)" : "var(--rack-pcie-slot-stroke)";
+  const parts: string[] = [];
+
+  if (params.orientation === "horizontal") {
+    // 52-pin Mini PCIe edge connector on the left edge (asymmetric 8-pin / 18-pin split)
+    const padX = params.xMm + 0.8;
+    const padW = 3.2;
+    const topH = Math.max(2, (params.heightMm - 2.8) * 0.3);
+    const notchH = 2.4;
+    const botY = params.yMm + 1.4 + topH + notchH;
+    const botH = Math.max(2, params.yMm + params.heightMm - 1.4 - botY);
+    parts.push(
+      svgEl("rect", {
+        class: "rack-mini-pcie-edge-key",
+        x: fmtNum(padX),
+        y: fmtNum(params.yMm + 1.4),
+        width: fmtNum(padW),
+        height: fmtNum(topH),
+        rx: 0.4,
+        fill: params.populated ? stroke : "none",
+        "fill-opacity": params.populated ? 0.35 : undefined,
+        stroke,
+        "stroke-width": 0.7,
+      }),
+      svgEl("rect", {
+        class: "rack-mini-pcie-edge-key",
+        x: fmtNum(padX),
+        y: fmtNum(botY),
+        width: fmtNum(padW),
+        height: fmtNum(botH),
+        rx: 0.4,
+        fill: params.populated ? stroke : "none",
+        "fill-opacity": params.populated ? 0.35 : undefined,
+        stroke,
+        "stroke-width": 0.7,
+      }),
+    );
+
+    // Two corner mounting standoff holes on the right edge (24.2 mm spacing on 30 mm PCB)
+    const sx = params.xMm + params.widthMm - 3.8;
+    const insetY = 3.6;
+    parts.push(
+      ...renderStandoffScrew({
+        cx: sx,
+        cy: params.yMm + insetY,
+        className: "rack-mini-pcie-standoff",
+        stroke,
+        populated: params.populated,
+      }),
+      ...renderStandoffScrew({
+        cx: sx,
+        cy: params.yMm + params.heightMm - insetY,
+        className: "rack-mini-pcie-standoff",
+        stroke,
+        populated: params.populated,
+      }),
+    );
+  } else {
+    // 52-pin Mini PCIe edge connector on the top edge (vertical orientation)
+    const padY = params.yMm + 0.8;
+    const padH = 3.2;
+    const leftW = Math.max(2, (params.widthMm - 2.8) * 0.3);
+    const notchW = 2.4;
+    const rightX = params.xMm + 1.4 + leftW + notchW;
+    const rightW = Math.max(2, params.xMm + params.widthMm - 1.4 - rightX);
+    parts.push(
+      svgEl("rect", {
+        class: "rack-mini-pcie-edge-key",
+        x: fmtNum(params.xMm + 1.4),
+        y: fmtNum(padY),
+        width: fmtNum(leftW),
+        height: fmtNum(padH),
+        rx: 0.4,
+        fill: params.populated ? stroke : "none",
+        "fill-opacity": params.populated ? 0.35 : undefined,
+        stroke,
+        "stroke-width": 0.7,
+      }),
+      svgEl("rect", {
+        class: "rack-mini-pcie-edge-key",
+        x: fmtNum(rightX),
+        y: fmtNum(padY),
+        width: fmtNum(rightW),
+        height: fmtNum(padH),
+        rx: 0.4,
+        fill: params.populated ? stroke : "none",
+        "fill-opacity": params.populated ? 0.35 : undefined,
+        stroke,
+        "stroke-width": 0.7,
+      }),
+    );
+
+    // Two corner mounting standoff holes on the bottom edge
+    const sy = params.yMm + params.heightMm - 3.8;
+    const insetX = 3.6;
+    parts.push(
+      ...renderStandoffScrew({
+        cx: params.xMm + insetX,
+        cy: sy,
+        className: "rack-mini-pcie-standoff",
+        stroke,
+        populated: params.populated,
+      }),
+      ...renderStandoffScrew({
+        cx: params.xMm + params.widthMm - insetX,
+        cy: sy,
+        className: "rack-mini-pcie-standoff",
+        stroke,
+        populated: params.populated,
+      }),
+    );
+  }
+
+  return parts;
+}
+
 function renderEmptySlotBracket(
   deviceId: string,
   deviceLabel: string,
   geom: PcieSlotGeometry,
 ): string {
   const formFactor = geom.slot.formFactor ?? "pcie";
-  const isM2 = formFactor === "m.2";
+  const isBracketless = isBracketlessFormFactor(formFactor);
   const tooltip = formatPcieSlotTooltip(deviceLabel, geom.slot);
   const parts: string[] = [
     svgEl("rect", {
@@ -245,9 +424,20 @@ function renderEmptySlotBracket(
     }),
   ];
 
-  if (isM2) {
+  if (formFactor === "m.2") {
     parts.push(
       ...renderM2CardDetails({
+        xMm: geom.xMm,
+        yMm: geom.yMm,
+        widthMm: geom.widthMm,
+        heightMm: geom.heightMm,
+        orientation: geom.orientation,
+        populated: false,
+      }),
+    );
+  } else if (formFactor === "mini-pcie") {
+    parts.push(
+      ...renderMiniPcieCardDetails({
         xMm: geom.xMm,
         yMm: geom.yMm,
         widthMm: geom.widthMm,
@@ -291,7 +481,7 @@ function renderEmptySlotBracket(
       "data-pcie-slot": sanitizeSvgId(`${deviceId}_${geom.slot.id}`),
       "data-slot-id": sanitizeSvgId(geom.slot.id),
       "data-form-factor": formFactor,
-      "data-bracket-height": isM2 ? undefined : geom.slot.height,
+      "data-bracket-height": isBracketless ? undefined : geom.slot.height,
       "data-populated": "false",
       "data-tooltip": tooltip,
       tabindex: "0",
@@ -310,7 +500,8 @@ function renderInstalledCardBracket(
   allowHttpsImages: boolean,
   scopeId: string,
 ): string {
-  const isM2 = installed.formFactor === "m.2";
+  const formFactor = installed.formFactor;
+  const isBracketless = isBracketlessFormFactor(formFactor);
   const tooltip = formatInstalledCardTooltip(deviceLabel, installed);
   const faceplateSvg = renderClippedFaceplateImage({
     face,
@@ -339,10 +530,22 @@ function renderInstalledCardBracket(
 
   if (faceplateSvg !== undefined) {
     parts.push(faceplateSvg);
-  } else if (isM2) {
+  } else if (formFactor === "m.2") {
     // M.2 2280 PCB motif: M-key edge notch + mounting standoff screw (no PCIe bracket flange)
     parts.push(
       ...renderM2CardDetails({
+        xMm: installed.xMm,
+        yMm: installed.yMm,
+        widthMm: installed.widthMm,
+        heightMm: installed.heightMm,
+        orientation: installed.slotGeometry.orientation,
+        populated: true,
+      }),
+    );
+  } else if (formFactor === "mini-pcie") {
+    // Mini PCIe PCB motif: 52-pin keyed edge connector + dual corner mounting standoffs (no PCIe bracket flange)
+    parts.push(
+      ...renderMiniPcieCardDetails({
         xMm: installed.xMm,
         yMm: installed.yMm,
         widthMm: installed.widthMm,
@@ -424,8 +627,8 @@ function renderInstalledCardBracket(
       "data-slot-id": sanitizeSvgId(installed.card.slot),
       "data-card-slug": installed.card.slug ? sanitizeSvgId(installed.card.slug) : undefined,
       "data-form-factor": installed.formFactor,
-      "data-bracket-height": isM2 ? undefined : installed.height,
-      "data-slot-width": isM2 ? undefined : installed.slotWidth,
+      "data-bracket-height": isBracketless ? undefined : installed.height,
+      "data-slot-width": isBracketless ? undefined : installed.slotWidth,
       "data-populated": "true",
       "data-tooltip": tooltip,
       tabindex: "0",

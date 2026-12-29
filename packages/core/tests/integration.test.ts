@@ -974,13 +974,23 @@ cables:
       return;
     }
 
-    // M.2 slot and installed M.2 capture card with Micro-BNC 12G-SDI ports
+    // M.2 and Mini PCIe slots and installed capture cards
     const capHost = result.spec.devices.find((d) => d.id === "bc-srv-cap");
     expect(capHost?.pcieSlots?.[0]?.formFactor).toBe("m.2");
+    expect(capHost?.pcieSlots?.[1]?.formFactor).toBe("mini-pcie");
     expect(capHost?.cards?.[0]?.formFactor).toBe("m.2");
+    expect(capHost?.cards?.[1]?.formFactor).toBe("mini-pcie");
     const m2Sdi1 = result.ports.get("bc-srv-cap:m2-1/sdi1");
     expect(m2Sdi1?.connector).toBe("micro-bnc");
     expect(m2Sdi1?.sdiStandard).toBe("12g-sdi");
+    const mpcieSdi = result.ports.get("bc-srv-cap:mpcie-1/sdi-in");
+    expect(mpcieSdi?.face).toBe("front");
+    expect(mpcieSdi?.connector).toBe("micro-bnc");
+    expect(mpcieSdi?.sdiStandard).toBe("3g-sdi");
+    const mpcieHdmi = result.ports.get("bc-srv-cap:mpcie-1/hdmi-in");
+    expect(mpcieHdmi?.face).toBe("front");
+    expect(mpcieHdmi?.connector).toBe("hdmi");
+    expect(result.svg).toContain('data-form-factor="mini-pcie"');
 
     // Dense >16-port broadcast module (20 ports) with DIN 1.0/2.3, MADI, RS-422, and XLR-4 DC
     const tray = result.spec.devices.find((d) => d.id === "bc-tray-av");

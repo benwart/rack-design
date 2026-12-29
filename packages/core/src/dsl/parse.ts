@@ -277,7 +277,11 @@ const VALID_EXIT_DIRS: ReadonlySet<string> = new Set(["up", "down", "left", "rig
 const VALID_DRIVE_FORM_FACTORS: ReadonlySet<string> = new Set(["2.5", "3.5", "m.2"]);
 const VALID_DRIVE_ORIENTATIONS: ReadonlySet<string> = new Set(["horizontal", "vertical"]);
 const VALID_DRIVE_INTERFACES: ReadonlySet<string> = new Set(["sata", "sas", "nvme"]);
-const VALID_CARD_FORM_FACTORS: ReadonlySet<string> = new Set(["pcie", "m.2"]);
+const VALID_CARD_FORM_FACTORS: ReadonlySet<string> = new Set(["pcie", "m.2", "mini-pcie"]);
+
+function isBracketlessCardFormFactor(formFactor?: CardFormFactor): boolean {
+  return formFactor === "m.2" || formFactor === "mini-pcie";
+}
 const VALID_PCIE_ORIENTATIONS: ReadonlySet<string> = new Set(["horizontal", "vertical"]);
 const VALID_PCIE_LANES: ReadonlySet<number> = new Set([1, 2, 4, 8, 16]);
 const VALID_DEVICE_ALIGNS: ReadonlySet<string> = new Set(["left", "center", "right"]);
@@ -1167,14 +1171,14 @@ function parsePcieSlots(ctx: ParseContext, seqNode: Node | undefined): PcieSlotS
         addError(
           ctx,
           "INVALID_CARD_FORM_FACTOR",
-          `Invalid card formFactor '${formFactorField.value}'; expected 'pcie' or 'm.2'`,
+          `Invalid card formFactor '${formFactorField.value}'; expected 'pcie', 'm.2', or 'mini-pcie'`,
           formFactorField.node,
         );
       }
     }
 
-    const isM2 = formFactor === "m.2";
-    const heightField = readString(ctx, item, ["height"], !isM2);
+    const isBracketless = isBracketlessCardFormFactor(formFactor);
+    const heightField = readString(ctx, item, ["height"], !isBracketless);
     let height: PcieBracketHeight | undefined;
     if (heightField.value !== undefined) {
       height = normalizePcieHeight(heightField.value);
@@ -1238,7 +1242,7 @@ function parsePcieSlots(ctx: ParseContext, seqNode: Node | undefined): PcieSlotS
       idValid &&
       idField.value !== undefined &&
       formFactorValid &&
-      (isM2 || height !== undefined)
+      (isBracketless || height !== undefined)
     ) {
       slots.push({
         id: idField.value,
@@ -1333,7 +1337,7 @@ function parseInstalledCards(
         addError(
           ctx,
           "INVALID_CARD_FORM_FACTOR",
-          `Invalid card formFactor '${formFactorField.value}'; expected 'pcie' or 'm.2'`,
+          `Invalid card formFactor '${formFactorField.value}'; expected 'pcie', 'm.2', or 'mini-pcie'`,
           formFactorField.node,
         );
       }

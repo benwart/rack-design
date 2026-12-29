@@ -96,6 +96,15 @@ export const M2_2280_LENGTH_MM = 80.0;
 /** Standard M.2 expansion slot pitch in millimeters. */
 export const M2_SLOT_PITCH_MM = 24.0;
 
+/** Standard full-height Mini PCIe card width in millimeters. */
+export const MINI_PCIE_WIDTH_MM = 30.0;
+
+/** Standard full-height Mini PCIe card length in millimeters. */
+export const MINI_PCIE_LENGTH_MM = 50.8;
+
+/** Standard Mini PCIe expansion slot pitch in millimeters. */
+export const MINI_PCIE_SLOT_PITCH_MM = 32.0;
+
 /** Standard commercial in-cabinet patch cable lengths in meters. */
 export const STANDARD_IN_CABINET_LENGTHS_M = [0.15, 0.3, 0.5, 0.6, 1.0, 1.5, 1.8, 3.0] as const;
 

@@ -812,6 +812,124 @@ devices:
     expect(diags.some((d) => d.code === "PCIE_HEIGHT_INCOMPATIBLE")).toBe(false);
   });
 
+  it("validates mini-pcie card compatibility, rejects pcie/m.2 mismatches and multi-slot width, and resolves front-face ports (#16)", () => {
+    const parsed = parseRackYaml(`
+uTotal: 6
+widthMm: 800
+devices:
+  - id: srv-mpcie
+    uStart: 3
+    uHeight: 2
+    face: front
+    isFullDepth: true
+    pcieSlots:
+      - id: mpcie-1
+        formFactor: mini-pcie
+        face: front
+        lanes: 1
+        pcieGen: 1
+        maxPowerWatts: 5
+      - id: mpcie-2
+        formFactor: mini-pcie
+        face: rear
+        lanes: 1
+        pcieGen: 3
+      - id: mpcie-3
+        formFactor: mini-pcie
+        face: rear
+      - id: mpcie-4
+        formFactor: mini-pcie
+        face: rear
+      - id: pcie-1
+        height: low-profile
+        lanes: 8
+        pcieGen: 4
+      - id: m2-1
+        formFactor: m.2
+        lanes: 4
+        pcieGen: 4
+    cards:
+      - slot: mpcie-1
+        name: DeckLink Micro Recorder
+        formFactor: mini-pcie
+        height: full-height
+        lanes: 1
+        pcieGen: 3
+        powerWatts: 7
+        ports:
+          - portId: sdi-in
+            face: front
+            connector: micro-bnc
+            category: video
+            impedanceOhms: 75
+            sdiStandard: 3g-sdi
+            avProtocol: sdi
+          - portId: hdmi-in
+            face: front
+            connector: hdmi
+            category: video
+      - slot: mpcie-2
+        name: Wide Mini PCIe Card
+        formFactor: mini-pcie
+        slotWidth: 2
+      - slot: mpcie-3
+        slug: generic-nic-2x10g-sfp+
+      - slot: mpcie-4
+        name: M.2 in Mini PCIe Slot
+        formFactor: m.2
+      - slot: pcie-1
+        name: Mini PCIe in PCIe Slot
+        formFactor: mini-pcie
+      - slot: m2-1
+        name: Mini PCIe in M.2 Slot
+        formFactor: mini-pcie
+`);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.spec) {
+      return;
+    }
+
+    const diags = validateDeviceSlots(parsed.spec);
+    // mpcie-1: gen3 > gen1 (PCIE_PERF_MISMATCH) + 7W > 5W (PCIE_POWER_MISMATCH), no height error
+    expect(diags.some((d) => d.code === "PCIE_PERF_MISMATCH")).toBe(true);
+    expect(diags.some((d) => d.code === "PCIE_POWER_MISMATCH")).toBe(true);
+    expect(diags.some((d) => d.code === "PCIE_HEIGHT_INCOMPATIBLE")).toBe(false);
+    // mpcie-2: slotWidth 2 > 1 -> PCIE_WIDTH_OVERFLOW
+    expect(
+      diags.some(
+        (d) =>
+          d.code === "PCIE_WIDTH_OVERFLOW" &&
+          d.message.includes("Mini PCIe") &&
+          d.message.includes("single-slot"),
+      ),
+    ).toBe(true);
+    // All 4 cross-form-factor mismatches emit PCIE_FORM_FACTOR_INCOMPATIBLE
+    const ffErrors = diags.filter((d) => d.code === "PCIE_FORM_FACTOR_INCOMPATIBLE");
+    expect(ffErrors).toHaveLength(4);
+    expect(ffErrors.some((d) => d.message.includes("mpcie-3"))).toBe(true);
+    expect(ffErrors.some((d) => d.message.includes("mpcie-4"))).toBe(true);
+    expect(ffErrors.some((d) => d.message.includes("pcie-1"))).toBe(true);
+    expect(ffErrors.some((d) => d.message.includes("m2-1"))).toBe(true);
+
+    // Front-face top-PCB ports resolve on front face
+    const ports = resolvePorts(parsed.spec);
+    const sdiPort = ports.get("srv-mpcie:mpcie-1/sdi-in");
+    expect(sdiPort).toMatchObject({
+      face: "front",
+      connector: "micro-bnc",
+      category: "video",
+      impedanceOhms: 75,
+      sdiStandard: "3g-sdi",
+      avProtocol: "sdi",
+    });
+    const hdmiPort = ports.get("srv-mpcie:mpcie-1/hdmi-in");
+    expect(hdmiPort).toMatchObject({
+      face: "front",
+      connector: "hdmi",
+      category: "video",
+    });
+  });
+
   it("forwards Pro-AV port metadata on module and shelf-item ports", () => {
     const parsed = parseRackYaml(`
 uTotal: 6

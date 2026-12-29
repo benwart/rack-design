@@ -1660,6 +1660,66 @@ devices:
     expect(codes.filter((c) => c === "INVALID_CARD_FORM_FACTOR")).toHaveLength(2);
   });
 
+  it("parses mini-pcie formFactor slots/cards without height or slotWidth and supports front-face placement (#16)", () => {
+    const valid = parseRackYaml(`
+uTotal: 4
+widthMm: 800
+devices:
+  - id: srv-mpcie
+    uStart: 1
+    uHeight: 1
+    pcieSlots:
+      - id: mpcie-1
+        formFactor: mini-pcie
+        face: front
+      - id: mpcie-2
+        form_factor: mini-pcie
+        face: rear
+    cards:
+      - slot: mpcie-1
+        name: DeckLink Micro Recorder
+        formFactor: mini-pcie
+        lanes: 1
+        pcieGen: 1
+        ports:
+          - portId: sdi-in
+            face: front
+            connector: micro-bnc
+            category: video
+          - portId: hdmi-in
+            face: front
+            connector: hdmi
+            category: video
+      - slot: mpcie-2
+        name: DeckLink SDI Micro
+        form_factor: mini-pcie
+`);
+    expect(valid.ok).toBe(true);
+    expect(valid.spec?.devices[0]?.pcieSlots?.[0]?.formFactor).toBe("mini-pcie");
+    expect(valid.spec?.devices[0]?.pcieSlots?.[0]?.face).toBe("front");
+    expect(valid.spec?.devices[0]?.pcieSlots?.[0]?.height).toBeUndefined();
+    expect(valid.spec?.devices[0]?.pcieSlots?.[1]?.formFactor).toBe("mini-pcie");
+    expect(valid.spec?.devices[0]?.cards?.[0]?.formFactor).toBe("mini-pcie");
+    expect(valid.spec?.devices[0]?.cards?.[0]?.height).toBeUndefined();
+    expect(valid.spec?.devices[0]?.cards?.[0]?.slotWidth).toBeUndefined();
+    expect(valid.spec?.devices[0]?.cards?.[1]?.formFactor).toBe("mini-pcie");
+
+    const invalid = parseRackYaml(`
+uTotal: 4
+widthMm: 800
+devices:
+  - id: srv-bad
+    uStart: 1
+    uHeight: 1
+    pcieSlots:
+      - id: bad-1
+        formFactor: cardbus
+`);
+    expect(invalid.ok).toBe(false);
+    const ffDiag = invalid.diagnostics.find((d) => d.code === "INVALID_CARD_FORM_FACTOR");
+    expect(ffDiag?.message).toContain("'mini-pcie'");
+  });
+
   it("allows up to 32 ports on modules and shelf items and rejects 33", () => {
     const ports32 = Array.from(
       { length: 32 },

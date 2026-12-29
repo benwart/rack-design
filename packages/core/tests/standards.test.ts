@@ -12,6 +12,9 @@ import {
   M2_2280_LENGTH_MM,
   M2_2280_WIDTH_MM,
   M2_SLOT_PITCH_MM,
+  MINI_PCIE_LENGTH_MM,
+  MINI_PCIE_SLOT_PITCH_MM,
+  MINI_PCIE_WIDTH_MM,
   MOUNTING_PITCH_MM,
   PANEL_WIDTH_MM,
   rackHeightMm,
@@ -47,6 +50,9 @@ describe("EIA-310 / IEC 60297 constants", () => {
     expect(M2_2280_WIDTH_MM).toBe(22.0);
     expect(M2_2280_LENGTH_MM).toBe(80.0);
     expect(M2_SLOT_PITCH_MM).toBe(24.0);
+    expect(MINI_PCIE_WIDTH_MM).toBe(30.0);
+    expect(MINI_PCIE_LENGTH_MM).toBe(50.8);
+    expect(MINI_PCIE_SLOT_PITCH_MM).toBe(32.0);
   });
 
   it("computes side channel widths for 600mm and 800mm cabinets", () => {

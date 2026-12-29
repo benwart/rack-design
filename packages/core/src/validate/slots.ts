@@ -132,11 +132,12 @@ function validateDevicePcieCards(
       }
     }
 
-    if (slotFormFactor === "m.2" && slotWidth > 1) {
+    if ((slotFormFactor === "m.2" || slotFormFactor === "mini-pcie") && slotWidth > 1) {
+      const slotTypeLabel = slotFormFactor === "m.2" ? "M.2" : "Mini PCIe";
       diagnostics.push({
         severity: "error",
         code: "PCIE_WIDTH_OVERFLOW",
-        message: `Card "${cardLabel}" on "${device.id}" requires ${slotWidth} slots, but M.2 slot "${slotGeom.slot.id}" is single-slot.`,
+        message: `Card "${cardLabel}" on "${device.id}" requires ${slotWidth} slots, but ${slotTypeLabel} slot "${slotGeom.slot.id}" is single-slot.`,
         location: loc,
         ...(card.line !== undefined ? { line: card.line } : {}),
         ...(card.column !== undefined ? { column: card.column } : {}),

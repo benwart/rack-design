@@ -4,6 +4,7 @@ import {
   BUILTIN_DEVICES,
   BUILTIN_RACK_MODELS,
   BUILTIN_ZERO_U_PDUS,
+  computePcieSlotGeometries,
   computeRackPowerSummary,
   computeShelfGeometry,
   computeZeroUPduGeometry,
@@ -11,6 +12,7 @@ import {
   DeviceRegistry,
   normalizeDriveBayArrays,
   resolveCableSpec,
+  resolveInstalledCards,
   resolvePorts,
   resolveRackConfiguration,
   resolveShelfItems,
@@ -819,5 +821,80 @@ describe("0U PDUs, M.2 drives, driveBay normalization, shelf-item metadata & pow
       shelfItemCount: 2,
       zeroUPduCount: 1,
     });
+  });
+
+  it("computes 50.8 x 30.0 mm Mini PCIe slot and card geometry across 1U horizontal, 2U vertical, and explicit orientation (#16)", () => {
+    const panelLeftMm = sideChannelWidthMm(800);
+
+    // 1U chassis: auto-horizontal (50.8 x 30.0 mm), pitch 32.0 mm
+    const geoms1U = computePcieSlotGeometries({
+      slots: [
+        { id: "mpcie-1", formFactor: "mini-pcie", face: "front" },
+        { id: "mpcie-2", formFactor: "mini-pcie", face: "front" },
+      ],
+      panelLeftMm,
+      deviceTopYMm: 0,
+      deviceHeightMm: U_HEIGHT_MM,
+    });
+    expect(geoms1U).toHaveLength(2);
+    expect(geoms1U[0]).toMatchObject({
+      face: "front",
+      orientation: "horizontal",
+      widthMm: 50.8,
+      heightMm: 30,
+    });
+    expect((geoms1U[1]?.cyMm ?? 0) - (geoms1U[0]?.cyMm ?? 0)).toBeCloseTo(32.0, 3);
+
+    // 2U chassis: auto-vertical (30.0 x 50.8 mm) unless orientation: horizontal is explicit
+    const geoms2U = computePcieSlotGeometries({
+      slots: [
+        { id: "mpcie-v1", formFactor: "mini-pcie", face: "rear" },
+        { id: "mpcie-v2", formFactor: "mini-pcie", face: "rear" },
+        { id: "mpcie-h1", formFactor: "mini-pcie", face: "front", orientation: "horizontal" },
+      ],
+      panelLeftMm,
+      deviceTopYMm: 0,
+      deviceHeightMm: 2 * U_HEIGHT_MM,
+    });
+    expect(geoms2U[0]).toMatchObject({
+      face: "rear",
+      orientation: "vertical",
+      widthMm: 30,
+      heightMm: 50.8,
+    });
+    expect((geoms2U[1]?.cxMm ?? 0) - (geoms2U[0]?.cxMm ?? 0)).toBeCloseTo(32.0, 3);
+    expect(geoms2U[2]).toMatchObject({
+      face: "front",
+      orientation: "horizontal",
+      widthMm: 50.8,
+      heightMm: 30,
+    });
+
+    // Installed Mini PCIe card keeps 50.8 x 30.0 mm footprint with no default bracket height
+    const installed = resolveInstalledCards({
+      device: {
+        id: "cap-2u",
+        uStart: 1,
+        uHeight: 2,
+        face: "front",
+        cards: [
+          {
+            slot: "mpcie-h1",
+            name: "DeckLink Micro Recorder",
+            formFactor: "mini-pcie",
+          },
+        ],
+      },
+      slotGeometries: geoms2U,
+      resolveAddInCard: () => undefined,
+    });
+    expect(installed).toHaveLength(1);
+    expect(installed[0]).toMatchObject({
+      formFactor: "mini-pcie",
+      widthMm: 50.8,
+      heightMm: 30,
+      slotWidth: 1,
+    });
+    expect(installed[0]?.height).toBeUndefined();
   });
 });
