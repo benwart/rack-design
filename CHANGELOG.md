@@ -1,3 +1,9 @@
+## [2.4.1](https://github.com/benwart/rack-design/compare/v2.4.0...v2.4.1) (2026-12-29)
+
+### Bug Fixes
+
+* **render:** align compact egress callouts, ground tie anchors, and split IEC C13/C14 & C19/C20 glyphs ([d667e7e](https://github.com/benwart/rack-design/commit/d667e7e96523e3344b8ee0007c8c3d17ce6802c5012a36b62b2d3c537e497821))
+
 ## [2.4.0](https://github.com/benwart/rack-design/compare/v2.3.0...v2.4.0) (2026-12-29)
 
 ### Features
