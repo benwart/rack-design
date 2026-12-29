@@ -1,3 +1,11 @@
+## [2.4.3](https://github.com/benwart/rack-design/compare/v2.4.2...v2.4.3) (2026-12-29)
+
+### Bug Fixes
+
+* **render:** eliminate non-member cable arc intrusions in bundle straps ([0a2f129](https://github.com/benwart/rack-design/commit/0a2f129be5c14885d4edbfe12852ae22181ece92ac767363d2c501b0553d49ef))
+* **render:** match exact cable bundle and anchor memberships across front/rear and side views ([e55b3d2](https://github.com/benwart/rack-design/commit/e55b3d27fff769ec22100128a87200786ebaf6312a6392cc6ad8707a971226aa))
+* **router:** pre-parse leg SVG paths with bbox filtering in computeBundleTies ([0da5e52](https://github.com/benwart/rack-design/commit/0da5e521011d4efa3b5dca8d4b9c035e6a84035ee67a85e32d127d38143675e6))
+
 ## [2.4.2](https://github.com/benwart/rack-design/compare/v2.4.1...v2.4.2) (2026-12-29)
 
 ### Bug Fixes
