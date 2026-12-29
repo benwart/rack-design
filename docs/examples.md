@@ -1444,7 +1444,7 @@ cables:
 
 ## 0U Port-Bearing PDUs, AC Connectors & Hybrid M.2 / Combo Storage
 
-A 12U 800mm rack combining a compact **0U vertical port-bearing PDU** (`generic-pdu-0u-8p` with inline `nema-l5-30` inlet and `nema-5-20` outlet overrides), a **2U Online UPS** with full VA/Wh/runtime/voltage/amperage metadata and `nema-l5-30` / `nema-5-20` outlets (`outletBank`, `switched`, `batteryBacked`, `surgeProtected`), a **2U hybrid storage server** with multi-array `driveBays` (front combo `3.5"`/`2.5"` hot-swap bays + rear `m.2` NVMe bays with an explicit bounding box), and a **2U shelf** holding a compact M.2 edge NAS with `manufacturer`, `driveBays`, `power`, and a `c8` figure-8 AC inlet — rendering with **0 errors and 0 warnings**.
+A 12U 800mm rack combining a compact **0U vertical port-bearing PDU** (`generic-pdu-0u-8p` with inline `nema-l5-30` inlet and `nema-5-20` outlet overrides), a **2U Online UPS** with full VA/Wh/runtime/voltage/amperage metadata and `nema-l5-30`, `nema-5-20`, and locking `powercon-true1` (`gender: female` outlet) receptacles (`outletBank`, `switched`, `batteryBacked`, `surgeProtected`), a **2U hybrid storage server** with multi-array `driveBays` (front combo `3.5"`/`2.5"` hot-swap bays + rear `m.2` NVMe bays with an explicit bounding box) and dual AC inputs (`nema-5-20` + `powercon-true1` `gender: male` inlet), and a **2U shelf** holding a compact M.2 edge NAS with `manufacturer`, `driveBays`, `power`, and a `c8` figure-8 AC inlet — rendering with **0 errors and 0 warnings**.
 
 ```rack
 schemaVersion: "2.2.0"
@@ -1517,6 +1517,15 @@ devices:
         direction: input
         maxPowerWatts: 1800
         dxMm: 390
+        dyMm: 44.45
+      - portId: psu-true1
+        face: rear
+        connector: powercon-true1
+        gender: male
+        category: power
+        direction: input
+        maxPowerWatts: 1800
+        dxMm: 250
         dyMm: 44.45
   - id: shelf-edge-2u
     name: 2U Edge Storage Shelf
@@ -1607,6 +1616,19 @@ devices:
         surgeProtected: true
         dxMm: 170
         dyMm: 44.45
+      - portId: out-true1
+        face: rear
+        connector: powercon-true1
+        gender: female
+        category: power
+        direction: output
+        maxPowerWatts: 1920
+        outletBank: Group 1
+        switched: true
+        batteryBacked: true
+        surgeProtected: true
+        dxMm: 250
+        dyMm: 44.45
 hardware:
   - id: pdu-0u-pwr
     kind: pdu-0u
@@ -1648,6 +1670,11 @@ cables:
     from: pdu-0u-pwr:out8
     to: nas-hybrid-2u:psu-main
     label: NAS 20A Feed
+  - id: c-ups-nas-true1
+    type: power-ac
+    from: ups-main-2u:out-true1
+    to: nas-hybrid-2u:psu-true1
+    label: powerCON TRUE1 Redundant AC
   - id: c-pdu-edge-c8
     type: power-ac
     from: pdu-0u-pwr:out2
@@ -2287,6 +2314,7 @@ devices:
           - portId: dc-in
             face: rear
             connector: xlr-4
+            gender: male
             category: power
             direction: input
   - id: bc-intercom
@@ -2355,6 +2383,7 @@ devices:
       - portId: dc-out-1
         face: rear
         connector: xlr-4
+        gender: female
         category: power
         direction: output
         dxMm: 360

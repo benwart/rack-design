@@ -7,7 +7,16 @@ import {
   resolveShelfItems,
 } from "../registry/shelf-layout.js";
 import { buildPortIndex, lookupPort, preferredVerticalSide } from "../router/corridors.js";
-import { type ResolvedCabinetEntry, resolveCabinetEntries } from "../router/entries.js";
+import {
+  BOTTOM_BADGE_OFFSET_Y_MM,
+  computeExternalExitBadgeDimensions,
+  EXTERNAL_BADGE_GAP_MM,
+  type ResolvedCabinetEntry,
+  resolveCabinetEntries,
+  SIDE_BADGE_HALF_HEIGHT_MM,
+  SIDE_BADGE_OFFSET_X_MM,
+  TOP_BADGE_Y_MM,
+} from "../router/entries.js";
 import { filletPolyline, type Point2D } from "../router/fillets.js";
 import { buildRackLayout, type RackLayout } from "../router/geometry.js";
 import { assignCorridorTracks, type TrackInterval } from "../router/tracks.js";
@@ -1345,12 +1354,12 @@ function renderSideCables(params: {
           (a, b) => a.exitPoint.x - b.exitPoint.x || a.ext.cable.id.localeCompare(b.ext.cable.id),
         );
       let prevRight = -Infinity;
-      const badgeYMm = edge === "top" ? -11 : rackH + 11;
+      const badgeYMm = edge === "top" ? TOP_BADGE_Y_MM : rackH + BOTTOM_BADGE_OFFSET_Y_MM;
       for (const item of sorted) {
-        const halfW = Math.min(44, Math.max(24, item.ext.exitLabel.length * 2.4 + 10));
+        const halfW = computeExternalExitBadgeDimensions(item.ext.exitLabel).widthMm / 2;
         let bx = item.exitPoint.x;
-        if (bx - halfW < prevRight + 6) {
-          bx = prevRight + 6 + halfW;
+        if (bx - halfW < prevRight + EXTERNAL_BADGE_GAP_MM) {
+          bx = prevRight + EXTERNAL_BADGE_GAP_MM + halfW;
         }
         prevRight = bx + halfW;
         sideBadgeCoords.set(item.ext.cable.id, { badgeXMm: bx, badgeYMm });
@@ -1362,13 +1371,14 @@ function renderSideCables(params: {
           (a, b) => a.exitPoint.y - b.exitPoint.y || a.ext.cable.id.localeCompare(b.ext.cable.id),
         );
       let prevBottom = -Infinity;
-      const badgeXMm = geom.face === "left" ? -12 : geom.depthMm + 12;
+      const badgeXMm =
+        geom.face === "left" ? -SIDE_BADGE_OFFSET_X_MM : geom.depthMm + SIDE_BADGE_OFFSET_X_MM;
       for (const item of sorted) {
         let by = item.exitPoint.y;
-        if (by - 9 < prevBottom + 6) {
-          by = prevBottom + 6 + 9;
+        if (by - SIDE_BADGE_HALF_HEIGHT_MM < prevBottom + EXTERNAL_BADGE_GAP_MM) {
+          by = prevBottom + EXTERNAL_BADGE_GAP_MM + SIDE_BADGE_HALF_HEIGHT_MM;
         }
-        prevBottom = by + 9;
+        prevBottom = by + SIDE_BADGE_HALF_HEIGHT_MM;
         sideBadgeCoords.set(item.ext.cable.id, { badgeXMm, badgeYMm: by });
       }
     }

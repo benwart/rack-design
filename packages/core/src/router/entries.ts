@@ -19,11 +19,48 @@ import type { Point2D } from "./fillets.js";
 import type { RackLayout, VerticalSide } from "./geometry.js";
 
 const DEFAULT_ENTRY_AREA_MM2 = 2400;
-const BADGE_GAP_MM = 6;
-const TOP_BADGE_Y_MM = -11;
-const BOTTOM_BADGE_OFFSET_Y_MM = 11;
-const SIDE_BADGE_OFFSET_X_MM = 12;
-const SIDE_BADGE_HALF_HEIGHT_MM = 9;
+export const EXTERNAL_BADGE_FONT_SIZE_MM = 5.6;
+export const EXTERNAL_BADGE_PAD_X_MM = 3;
+export const EXTERNAL_BADGE_HEIGHT_MM = 9;
+export const EXTERNAL_BADGE_MAX_CHARS = 16;
+export const EXTERNAL_BADGE_MIN_WIDTH_MM = 20;
+export const EXTERNAL_BADGE_MAX_WIDTH_MM = 60;
+export const EXTERNAL_BADGE_GAP_MM = 3.5;
+export const TOP_BADGE_Y_MM = -9.5;
+export const BOTTOM_BADGE_OFFSET_Y_MM = 9.5;
+export const SIDE_BADGE_OFFSET_X_MM = 12;
+export const SIDE_BADGE_HALF_HEIGHT_MM = 6.5;
+
+export interface ExternalExitBadgeDimensions {
+  readonly shortLabel: string;
+  readonly widthMm: number;
+  readonly heightMm: number;
+  readonly fontSizeMm: number;
+}
+
+export function computeExternalExitBadgeDimensions(label: string): ExternalExitBadgeDimensions {
+  const raw = label.trim();
+  const shortLabel =
+    raw.length > EXTERNAL_BADGE_MAX_CHARS
+      ? `${raw.slice(0, EXTERNAL_BADGE_MAX_CHARS - 1)}\u2026`
+      : raw;
+  const textLen = shortLabel.length + 2; // arrow glyph + space
+  const widthMm = Math.min(
+    EXTERNAL_BADGE_MAX_WIDTH_MM,
+    Math.max(
+      EXTERNAL_BADGE_MIN_WIDTH_MM,
+      Math.round(
+        (textLen * EXTERNAL_BADGE_FONT_SIZE_MM * 0.56 + EXTERNAL_BADGE_PAD_X_MM * 2) * 10,
+      ) / 10,
+    ),
+  );
+  return {
+    shortLabel,
+    widthMm,
+    heightMm: EXTERNAL_BADGE_HEIGHT_MM,
+    fontSizeMm: EXTERNAL_BADGE_FONT_SIZE_MM,
+  };
+}
 
 export interface ResolvedCabinetEntry {
   readonly spec: CabinetCableEntrySpec;
@@ -389,13 +426,13 @@ export function allocateEntryPoints(
 }
 
 function estimateHorizontalBadgeHalfWidthMm(label: string): number {
-  const charCount = Math.min(64, Math.max(4, label.length));
-  return round2(Math.min(110, Math.max(32, (charCount * 4.2 + 16) / 2)));
+  return round2(computeExternalExitBadgeDimensions(label).widthMm / 2);
 }
 
 /**
  * Computes deterministic, non-overlapping external callout badge coordinates
- * (`badgeXMm`, `badgeYMm`) per `(face, edge)` using a 1D greedy sweep with >= 6 mm gap.
+ * (`badgeXMm`, `badgeYMm`) per `(face, edge)` using a 1D greedy sweep with compact gap
+ * and balanced cluster centering so leaders stay short and never cross.
  */
 export function resolveExternalBadgePositions(
   inputs: readonly ExternalBadgeInput[],
@@ -429,24 +466,60 @@ export function resolveExternalBadgePositions(
           (a.entry.cableId < b.entry.cableId ? -1 : a.entry.cableId > b.entry.cableId ? 1 : 0),
       );
 
-    const placed: number[] = [];
-    for (let i = 0; i < items.length; i++) {
-      const curr = items[i] as (typeof items)[number];
-      let pos = curr.anchor;
-      if (i > 0) {
-        const prev = items[i - 1] as (typeof items)[number];
-        const prevPos = placed[i - 1] as number;
-        const minAllowed = prevPos + prev.halfSize + curr.halfSize + BADGE_GAP_MM;
-        if (pos < minAllowed) {
-          pos = minAllowed;
+    // Group colliding items into contiguous clusters and center each cluster on its mean anchor.
+    const placed: number[] = new Array(items.length).fill(0);
+    let i = 0;
+    while (i < items.length) {
+      let j = i;
+      let cursor = (items[i] as (typeof items)[number]).anchor;
+      const clusterOffsets: number[] = [0];
+      while (j + 1 < items.length) {
+        const curr = items[j] as (typeof items)[number];
+        const next = items[j + 1] as (typeof items)[number];
+        const minNext = cursor + curr.halfSize + next.halfSize + EXTERNAL_BADGE_GAP_MM;
+        if (next.anchor < minNext) {
+          cursor = minNext;
+          clusterOffsets.push(cursor - (items[i] as (typeof items)[number]).anchor);
+          j += 1;
+        } else {
+          break;
         }
       }
-      placed.push(round2(pos));
+
+      if (j === i) {
+        placed[i] = round2((items[i] as (typeof items)[number]).anchor);
+      } else {
+        let anchorSum = 0;
+        let offsetSum = 0;
+        for (let k = i; k <= j; k++) {
+          anchorSum += (items[k] as (typeof items)[number]).anchor;
+          offsetSum += clusterOffsets[k - i] as number;
+        }
+        const count = j - i + 1;
+        let basePos = (anchorSum - offsetSum) / count;
+        const firstHalf = (items[i] as (typeof items)[number]).halfSize;
+        const minBound = isVerticalEdge ? firstHalf : -18 + firstHalf;
+        if (basePos < minBound) {
+          basePos = minBound;
+        }
+        if (i > 0) {
+          const prevItem = items[i - 1] as (typeof items)[number];
+          const prevPos = placed[i - 1] as number;
+          const minAllowed = prevPos + prevItem.halfSize + firstHalf + EXTERNAL_BADGE_GAP_MM;
+          if (basePos < minAllowed) {
+            basePos = minAllowed;
+          }
+        }
+        for (let k = i; k <= j; k++) {
+          placed[k] = round2(basePos + (clusterOffsets[k - i] as number));
+        }
+      }
+      i = j + 1;
     }
 
-    for (let i = 0; i < items.length; i++) {
-      const curr = items[i] as (typeof items)[number];
-      const pos = placed[i] as number;
+    for (let k = 0; k < items.length; k++) {
+      const curr = items[k] as (typeof items)[number];
+      const pos = placed[k] as number;
       if (isVerticalEdge) {
         const badgeXMm =
           edge === "left" ? -SIDE_BADGE_OFFSET_X_MM : layout.rack.widthMm + SIDE_BADGE_OFFSET_X_MM;

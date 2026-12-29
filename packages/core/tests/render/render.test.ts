@@ -3580,4 +3580,26 @@ describe("v2.0.0 Wave 2A: true-scale 50-connector SVG glyphs, renderStandardPort
     expect(rj45Tip).not.toContain("(Male)");
     expect(rj45Tip).not.toContain("(Female)");
   });
+
+  it("renders visually distinct male vs female SVG glyphs for IEC C13/C14 and C19/C20", () => {
+    const c13Svg = renderStandardPortSvg({ connector: "c13" });
+    const c14Svg = renderStandardPortSvg({ connector: "c14" });
+    expect(c14Svg).not.toBe(c13Svg);
+    // C13 female outlet: recessed housing + dark vertical contact slots
+    expect(c13Svg).toContain('class="rack-port-iec-slot"');
+    expect(c13Svg).not.toContain('class="rack-port-iec-prong"');
+    // C14 male inlet: dark recessed shroud + bright metallic vertical blade prongs
+    expect(c14Svg).toContain('class="rack-port-iec-shroud"');
+    expect(c14Svg).toContain('class="rack-port-iec-prong"');
+
+    const c19Svg = renderStandardPortSvg({ connector: "c19" });
+    const c20Svg = renderStandardPortSvg({ connector: "c20" });
+    expect(c20Svg).not.toBe(c19Svg);
+    // C19 female outlet: recessed housing + dark horizontal contact slots
+    expect(c19Svg).toContain('class="rack-port-iec-slot"');
+    expect(c19Svg).not.toContain('class="rack-port-iec-prong"');
+    // C20 male inlet: dark recessed shroud + bright metallic horizontal blade prongs
+    expect(c20Svg).toContain('class="rack-port-iec-shroud"');
+    expect(c20Svg).toContain('class="rack-port-iec-prong"');
+  });
 });

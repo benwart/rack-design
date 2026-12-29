@@ -224,11 +224,11 @@ cables:
     ).toBe(true);
   });
 
-  it("emits rail-anchored ties for lone wires near a rack rail, bar-anchored ties on lacing bars, and omits lone mid-channel wires", () => {
-    // 1. 600mm cabinet: single wire at centerX (29.35mm, 29.35mm from rail <= 32mm) gets rail anchor
+  it("omits floating single-cable ties in open channel space, anchors single wires only on tight rail/manager contact or lacing bars, and keeps bundle ties", () => {
+    // 1. 600mm cabinet: lone mid-channel wire (centerX = 29.35mm, ~29mm from rail) must NOT get a floating tie
     const narrowYaml = `
 schemaVersion: "2.0.0"
-name: Narrow 600mm Single-Wire Rail Anchor
+name: Narrow 600mm Single-Wire Open Channel
 uTotal: 10
 widthMm: 600
 devices:
@@ -248,31 +248,73 @@ hardware:
     face: front
     side: left
 cables:
-  - id: c-solo-rail
+  - id: c-solo-mid
     type: cat6
     from: sw-top:eth1
     to: sw-bot:eth1
 `;
     const narrowRes = renderRack(narrowYaml, { view: "front" });
     expect(narrowRes.ok).toBe(true);
-    const railTies = narrowRes.routeResult?.bundleTies ?? [];
-    expect(railTies.length).toBeGreaterThanOrEqual(1);
-    for (const t of railTies) {
-      expect(t.anchored).toBe(true);
-      expect(t.anchorKind).toBe("rail");
-      expect(t.cableIds).toEqual(["c-solo-rail"]);
-    }
-    expect(narrowRes.svg ?? "").toContain('data-tie-anchored="true"');
-    expect(narrowRes.svg ?? "").toContain("Velcro rail anchor - c-solo-rail");
+    expect(narrowRes.routeResult?.bundleTies ?? []).toEqual([]);
+    expect(narrowRes.svg ?? "").not.toContain('class="rack-tie-point"');
 
-    // 2. 800mm cabinet: lone mid-channel wire (centerX = 79.35mm, 79.35mm from rail > 32mm) is omitted
+    // 2. 800mm cabinet: lone mid-channel wire is also omitted
     const wideYaml = narrowYaml.replace("widthMm: 600", "widthMm: 800");
     const wideRes = renderRack(wideYaml, { view: "front" });
     expect(wideRes.ok).toBe(true);
     expect(wideRes.routeResult?.bundleTies ?? []).toEqual([]);
     expect(wideRes.svg ?? "").not.toContain('class="rack-tie-point"');
 
-    // 3. Lacing bar: single horizontal wire gets bar-anchored vertical tie; 2+ get bundled vertical tie
+    // 3. Direct rail contact (edge within tight physical contact of rail): gets grounded rail anchor bridging onto the rail
+    const railRack: RackSpec = {
+      name: "Tight Rail Anchor Test",
+      uTotal: 10,
+      widthMm: 600,
+      devices: [],
+      hardware: [{ id: "velcro-l", kind: "velcro", face: "front", side: "left" }],
+      cables: [],
+    };
+    const railLayout = buildRackLayout(railRack, railRack.hardware);
+    const vCorridor = railLayout.verticalCorridors.get("front:left");
+    expect(vCorridor).toBeDefined();
+    // Place single cable tightly hugging left rack rail (panelLeftX = 58.7, cable at x = 53.5 -> edge gap ~3.2mm)
+    const railContactX = railLayout.panelLeftX - 5.2;
+    const railAnchorRes = computeBundleTies(railLayout, [
+      {
+        legKey: "c-rail:0",
+        cableId: "c-rail",
+        category: "data",
+        face: "front",
+        odMm: 6,
+        straightSegments: [{ x1: railContactX, y1: 20, x2: railContactX, y2: 420 }],
+        ...(vCorridor ? { verticalCorridor: vCorridor } : {}),
+      },
+    ]);
+    expect(railAnchorRes.bundleTies.length).toBeGreaterThanOrEqual(1);
+    for (const t of railAnchorRes.bundleTies) {
+      expect(t.anchored).toBe(true);
+      expect(t.anchorKind).toBe("rail");
+      expect(t.cableIds).toEqual(["c-rail"]);
+      // Strap visually bridges from cable onto the physical rack rail edge
+      expect(t.xMm + t.spanMm / 2).toBeGreaterThanOrEqual(railLayout.panelLeftX);
+    }
+
+    // 4. Open channel cable 16mm away from rail gets ZERO floating ties
+    const openChannelX = railLayout.panelLeftX - 18;
+    const openChannelRes = computeBundleTies(railLayout, [
+      {
+        legKey: "c-open:0",
+        cableId: "c-open",
+        category: "data",
+        face: "front",
+        odMm: 6,
+        straightSegments: [{ x1: openChannelX, y1: 20, x2: openChannelX, y2: 420 }],
+        ...(vCorridor ? { verticalCorridor: vCorridor } : {}),
+      },
+    ]);
+    expect(openChannelRes.bundleTies).toEqual([]);
+
+    // 5. Lacing bar: single horizontal wire gets bar-anchored vertical tie; 2+ get bundled vertical tie
     const lacingRack: RackSpec = {
       name: "Lacing Bar Anchor Test",
       uTotal: 6,

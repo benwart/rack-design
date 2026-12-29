@@ -792,6 +792,20 @@ function renderIecC8Shape(
   ].join("");
 }
 
+function iecC13ShroudPoints(cx: number, cy: number, inW: number, inH: number): string {
+  const ihw = inW / 2;
+  const ihh = inH / 2;
+  const bevel = 4.2;
+  return [
+    `${fmtNum(cx - ihw + bevel)},${fmtNum(cy - ihh)}`,
+    `${fmtNum(cx + ihw - bevel)},${fmtNum(cy - ihh)}`,
+    `${fmtNum(cx + ihw)},${fmtNum(cy - ihh + bevel)}`,
+    `${fmtNum(cx + ihw)},${fmtNum(cy + ihh)}`,
+    `${fmtNum(cx - ihw)},${fmtNum(cy + ihh)}`,
+    `${fmtNum(cx - ihw)},${fmtNum(cy - ihh + bevel)}`,
+  ].join(" ");
+}
+
 function renderIecC13Shape(
   cx: number,
   cy: number,
@@ -800,20 +814,17 @@ function renderIecC13Shape(
   stroke: string,
   fill: string,
 ): string {
-  // IEC 60320 C13 (27.5 x 19.8 mm) / C14 (27.0 x 19.8 mm): snap-in bezel + beveled inner shroud + 3 vertical slots
+  // IEC 60320 C13 (27.5 x 19.8 mm, female outlet): recessed housing + 3 dark vertical contact slots
   const inW = w - 4.0;
   const inH = h - 4.0;
-  const ihw = inW / 2;
   const ihh = inH / 2;
-  const bevel = 4.2;
-  const points = [
-    `${fmtNum(cx - ihw + bevel)},${fmtNum(cy - ihh)}`,
-    `${fmtNum(cx + ihw - bevel)},${fmtNum(cy - ihh)}`,
-    `${fmtNum(cx + ihw)},${fmtNum(cy - ihh + bevel)}`,
-    `${fmtNum(cx + ihw)},${fmtNum(cy + ihh)}`,
-    `${fmtNum(cx - ihw)},${fmtNum(cy + ihh)}`,
-    `${fmtNum(cx - ihw)},${fmtNum(cy - ihh + bevel)}`,
-  ].join(" ");
+  const points = iecC13ShroudPoints(cx, cy, inW, inH);
+  const slotW = 1.8;
+  const slots: ReadonlyArray<readonly [number, number, number]> = [
+    [cx, cy - ihh + 2.2, 4.4],
+    [cx - 5.6, cy + 0.4, 5.0],
+    [cx + 5.6, cy + 0.4, 5.0],
+  ];
   return [
     svgEl("rect", {
       x: fmtNum(cx - w / 2),
@@ -832,32 +843,73 @@ function renderIecC13Shape(
       "stroke-width": 1.05,
       "stroke-linejoin": "round",
     }),
-    // Center upper ground slot
-    svgEl("line", {
-      x1: fmtNum(cx),
-      y1: fmtNum(cy - ihh + 2.4),
-      x2: fmtNum(cx),
-      y2: fmtNum(cy - 0.8),
+    ...slots.map(([sx, sy, sh]) =>
+      svgEl("rect", {
+        class: "rack-port-iec-slot",
+        x: fmtNum(sx - slotW / 2),
+        y: fmtNum(sy),
+        width: fmtNum(slotW),
+        height: fmtNum(sh),
+        rx: 0.35,
+        fill: "var(--rack-hw-recess, #0f172a)",
+        stroke,
+        "stroke-width": 0.65,
+      }),
+    ),
+  ].join("");
+}
+
+function renderIecC14Shape(
+  cx: number,
+  cy: number,
+  w: number,
+  h: number,
+  stroke: string,
+  fill: string,
+): string {
+  // IEC 60320 C14 (27.0 x 19.8 mm, male inlet): dark recessed shroud + 3 bright metallic vertical blade prongs
+  const inW = w - 4.0;
+  const inH = h - 4.0;
+  const ihh = inH / 2;
+  const points = iecC13ShroudPoints(cx, cy, inW, inH);
+  const prongW = 2.2;
+  const prongs: ReadonlyArray<readonly [number, number, number]> = [
+    [cx, cy - ihh + 2.0, 4.8],
+    [cx - 5.6, cy + 0.2, 5.2],
+    [cx + 5.6, cy + 0.2, 5.2],
+  ];
+  return [
+    svgEl("rect", {
+      x: fmtNum(cx - w / 2),
+      y: fmtNum(cy - h / 2),
+      width: fmtNum(w),
+      height: fmtNum(h),
+      rx: 1.4,
+      fill,
       stroke,
-      "stroke-width": 1.1,
+      "stroke-width": 0.9,
     }),
-    // Left & right lower phase/neutral vertical slots
-    svgEl("line", {
-      x1: fmtNum(cx - 5.6),
-      y1: fmtNum(cy + 0.4),
-      x2: fmtNum(cx - 5.6),
-      y2: fmtNum(cy + ihh - 2.4),
+    svgEl("polygon", {
+      class: "rack-port-iec-shroud",
+      points,
+      fill: "var(--rack-hw-recess, #0f172a)",
       stroke,
-      "stroke-width": 1.1,
+      "stroke-width": 1.05,
+      "stroke-linejoin": "round",
     }),
-    svgEl("line", {
-      x1: fmtNum(cx + 5.6),
-      y1: fmtNum(cy + 0.4),
-      x2: fmtNum(cx + 5.6),
-      y2: fmtNum(cy + ihh - 2.4),
-      stroke,
-      "stroke-width": 1.1,
-    }),
+    ...prongs.map(([px, py, ph]) =>
+      svgEl("rect", {
+        class: "rack-port-iec-prong",
+        x: fmtNum(px - prongW / 2),
+        y: fmtNum(py),
+        width: fmtNum(prongW),
+        height: fmtNum(ph),
+        rx: 0.4,
+        fill: "var(--rack-port-metal, #cbd5e1)",
+        stroke,
+        "stroke-width": 0.55,
+      }),
+    ),
   ].join("");
 }
 
@@ -869,9 +921,15 @@ function renderIecC19Shape(
   stroke: string,
   fill: string,
 ): string {
-  // IEC 60320 C19 (33.0 x 25.0 mm) / C20 (33.0 x 24.5 mm): rectangular bezel + 3 horizontal prong slots
+  // IEC 60320 C19 (33.0 x 25.0 mm, female outlet): recessed housing + 3 dark horizontal contact slots
   const inW = w - 4.6;
   const inH = h - 4.6;
+  const slotH = 1.8;
+  const slots: ReadonlyArray<readonly [number, number, number]> = [
+    [cx - 3.0, cy - 4.4, 6.0],
+    [cx - 10.0, cy + 3.4, 6.0],
+    [cx + 4.0, cy + 3.4, 6.0],
+  ];
   return [
     svgEl("rect", {
       x: fmtNum(cx - w / 2),
@@ -893,30 +951,74 @@ function renderIecC19Shape(
       stroke,
       "stroke-width": 1.05,
     }),
-    svgEl("line", {
-      x1: fmtNum(cx - 3.0),
-      y1: fmtNum(cy - 4.4),
-      x2: fmtNum(cx + 3.0),
-      y2: fmtNum(cy - 4.4),
+    ...slots.map(([sx, sy, sw]) =>
+      svgEl("rect", {
+        class: "rack-port-iec-slot",
+        x: fmtNum(sx),
+        y: fmtNum(sy - slotH / 2),
+        width: fmtNum(sw),
+        height: fmtNum(slotH),
+        rx: 0.35,
+        fill: "var(--rack-hw-recess, #0f172a)",
+        stroke,
+        "stroke-width": 0.65,
+      }),
+    ),
+  ].join("");
+}
+
+function renderIecC20Shape(
+  cx: number,
+  cy: number,
+  w: number,
+  h: number,
+  stroke: string,
+  fill: string,
+): string {
+  // IEC 60320 C20 (33.0 x 24.5 mm, male inlet): dark recessed shroud + 3 bright metallic horizontal blade prongs
+  const inW = w - 4.6;
+  const inH = h - 4.6;
+  const prongH = 2.2;
+  const prongs: ReadonlyArray<readonly [number, number, number]> = [
+    [cx - 3.2, cy - 4.4, 6.4],
+    [cx - 10.2, cy + 3.4, 6.4],
+    [cx + 3.8, cy + 3.4, 6.4],
+  ];
+  return [
+    svgEl("rect", {
+      x: fmtNum(cx - w / 2),
+      y: fmtNum(cy - h / 2),
+      width: fmtNum(w),
+      height: fmtNum(h),
+      rx: 1.6,
+      fill,
       stroke,
-      "stroke-width": 1.1,
+      "stroke-width": 0.9,
     }),
-    svgEl("line", {
-      x1: fmtNum(cx - 10.0),
-      y1: fmtNum(cy + 3.4),
-      x2: fmtNum(cx - 4.0),
-      y2: fmtNum(cy + 3.4),
+    svgEl("rect", {
+      class: "rack-port-iec-shroud",
+      x: fmtNum(cx - inW / 2),
+      y: fmtNum(cy - inH / 2),
+      width: fmtNum(inW),
+      height: fmtNum(inH),
+      rx: 1.2,
+      fill: "var(--rack-hw-recess, #0f172a)",
       stroke,
-      "stroke-width": 1.1,
+      "stroke-width": 1.05,
     }),
-    svgEl("line", {
-      x1: fmtNum(cx + 4.0),
-      y1: fmtNum(cy + 3.4),
-      x2: fmtNum(cx + 10.0),
-      y2: fmtNum(cy + 3.4),
-      stroke,
-      "stroke-width": 1.1,
-    }),
+    ...prongs.map(([px, py, pw]) =>
+      svgEl("rect", {
+        class: "rack-port-iec-prong",
+        x: fmtNum(px),
+        y: fmtNum(py - prongH / 2),
+        width: fmtNum(pw),
+        height: fmtNum(prongH),
+        rx: 0.4,
+        fill: "var(--rack-port-metal, #cbd5e1)",
+        stroke,
+        "stroke-width": 0.55,
+      }),
+    ),
   ].join("");
 }
 
@@ -2633,11 +2735,13 @@ function renderConnectorGeometry(
     case "c8":
       return renderIecC8Shape(cx, cy, w, h, stroke, fill);
     case "c13":
-    case "c14":
       return renderIecC13Shape(cx, cy, w, h, stroke, fill);
+    case "c14":
+      return renderIecC14Shape(cx, cy, w, h, stroke, fill);
     case "c19":
-    case "c20":
       return renderIecC19Shape(cx, cy, w, h, stroke, fill);
+    case "c20":
+      return renderIecC20Shape(cx, cy, w, h, stroke, fill);
     case "nema-5-15":
       return renderNema515Shape(cx, cy, w, h, stroke, fill);
     case "nema-5-20":

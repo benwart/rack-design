@@ -24,8 +24,8 @@ export const BUNDLE_CLUSTER_MAX_GAP_MM = 8;
 /** Strap overhang (mm) beyond the outermost cable edges on each side. */
 export const TIE_WRAP_OVERHANG_MM = 1.5;
 
-/** Maximum distance (mm) from a rack rail / vertical manager edge for a single-wire rail anchor. */
-export const RAIL_ANCHOR_REACH_MM = 32;
+/** Maximum edge-to-anchor gap (mm) from a rack rail / vertical duct wall for a grounded single-wire anchor. */
+export const RAIL_ANCHOR_REACH_MM = 6;
 
 const ORTHO_EPS = 1e-3;
 const CORRIDOR_X_TOL = 0.5;
@@ -255,14 +255,16 @@ function collectHorizontalBands(
   return bands;
 }
 
-function isAdjacentToRailOrManager(
+function findVerticalAnchorX(
   xMm: number,
+  halfStroke: number,
   corridor: VerticalCorridor,
   layout: RackLayout,
-): boolean {
+): number | undefined {
   const railEdgeX = corridor.side === "left" ? layout.panelLeftX : layout.panelRightX;
-  if (Math.abs(xMm - railEdgeX) <= RAIL_ANCHOR_REACH_MM) {
-    return true;
+  const railEdgeGap = Math.max(0, Math.abs(xMm - railEdgeX) - halfStroke);
+  if (railEdgeGap <= RAIL_ANCHOR_REACH_MM) {
+    return railEdgeX;
   }
   const hasVerticalDuct = layout.rack.hardware.some(
     (item) =>
@@ -273,11 +275,12 @@ function isAdjacentToRailOrManager(
   if (hasVerticalDuct) {
     const ductInnerEdgeX =
       corridor.side === "left" ? layout.panelLeftX - 8 : layout.panelRightX + 8;
-    if (Math.abs(xMm - ductInnerEdgeX) <= RAIL_ANCHOR_REACH_MM) {
-      return true;
+    const ductEdgeGap = Math.max(0, Math.abs(xMm - ductInnerEdgeX) - halfStroke);
+    if (ductEdgeGap <= RAIL_ANCHOR_REACH_MM) {
+      return ductInnerEdgeX;
     }
   }
-  return false;
+  return undefined;
 }
 
 export function computeBundleTies(
@@ -376,13 +379,17 @@ export function computeBundleTies(
           );
         } else {
           const solo = cluster[0] as StationCrossing;
-          if (isAdjacentToRailOrManager(solo.pos, corridor, layout)) {
-            const spanMm = round2(Math.max(8, solo.halfStroke * 2 + 2 * TIE_WRAP_OVERHANG_MM));
+          const anchorX = findVerticalAnchorX(solo.pos, solo.halfStroke, corridor, layout);
+          if (anchorX !== undefined) {
+            const minX = Math.min(solo.pos - solo.halfStroke - TIE_WRAP_OVERHANG_MM, anchorX - 1.5);
+            const maxX = Math.max(solo.pos + solo.halfStroke + TIE_WRAP_OVERHANG_MM, anchorX + 1.5);
+            const spanMm = round2(Math.max(8, maxX - minX));
+            const xMm = round2((minX + maxX) / 2);
             recordTie(
               {
                 kind: corridor.pinchKind,
                 orientation: "horizontal",
-                xMm: round2(solo.pos),
+                xMm,
                 yMm: stationY,
                 spanMm,
                 face: corridor.face,

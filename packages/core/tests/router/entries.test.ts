@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { routeCables, sideChannelWidthMm, U_HEIGHT_MM, uToTopYMm } from "../../src/index.js";
+import {
+  composeRackSvg,
+  routeCables,
+  sideChannelWidthMm,
+  U_HEIGHT_MM,
+  uToTopYMm,
+} from "../../src/index.js";
 import type { CableManagementItem, RackSpec, ResolvedPort, ViewFace } from "../../src/types.js";
 
 function makeSolidRack(overrides: Partial<RackSpec> = {}): RackSpec {
@@ -251,5 +257,159 @@ describe("Cabinet Cable Ingress & Egress (router/entries.ts)", () => {
     expect(rearLeg?.portalMarkers.length).toBe(1);
     expect(rearLeg?.externalExit?.entryId).toBe("entry-bottom-power");
     expect(rearLeg?.externalExit?.flow).toBe("ingress");
+  });
+
+  it("aligns externalExit coordinates with exact routed svgPathD terminals on front and rear views with monotonic non-crossing badges", () => {
+    const rack = makeSolidRack({ widthMm: 800, uTotal: 12 });
+    const ports = makePortsMap([
+      // Internal cables sharing the same rear-left corridor to push vOffset tracks apart
+      makePort(rack, "sw1", "p1", 11, "rear", 80),
+      makePort(rack, "sw2", "p1", 2, "rear", 80),
+      makePort(rack, "sw1", "p2", 11, "rear", 100),
+      makePort(rack, "sw2", "p2", 2, "rear", 100),
+      // Rear external cables (bottom & top)
+      makePort(rack, "mix", "aes50-a", 8, "rear", 140),
+      makePort(rack, "io", "d5", 11, "rear", 180),
+      makePort(rack, "rtr", "sdi-in-2", 10, "rear", 160),
+      makePort(rack, "dmx", "dmx-1", 3, "rear", 120),
+      // Front external cables (top)
+      makePort(rack, "fsw", "eth1", 10, "front", 100),
+      makePort(rack, "fsw", "eth2", 9, "front", 140),
+    ]);
+
+    const cables: RackSpec["cables"] = [
+      {
+        id: "c-int-1",
+        type: "cat6",
+        from: { deviceId: "sw1", portId: "p1" },
+        to: { deviceId: "sw2", portId: "p1" },
+      },
+      {
+        id: "c-int-2",
+        type: "cat6",
+        from: { deviceId: "sw1", portId: "p2" },
+        to: { deviceId: "sw2", portId: "p2" },
+      },
+      {
+        id: "c-rear-bot-a",
+        type: "cat6a-shielded",
+        from: { deviceId: "mix", portId: "aes50-a" },
+        to: { external: true, label: "Stage Box A", exit: "bottom", connector: "ethercon" },
+      },
+      {
+        id: "c-rear-bot-b",
+        type: "cat6a-shielded",
+        from: { deviceId: "io", portId: "d5" },
+        to: { external: true, label: "FOH Console", exit: "bottom", connector: "ethercon" },
+      },
+      {
+        id: "c-rear-top-a",
+        type: "sdi-12g",
+        from: { deviceId: "rtr", portId: "sdi-in-2" },
+        to: { external: true, label: "PTZ Cam 1", exit: "top", connector: "bnc" },
+      },
+      {
+        id: "c-rear-top-b",
+        type: "dmx",
+        from: { external: true, label: "Sanctuary Truss U1", exit: "top", connector: "xlr-5" },
+        to: { deviceId: "dmx", portId: "dmx-1" },
+      },
+      {
+        id: "c-front-top-a",
+        type: "cat6",
+        from: { deviceId: "fsw", portId: "eth1" },
+        to: { external: true, label: "Core Uplink A", exit: "top", connector: "rj45" },
+      },
+      {
+        id: "c-front-top-b",
+        type: "cat6",
+        from: { deviceId: "fsw", portId: "eth2" },
+        to: { external: true, label: "Core Uplink B", exit: "top", connector: "rj45" },
+      },
+    ];
+    const rackWithCables: RackSpec = {
+      ...rack,
+      devices: [
+        { id: "sw1", uStart: 11, uHeight: 1, face: "rear" },
+        { id: "sw2", uStart: 2, uHeight: 1, face: "rear" },
+        { id: "mix", uStart: 8, uHeight: 1, face: "rear" },
+        { id: "io", uStart: 11, uHeight: 1, face: "rear" },
+        { id: "rtr", uStart: 10, uHeight: 1, face: "rear" },
+        { id: "dmx", uStart: 3, uHeight: 1, face: "rear" },
+        { id: "fsw", uStart: 9, uHeight: 2, face: "front" },
+      ],
+      cables,
+    };
+
+    const res = routeCables({
+      rack: rackWithCables,
+      ports,
+      hardware: [],
+      cables,
+    });
+
+    const parsePathEndpoints = (d: string): { start: [number, number]; end: [number, number] } => {
+      const nums = d.match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? [];
+      return {
+        start: [nums[0] as number, nums[1] as number],
+        end: [nums[nums.length - 2] as number, nums[nums.length - 1] as number],
+      };
+    };
+
+    const extSegments = res.segments.filter((s) => s.externalExit !== undefined);
+    expect(extSegments).toHaveLength(6);
+
+    for (const seg of extSegments) {
+      const ext = seg.externalExit;
+      expect(ext).toBeDefined();
+      if (!ext) continue;
+      const { start, end } = parsePathEndpoints(seg.svgPathD);
+      const isIngress = seg.cableId === "c-rear-top-b";
+      const terminal = isIngress ? start : end;
+      expect(ext.xMm).toBeCloseTo(terminal[0], 1);
+      expect(ext.yMm).toBeCloseTo(terminal[1], 1);
+    }
+
+    // Group by (face, edge) and confirm badgeXMm is strictly monotonic with actual terminal xMm
+    for (const [face, edge] of [
+      ["rear", "bottom"],
+      ["rear", "top"],
+      ["front", "top"],
+    ] as const) {
+      const group = extSegments
+        .filter((s) => s.face === face && s.externalExit?.edge === edge)
+        .flatMap((s) => (s.externalExit ? [s.externalExit] : []))
+        .sort((a, b) => a.xMm - b.xMm);
+      expect(group).toHaveLength(2);
+      const firstBadgeX = group[0]?.badgeXMm;
+      const secondBadgeX = group[1]?.badgeXMm;
+      expect(firstBadgeX).toBeDefined();
+      expect(secondBadgeX).toBeDefined();
+      expect((secondBadgeX as number) > (firstBadgeX as number)).toBe(true);
+    }
+
+    // Verify rendered SVG callouts are compact and leader lines terminate on pill facing edge
+    for (const view of ["side-by-side", "left"] as const) {
+      const svg = composeRackSvg(rackWithCables, ports, { view, routeResult: res });
+      const badgeGroups = [...svg.matchAll(/<g class="rack-external-exit"[^>]*>([\s\S]*?)<\/g>/g)];
+      expect(badgeGroups.length).toBeGreaterThanOrEqual(4);
+      for (const match of badgeGroups) {
+        const inner = match[1] ?? "";
+        const rectHeightMatch = inner.match(/<rect[^>]*height="([0-9.]+)"/);
+        const fontSizeMatch = inner.match(/<text[^>]*font-size="([0-9.]+)"/);
+        expect(Number(rectHeightMatch?.[1])).toBeLessThanOrEqual(9.5);
+        expect(Number(fontSizeMatch?.[1])).toBeLessThanOrEqual(6);
+
+        const lineMatch = inner.match(
+          /<line[^>]*x1="(-?[0-9.]+)"[^>]*y1="(-?[0-9.]+)"[^>]*x2="(-?[0-9.]+)"[^>]*y2="(-?[0-9.]+)"/,
+        );
+        const textYMatch = inner.match(/<text[^>]*y="(-?[0-9.]+)"/);
+        expect(lineMatch).not.toBeNull();
+        // Leader line y2 must stop at pill edge, not pill center text y
+        expect(Math.abs(Number(lineMatch?.[4]) - Number(textYMatch?.[1]))).toBeGreaterThanOrEqual(
+          4,
+        );
+      }
+    }
   });
 });

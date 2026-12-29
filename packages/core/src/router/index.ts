@@ -151,6 +151,7 @@ interface PlannedLeg {
   readonly portalSide?: VerticalSide;
   readonly portalMarkers: readonly PortalMarker[];
   readonly externalExit?: ExternalExitMarker;
+  readonly externalEnd?: "start" | "end";
 }
 
 interface CableRouteMeta {
@@ -268,6 +269,7 @@ function planPlaneLeg(
     portalSide?: VerticalSide;
     portalMarkers: readonly PortalMarker[];
     externalExit?: ExternalExitMarker;
+    externalEnd?: "start" | "end";
   },
   layout: RackLayout,
   corridors: Map<string, CorridorAccumulator>,
@@ -395,6 +397,7 @@ function planPlaneLeg(
     ...(params.portalSide !== undefined ? { portalSide: params.portalSide } : {}),
     portalMarkers: params.portalMarkers,
     ...(params.externalExit !== undefined ? { externalExit: params.externalExit } : {}),
+    ...(params.externalEnd !== undefined ? { externalEnd: params.externalEnd } : {}),
   };
 }
 
@@ -435,12 +438,16 @@ function buildLegPolyline(
     (leg.externalExit.edge === "top" ||
       leg.externalExit.edge === "bottom" ||
       leg.externalExit.edge === "rear");
-  const startPoint =
-    isVerticalEdgeExit && leg.start.isPortal ? { x: vertX, y: leg.start.point.y } : leg.start.point;
-  const endPoint =
-    isVerticalEdgeExit && leg.end.isPortal ? { x: vertX, y: leg.end.point.y } : leg.end.point;
-  const effectiveStartStub = isVerticalEdgeExit && leg.start.isPortal ? startPoint : startStub;
-  const effectiveEndStub = isVerticalEdgeExit && leg.end.isPortal ? endPoint : endStub;
+  const snapStartX =
+    isVerticalEdgeExit &&
+    (leg.externalEnd !== undefined ? leg.externalEnd === "start" : leg.start.isPortal);
+  const snapEndX =
+    isVerticalEdgeExit &&
+    (leg.externalEnd !== undefined ? leg.externalEnd === "end" : leg.end.isPortal);
+  const startPoint = snapStartX ? { x: vertX, y: leg.start.point.y } : leg.start.point;
+  const endPoint = snapEndX ? { x: vertX, y: leg.end.point.y } : leg.end.point;
+  const effectiveStartStub = snapStartX ? startPoint : startStub;
+  const effectiveEndStub = snapEndX ? endPoint : endStub;
 
   const pts: Point2D[] = [startPoint, effectiveStartStub];
   if (isInsideVerticalSideChannel(startPoint.x, leg.verticalCorridor.side, layout)) {
@@ -833,28 +840,6 @@ export function routeCables(input: RouteInput): RouteResult {
     });
     const allocatedPoints = allocateEntryPoints(allocRequests, layout);
 
-    const badgeInputs: ExternalBadgeInput[] = pendingExternals.map((ext) => {
-      const pt = allocatedPoints.get(ext.cable.id) ?? {
-        x: ext.rackPort.xMm,
-        y: ext.entrySelection.exitEdge === "top" ? 0 : layout.totalHeightMm,
-      };
-      return {
-        cableId: ext.cable.id,
-        face: ext.entrySelection.targetFace,
-        marker: {
-          edge: ext.entrySelection.exitEdge,
-          xMm: pt.x,
-          yMm: pt.y,
-          label: ext.extSpec.label,
-          ...(ext.entrySelection.entry !== undefined
-            ? { entryId: ext.entrySelection.entry.id }
-            : {}),
-          flow: ext.flow,
-        },
-      };
-    });
-    const badgePositions = resolveExternalBadgePositions(badgeInputs, layout);
-
     for (const ext of pendingExternals) {
       const { cable, resolved, physics, extSpec, rackPort, fromIsExternal, flow, entrySelection } =
         ext;
@@ -862,7 +847,6 @@ export function routeCables(input: RouteInput): RouteResult {
         x: rackPort.xMm,
         y: entrySelection.exitEdge === "top" ? 0 : layout.totalHeightMm,
       };
-      const badgePos = badgePositions.get(cable.id);
       const externalExit: ExternalExitMarker = {
         edge: entrySelection.exitEdge,
         xMm: exitPoint.x,
@@ -870,9 +854,6 @@ export function routeCables(input: RouteInput): RouteResult {
         label: extSpec.label,
         ...(entrySelection.entry !== undefined ? { entryId: entrySelection.entry.id } : {}),
         flow,
-        ...(badgePos !== undefined
-          ? { badgeXMm: badgePos.badgeXMm, badgeYMm: badgePos.badgeYMm }
-          : {}),
       };
 
       const rackEndpoint: LegEndpoint = {
@@ -1001,6 +982,7 @@ export function routeCables(input: RouteInput): RouteResult {
                 : {}),
               portalMarkers: [exitFaceMarker],
               externalExit,
+              externalEnd: fromIsExternal ? "start" : "end",
             },
             layout,
             corridors,
@@ -1039,6 +1021,7 @@ export function routeCables(input: RouteInput): RouteResult {
             preferredSide: entrySelection.side,
             portalMarkers: [],
             externalExit,
+            externalEnd: fromIsExternal ? "start" : "end",
           },
           layout,
           corridors,
@@ -1062,6 +1045,7 @@ export function routeCables(input: RouteInput): RouteResult {
     svgPathD: string;
     pathLengthMm: number;
     straightSegments: readonly StraightSegment[];
+    externalExit?: ExternalExitMarker;
   }
 
   const rawSegments: RawSegment[] = [];
@@ -1073,6 +1057,7 @@ export function routeCables(input: RouteInput): RouteResult {
     let svgPathD: string;
     let pathLengthMm: number;
     let straightSegments: readonly StraightSegment[];
+    let routedExternalTerminal: Point2D | undefined;
 
     if (leg.directSCurve) {
       svgPathD = buildVerticalSCurvePath(leg.start.point, leg.end.point);
@@ -1088,8 +1073,15 @@ export function routeCables(input: RouteInput): RouteResult {
               },
             ]
           : [];
+      if (leg.externalExit !== undefined) {
+        routedExternalTerminal = leg.externalEnd === "start" ? leg.start.point : leg.end.point;
+      }
     } else {
       const polyline = buildLegPolyline(leg, layout, trackOffsets);
+      if (leg.externalExit !== undefined && polyline.length > 0) {
+        routedExternalTerminal =
+          leg.externalEnd === "start" ? polyline[0] : polyline[polyline.length - 1];
+      }
       const filleted = filletPolyline({
         points: polyline,
         minBendRadiusMm: leg.minBendRadiusMm,
@@ -1106,17 +1098,55 @@ export function routeCables(input: RouteInput): RouteResult {
       straightSegments = filleted.straightSegments;
     }
 
+    const syncedExternalExit: ExternalExitMarker | undefined =
+      leg.externalExit !== undefined && routedExternalTerminal !== undefined
+        ? {
+            ...leg.externalExit,
+            xMm: Math.round(routedExternalTerminal.x * 100) / 100,
+            yMm: Math.round(routedExternalTerminal.y * 100) / 100,
+          }
+        : leg.externalExit;
+
     const raw: RawSegment = {
       leg,
       ...(routedSide !== undefined ? { routedSide } : {}),
       svgPathD,
       pathLengthMm,
       straightSegments,
+      ...(syncedExternalExit !== undefined ? { externalExit: syncedExternalExit } : {}),
     };
     rawSegments.push(raw);
     const list = rawSegmentsByCableId.get(leg.cableId) ?? [];
     list.push(raw);
     rawSegmentsByCableId.set(leg.cableId, list);
+  }
+
+  // Compute collision-free external badge coordinates from final routed terminal coordinates
+  // so leader lines always align with actual cables and never cross.
+  const finalBadgeInputs: ExternalBadgeInput[] = [];
+  for (const raw of rawSegments) {
+    if (raw.externalExit !== undefined) {
+      finalBadgeInputs.push({
+        cableId: raw.leg.cableId,
+        face: raw.leg.face,
+        marker: raw.externalExit,
+      });
+    }
+  }
+  if (finalBadgeInputs.length > 0) {
+    const finalBadgePositions = resolveExternalBadgePositions(finalBadgeInputs, layout);
+    for (const raw of rawSegments) {
+      if (raw.externalExit !== undefined) {
+        const badgePos = finalBadgePositions.get(raw.leg.cableId);
+        if (badgePos !== undefined) {
+          raw.externalExit = {
+            ...raw.externalExit,
+            badgeXMm: badgePos.badgeXMm,
+            badgeYMm: badgePos.badgeYMm,
+          };
+        }
+      }
+    }
   }
 
   const cableSummaries: CableLengthSummary[] = [];
@@ -1731,7 +1761,7 @@ export function routeCables(input: RouteInput): RouteResult {
             lengthMode: summary.lengthMode,
           }
         : {}),
-      ...(raw.leg.externalExit !== undefined ? { externalExit: raw.leg.externalExit } : {}),
+      ...(raw.externalExit !== undefined ? { externalExit: raw.externalExit } : {}),
       ...(slackLoop !== undefined ? { slackLoop } : {}),
       ...(legTies && legTies.length > 0 ? { tiePoints: legTies } : {}),
     });

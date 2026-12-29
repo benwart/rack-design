@@ -1,4 +1,5 @@
 import { isValidColor } from "../dsl/validators.js";
+import { computeExternalExitBadgeDimensions } from "../router/entries.js";
 import {
   CLEAR_OPENING_MM,
   cableStrokeWidthMm,
@@ -1368,15 +1369,12 @@ export function renderExternalExitBadge(
 ): string {
   const arrowGlyph = resolveExternalArrowGlyph(exit.edge, exit.flow);
   const rawLabel = exit.label.trim();
-  const shortLabel = rawLabel.length > 14 ? `${rawLabel.slice(0, 13)}\u2026` : rawLabel;
-  const text = `${arrowGlyph} ${shortLabel}`;
-  const fontSize = 7.2;
-  const padX = 4.5;
-  const pillH = 12;
-  const pillW = Math.min(
-    84,
-    Math.max(26, Math.round((text.length * fontSize * 0.58 + padX * 2) * 10) / 10),
-  );
+  const dims = computeExternalExitBadgeDimensions(rawLabel);
+  const text = `${arrowGlyph} ${dims.shortLabel}`;
+  const fontSize = dims.fontSizeMm;
+  const pillH = dims.heightMm;
+  const pillW = dims.widthMm;
+  const rx = 2.2;
   const bx =
     exit.badgeXMm !== undefined && Number.isFinite(exit.badgeXMm) ? exit.badgeXMm : exit.xMm;
   const by =
@@ -1388,25 +1386,39 @@ export function renderExternalExitBadge(
   const entryPart = exit.entryId ? `, ${exit.entryId}` : "";
   const tooltip = `${dirLabel} (${exit.edge}${entryPart}): ${rawLabel} \u2022 ${cableId}`;
 
+  // Connect leader line from exact routed cable terminal to nearest point on pill's facing edge
+  const isHorizontalEdge = exit.edge === "top" || exit.edge === "bottom" || exit.edge === "rear";
+  let lx2 = bx;
+  let ly2 = by;
+  if (isHorizontalEdge && Math.abs(by - exit.yMm) > 0.5) {
+    const padEdge = Math.min(rx + 1, pillW / 2);
+    lx2 = Math.min(Math.max(exit.xMm, x + padEdge), x + pillW - padEdge);
+    ly2 = by < exit.yMm ? y + pillH : y;
+  } else if (!isHorizontalEdge && Math.abs(bx - exit.xMm) > 0.5) {
+    const padEdge = Math.min(rx + 1, pillH / 2);
+    lx2 = bx < exit.xMm ? x + pillW : x;
+    ly2 = Math.min(Math.max(exit.yMm, y + padEdge), y + pillH - padEdge);
+  }
+
   const parts: string[] = [];
-  if (Math.hypot(bx - exit.xMm, by - exit.yMm) > 0.5) {
+  if (Math.hypot(lx2 - exit.xMm, ly2 - exit.yMm) > 0.5) {
     parts.push(
       svgEl("line", {
         x1: fmtNum(exit.xMm),
         y1: fmtNum(exit.yMm),
-        x2: fmtNum(bx),
-        y2: fmtNum(by),
+        x2: fmtNum(lx2),
+        y2: fmtNum(ly2),
         stroke: "var(--rack-cable-halo)",
-        "stroke-width": 2.6,
+        "stroke-width": 1.8,
         "stroke-linecap": "round",
       }),
       svgEl("line", {
         x1: fmtNum(exit.xMm),
         y1: fmtNum(exit.yMm),
-        x2: fmtNum(bx),
-        y2: fmtNum(by),
+        x2: fmtNum(lx2),
+        y2: fmtNum(ly2),
         stroke: cableStroke,
-        "stroke-width": 1.1,
+        "stroke-width": 0.9,
         "stroke-linecap": "round",
       }),
     );
@@ -1418,20 +1430,20 @@ export function renderExternalExitBadge(
       y: fmtNum(y),
       width: fmtNum(pillW),
       height: fmtNum(pillH),
-      rx: 3,
+      rx,
       fill: "none",
       stroke: "var(--rack-cable-halo)",
-      "stroke-width": 2.2,
+      "stroke-width": 1.8,
     }),
     svgEl("rect", {
       x: fmtNum(x),
       y: fmtNum(y),
       width: fmtNum(pillW),
       height: fmtNum(pillH),
-      rx: 3,
+      rx,
       fill: "var(--rack-external-bg)",
       stroke: cableStroke,
-      "stroke-width": 1.2,
+      "stroke-width": 0.9,
     }),
     svgEl(
       "text",
