@@ -1686,6 +1686,7 @@ export function routeCables(input: RouteInput): RouteResult {
       face: raw.leg.face,
       odMm: raw.leg.odMm,
       straightSegments: raw.straightSegments,
+      svgPathD: raw.svgPathD,
       ...(raw.leg.verticalCorridor !== undefined
         ? { verticalCorridor: raw.leg.verticalCorridor }
         : {}),

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { computeSideBundleTies, renderRack } from "../../src/index.js";
+import { sampleSvgPathCrossingsAtY } from "../../src/router/ties.js";
 
 async function readDocFile(repoRelativePath: string): Promise<string> {
   const fsModuleId = "node:fs";
@@ -217,6 +218,53 @@ function extractFrontRearCablesBySanitizedId(
   return result;
 }
 
+function extractCablePathsBySanitizedId(
+  svg: string,
+  sideView: boolean,
+): ReadonlyMap<string, readonly string[]> {
+  const result = new Map<string, string[]>();
+  const cableGroupRe = sideView
+    ? /<g\s+data-side-cable="true"[^>]*data-cable-id="([^"]+)"[^>]*>([\s\S]*?)<\/g>/g
+    : /<g[^>]*data-cable-id="([^"]+)"[^>]*data-cable-category="[^"]+"[^>]*>([\s\S]*?)<\/g>/g;
+  for (const match of svg.matchAll(cableGroupRe)) {
+    const cableId = match[1] ?? "";
+    const inner = match[2] ?? "";
+    const pathMatch = inner.match(/<path\s+d="([^"]+)"/);
+    if (!pathMatch) continue;
+    const d = pathMatch[1] ?? "";
+    const existing = result.get(cableId) ?? [];
+    existing.push(d);
+    result.set(cableId, existing);
+  }
+  return result;
+}
+
+function assertZeroNonMemberPathIntrusions(
+  label: string,
+  ties: readonly ParsedSideTie[],
+  cablePathsById: ReadonlyMap<string, readonly string[]>,
+): void {
+  for (const tie of ties) {
+    if (tie.orientation !== "horizontal") continue;
+    const tieCenterY = tie.bandY + tie.bandHeight / 2;
+    const xMin = tie.bandX;
+    const xMax = tie.bandX + tie.bandWidth;
+    const memberSet = new Set(tie.cableIds);
+
+    for (const [otherId, paths] of cablePathsById.entries()) {
+      if (memberSet.has(otherId)) continue;
+      for (const d of paths) {
+        const crossings = sampleSvgPathCrossingsAtY(d, tieCenterY);
+        const intruding = crossings.find((cx) => cx >= xMin - 0.1 && cx <= xMax + 0.1);
+        expect(
+          intruding,
+          `${label} tie [${tie.cableIds.join(",")}] at y=${tieCenterY.toFixed(2)} x=[${xMin.toFixed(2)},${xMax.toFixed(2)}] has non-member ${otherId} crossing at x=${intruding?.toFixed(2)}`,
+        ).toBeUndefined();
+      }
+    }
+  }
+}
+
 function normalizeTieSignature(tie: ParsedSideTie): string {
   const yCenter = Math.round((tie.bandY + tie.bandHeight / 2) * 100) / 100;
   const sortedIds = [...tie.cableIds].sort().join(",");
@@ -271,12 +319,13 @@ describe("Side-view cable bundle congruence and zero orphan anchors", () => {
     const leftSignatures = leftTies.map(normalizeTieSignature).sort();
     expect(leftSignatures).toEqual(rearSignatures);
 
-    // At U6 (y=288.93), the 2-cable and 5-cable bundles must remain TWO separate bundles (not merged into 7)
-    const u6Bundles = multiCableBundles.filter(
-      (t) => Math.abs(t.bandY + t.bandHeight / 2 - 288.93) < 0.5,
-    );
-    expect(u6Bundles).toHaveLength(2);
-    expect(u6Bundles.map((t) => [...t.cableIds].sort()).sort()).toEqual([
+    // Mid-rack (U5-U6) 2-cable and 5-cable bundles must remain TWO separate bundles (not merged into 7)
+    const midRackBundles = multiCableBundles.filter((t) => {
+      const y = t.bandY + t.bandHeight / 2;
+      return y >= 260 && y <= 330;
+    });
+    expect(midRackBundles).toHaveLength(2);
+    expect(midRackBundles.map((t) => [...t.cableIds].sort()).sort()).toEqual([
       [
         "rd-c-av-dmx-truss",
         "rd-c-av-foh-ext",
@@ -362,26 +411,45 @@ describe("Side-view cable bundle congruence and zero orphan anchors", () => {
       }
     }
 
-    // Explicitly verify that hairpin cables crossing U6 with 2 legs (sdi-rtr-sw, sdi-io-rtr)
-    // keep their untied return leg strictly OUTSIDE the U6 velcro bundle bands
+    // Explicitly verify that hairpin cables crossing mid-rack bundles with 2 legs (sdi-rtr-sw, sdi-io-rtr)
+    // keep their untied return leg strictly OUTSIDE the velcro bundle bands
     for (const hairpinId of ["rd-c-av-sdi-rtr-sw", "rd-c-av-sdi-io-rtr"] as const) {
-      const allLegsAtU6 = countVerticalLegsInsideBand(
+      const bundleTie = midRackBundles.find((t) => t.cableIds.includes(hairpinId));
+      expect(bundleTie).toBeDefined();
+      const tieY = (bundleTie?.bandY ?? 0) + (bundleTie?.bandHeight ?? 0) / 2;
+      const allLegsAtY = countVerticalLegsInsideBand(
         leftCables.get(hairpinId) ?? [],
         0,
         1000,
-        288.93,
+        tieY,
       );
-      expect(allLegsAtU6, `${hairpinId} has 2 vertical legs at U6`).toBe(2);
-      const u6Tie = u6Bundles.find((t) => t.cableIds.includes(hairpinId));
-      expect(u6Tie).toBeDefined();
-      const tiedLegsAtU6 = countVerticalLegsInsideBand(
+      expect(allLegsAtY, `${hairpinId} has 2 vertical legs at y=${tieY}`).toBe(2);
+      const tiedLegsAtY = countVerticalLegsInsideBand(
         leftCables.get(hairpinId) ?? [],
-        u6Tie?.bandX ?? 0,
-        (u6Tie?.bandX ?? 0) + (u6Tie?.bandWidth ?? 0),
-        288.93,
+        bundleTie?.bandX ?? 0,
+        (bundleTie?.bandX ?? 0) + (bundleTie?.bandWidth ?? 0),
+        tieY,
       );
-      expect(tiedLegsAtU6, `${hairpinId} wraps only 1 leg inside U6 velcro tie`).toBe(1);
+      expect(tiedLegsAtY, `${hairpinId} wraps only 1 leg inside velcro tie`).toBe(1);
     }
+
+    // Strict geometric check: ZERO non-member cable paths (including curved arcs) may pass through
+    // any horizontal tie strap's [xMin..xMax] at yMm in REAR, LEFT, or RIGHT views
+    assertZeroNonMemberPathIntrusions(
+      "Church AV rear",
+      rearLeftTies,
+      extractCablePathsBySanitizedId(rearSvg, false),
+    );
+    assertZeroNonMemberPathIntrusions(
+      "Church AV left",
+      leftTies,
+      extractCablePathsBySanitizedId(leftSvg, true),
+    );
+    assertZeroNonMemberPathIntrusions(
+      "Church AV right",
+      extractRenderedTies(rightRes.svg ?? ""),
+      extractCablePathsBySanitizedId(rightRes.svg ?? "", true),
+    );
 
     // Every tie in left and right views must physically intersect EVERY referenced cable's actual rendered vertical segment
     // AND must NOT cross any non-member cable's vertical segment at that Y
@@ -635,7 +703,24 @@ cables:
             ).toBe(false);
           }
         }
+
+        assertZeroNonMemberPathIntrusions(
+          `example #${idx + 1} (${face})`,
+          ties,
+          extractCablePathsBySanitizedId(svg, true),
+        );
       }
+
+      assertZeroNonMemberPathIntrusions(
+        `example #${idx + 1} (front)`,
+        extractRenderedTies(frontRes.svg ?? ""),
+        extractCablePathsBySanitizedId(frontRes.svg ?? "", false),
+      );
+      assertZeroNonMemberPathIntrusions(
+        `example #${idx + 1} (rear)`,
+        extractRenderedTies(rearRes.svg ?? ""),
+        extractCablePathsBySanitizedId(rearRes.svg ?? "", false),
+      );
     }
   });
 

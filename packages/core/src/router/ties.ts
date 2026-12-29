@@ -38,6 +38,7 @@ export interface TieEligibleLeg {
   readonly face: ViewFace;
   readonly odMm: number;
   readonly straightSegments: readonly StraightSegment[];
+  readonly svgPathD?: string;
   readonly verticalCorridor?: VerticalCorridor;
   readonly startCorridor?: HorizontalCorridor;
   readonly endCorridor?: HorizontalCorridor;
@@ -77,6 +78,192 @@ interface StationCrossing {
   readonly categoryGroup: CableTieCategoryGroup;
   readonly pos: number;
   readonly halfStroke: number;
+  readonly segLo?: number;
+  readonly segHi?: number;
+}
+
+/**
+ * Sample all X coordinates where an SVG path (straight segments and circular/elliptical arcs)
+ * crosses horizontal line `y = targetY`. Used to avoid placing bundle straps across
+ * non-member cables' curved bends or hairpin turnarounds.
+ */
+export function sampleSvgPathCrossingsAtY(d: string, targetY: number): readonly number[] {
+  const tokens = d.match(/[MmLlHhVvQqCcAaZz]|-?\d+(?:\.\d+)?/g);
+  if (!tokens) return [];
+
+  const xs: number[] = [];
+  let cmd = "";
+  let x = 0;
+  let y = 0;
+  let i = 0;
+
+  const nextNum = (): number => {
+    const val = Number(tokens[i]);
+    i += 1;
+    return Number.isFinite(val) ? val : 0;
+  };
+
+  const checkSeg = (x1: number, y1: number, x2: number, y2: number): void => {
+    const lo = Math.min(y1, y2);
+    const hi = Math.max(y1, y2);
+    if (targetY < lo - 0.05 || targetY > hi + 0.05) return;
+    if (Math.abs(y2 - y1) < 1e-6) {
+      xs.push(x1, x2);
+    } else {
+      const t = Math.max(0, Math.min(1, (targetY - y1) / (y2 - y1)));
+      xs.push(x1 + t * (x2 - x1));
+    }
+  };
+
+  const checkArc = (
+    x1: number,
+    y1: number,
+    rx: number,
+    ry: number,
+    largeArc: number,
+    sweep: number,
+    x2: number,
+    y2: number,
+  ): void => {
+    if (rx <= 0 || ry <= 0) {
+      checkSeg(x1, y1, x2, y2);
+      return;
+    }
+    const x1p = (x1 - x2) / 2;
+    const y1p = (y1 - y2) / 2;
+    const d2 = x1p * x1p + y1p * y1p;
+    if (d2 < 1e-9) return;
+    const r = Math.max(rx, Math.sqrt(d2));
+    const sign = largeArc === sweep ? -1 : 1;
+    const c = sign * Math.sqrt(Math.max(0, (r * r - d2) / d2));
+    const cx = (x1 + x2) / 2 + c * y1p;
+    const cy = (y1 + y2) / 2 - c * x1p;
+    if (targetY < cy - r - 0.05 || targetY > cy + r + 0.05) return;
+    const a1 = Math.atan2(y1 - cy, x1 - cx);
+    const a2 = Math.atan2(y2 - cy, x2 - cx);
+    let da = a2 - a1;
+    if (sweep && da < 0) da += 2 * Math.PI;
+    if (!sweep && da > 0) da -= 2 * Math.PI;
+    const steps = 32;
+    let px = x1;
+    let py = y1;
+    for (let s = 1; s <= steps; s++) {
+      const a = a1 + (da * s) / steps;
+      const nx = cx + r * Math.cos(a);
+      const ny = cy + r * Math.sin(a);
+      checkSeg(px, py, nx, ny);
+      px = nx;
+      py = ny;
+    }
+  };
+
+  while (i < tokens.length) {
+    const tok = tokens[i] ?? "";
+    if (/^[MmLlHhVvQqCcAaZz]$/.test(tok)) {
+      cmd = tok;
+      i += 1;
+      continue;
+    }
+    if (cmd === "M" || cmd === "m") {
+      x = cmd === "m" ? x + nextNum() : nextNum();
+      y = cmd === "m" ? y + nextNum() : nextNum();
+      cmd = cmd === "m" ? "l" : "L";
+    } else if (cmd === "L" || cmd === "l") {
+      const nx = cmd === "l" ? x + nextNum() : nextNum();
+      const ny = cmd === "l" ? y + nextNum() : nextNum();
+      checkSeg(x, y, nx, ny);
+      x = nx;
+      y = ny;
+    } else if (cmd === "H" || cmd === "h") {
+      const nx = cmd === "h" ? x + nextNum() : nextNum();
+      checkSeg(x, y, nx, y);
+      x = nx;
+    } else if (cmd === "V" || cmd === "v") {
+      const ny = cmd === "v" ? y + nextNum() : nextNum();
+      checkSeg(x, y, x, ny);
+      y = ny;
+    } else if (cmd === "A" || cmd === "a") {
+      const rx = nextNum();
+      const ry = nextNum();
+      nextNum();
+      const la = nextNum();
+      const sw = nextNum();
+      const nx = cmd === "a" ? x + nextNum() : nextNum();
+      const ny = cmd === "a" ? y + nextNum() : nextNum();
+      checkArc(x, y, rx, ry, la, sw, nx, ny);
+      x = nx;
+      y = ny;
+    } else if (cmd === "Q" || cmd === "q") {
+      nextNum();
+      nextNum();
+      const nx = cmd === "q" ? x + nextNum() : nextNum();
+      const ny = cmd === "q" ? y + nextNum() : nextNum();
+      checkSeg(x, y, nx, ny);
+      x = nx;
+      y = ny;
+    } else if (cmd === "C" || cmd === "c") {
+      nextNum();
+      nextNum();
+      nextNum();
+      nextNum();
+      const nx = cmd === "c" ? x + nextNum() : nextNum();
+      const ny = cmd === "c" ? y + nextNum() : nextNum();
+      checkSeg(x, y, nx, ny);
+      x = nx;
+      y = ny;
+    } else {
+      i += 1;
+    }
+  }
+  return xs;
+}
+
+function hasNonMemberCrossingAtY(
+  faceLegs: readonly TieEligibleLeg[],
+  memberIds: ReadonlySet<string>,
+  xMin: number,
+  xMax: number,
+  y: number,
+): boolean {
+  for (const leg of faceLegs) {
+    if (memberIds.has(leg.cableId) || !leg.svgPathD) continue;
+    const xs = sampleSvgPathCrossingsAtY(leg.svgPathD, y);
+    if (xs.some((cx) => cx >= xMin - 0.25 && cx <= xMax + 0.25)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function resolveClearVerticalStationY(
+  stationY: number,
+  cluster: readonly StationCrossing[],
+  xMin: number,
+  xMax: number,
+  faceLegs: readonly TieEligibleLeg[],
+): number {
+  const memberIds = new Set(cluster.map((c) => c.cableId));
+  if (!hasNonMemberCrossingAtY(faceLegs, memberIds, xMin, xMax, stationY)) {
+    return stationY;
+  }
+  let commonLo = -Infinity;
+  let commonHi = Infinity;
+  for (const c of cluster) {
+    if (c.segLo !== undefined) commonLo = Math.max(commonLo, c.segLo + 1.5);
+    if (c.segHi !== undefined) commonHi = Math.min(commonHi, c.segHi - 1.5);
+  }
+  if (!(commonLo <= commonHi)) {
+    return stationY;
+  }
+  for (let delta = 2; delta <= 44; delta += 2) {
+    for (const candidate of [round2(stationY + delta), round2(stationY - delta)]) {
+      if (candidate < commonLo || candidate > commonHi) continue;
+      if (!hasNonMemberCrossingAtY(faceLegs, memberIds, xMin, xMax, candidate)) {
+        return candidate;
+      }
+    }
+  }
+  return stationY;
 }
 
 interface HorizontalTieBand {
@@ -372,6 +559,8 @@ export function computeBundleTies(
               categoryGroup: toCategoryGroup(leg.category),
               pos: x,
               halfStroke,
+              segLo: yLo,
+              segHi: yHi,
             });
             break;
           }
@@ -387,12 +576,19 @@ export function computeBundleTies(
           const maxEdge = Math.max(...cluster.map((c) => c.pos + c.halfStroke));
           const spanMm = round2(maxEdge - minEdge + 2 * TIE_WRAP_OVERHANG_MM);
           const xMm = round2((minEdge + maxEdge) / 2);
+          const clearY = resolveClearVerticalStationY(
+            stationY,
+            cluster,
+            xMm - spanMm / 2,
+            xMm + spanMm / 2,
+            faceLegs,
+          );
           recordTie(
             {
               kind: corridor.pinchKind,
               orientation: "horizontal",
               xMm,
-              yMm: stationY,
+              yMm: clearY,
               spanMm,
               face: corridor.face,
               side: corridor.side,

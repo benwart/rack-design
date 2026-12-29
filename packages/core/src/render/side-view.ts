@@ -792,6 +792,7 @@ const SIDE_BUNDLE_SEPARATION_MM = 6;
 interface SideTrunkInterval extends TrackInterval {
   readonly categoryGroup: CableTieCategoryGroup;
   readonly corridorX?: number;
+  readonly corridorDistFromRack?: number;
   readonly inBundle?: boolean;
 }
 
@@ -956,12 +957,11 @@ function assignGroupSideTracks(
       hi: Math.max(item.start, item.end),
       odMm: Number.isFinite(item.odMm) && item.odMm > 0 ? item.odMm : 1,
       corridorX: item.corridorX,
+      sortDist: item.corridorDistFromRack ?? item.corridorX ?? Infinity,
       inBundle: item.inBundle === true,
     }))
     .sort((a, b) => {
-      const ax = a.corridorX ?? Infinity;
-      const bx = b.corridorX ?? Infinity;
-      if (ax !== bx) return ax - bx;
+      if (a.sortDist !== b.sortDist) return a.sortDist - b.sortDist;
       if (a.lo !== b.lo) return a.lo - b.lo;
       if (a.hi !== b.hi) return a.hi - b.hi;
       return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
@@ -1005,9 +1005,9 @@ function assignGroupSideTracks(
       currTrack.corridorX !== undefined
     ) {
       const corridorEdgeGap =
-        currTrack.corridorX -
+        Math.abs(currTrack.corridorX - prevTrack.corridorX) -
         cableStrokeWidthMm(currOd) / 2 -
-        (prevTrack.corridorX + cableStrokeWidthMm(prevOd) / 2);
+        cableStrokeWidthMm(prevOd) / 2;
       if (corridorEdgeGap > BUNDLE_CLUSTER_MAX_GAP_MM) {
         gap = Math.max(gap, SIDE_BUNDLE_SEPARATION_MM);
       }
@@ -1502,6 +1502,11 @@ function renderSideCables(params: {
     return [];
   };
 
+  const toCorridorDistFromRack = (corridorX: number | undefined): number | undefined => {
+    if (corridorX === undefined) return undefined;
+    return geom.face === "left" ? layout.panelLeftX - corridorX : corridorX - layout.panelRightX;
+  };
+
   const legCorridorXByKey = new Map<string, number>();
 
   const visibleCables: PlannedSideCable[] = [];
@@ -1573,6 +1578,9 @@ function renderSideCables(params: {
         legCorridorXByKey.set(`${targetFace}:ext:${cable.id}:slack`, extLeg2X);
       }
 
+      const extLeg1Dist = toCorridorDistFromRack(extLeg1X);
+      const extLeg2Dist = toCorridorDistFromRack(extLeg2X);
+
       if (extHairpin) {
         targetIntervals.push({
           id: `ext:${cable.id}`,
@@ -1583,6 +1591,7 @@ function renderSideCables(params: {
           categoryGroup,
           inBundle: isLegInCanonicalBundle(cable.id, targetFace, extLeg1X),
           ...(extLeg1X !== undefined ? { corridorX: extLeg1X } : {}),
+          ...(extLeg1Dist !== undefined ? { corridorDistFromRack: extLeg1Dist } : {}),
         });
         targetIntervals.push({
           id: `ext:${cable.id}:slack`,
@@ -1593,6 +1602,7 @@ function renderSideCables(params: {
           categoryGroup,
           inBundle: isLegInCanonicalBundle(cable.id, targetFace, extLeg2X),
           ...(extLeg2X !== undefined ? { corridorX: extLeg2X } : {}),
+          ...(extLeg2Dist !== undefined ? { corridorDistFromRack: extLeg2Dist } : {}),
         });
       } else {
         targetIntervals.push({
@@ -1604,6 +1614,7 @@ function renderSideCables(params: {
           categoryGroup,
           inBundle: isLegInCanonicalBundle(cable.id, targetFace, extLeg1X),
           ...(extLeg1X !== undefined ? { corridorX: extLeg1X } : {}),
+          ...(extLeg1Dist !== undefined ? { corridorDistFromRack: extLeg1Dist } : {}),
         });
       }
       visibleExternalCables.push({
@@ -1697,6 +1708,9 @@ function renderSideCables(params: {
       if (leg1X !== undefined) legCorridorXByKey.set(`${trunkFace}:${cable.id}`, leg1X);
       if (leg2X !== undefined) legCorridorXByKey.set(`${trunkFace}:${cable.id}:slack`, leg2X);
 
+      const leg1Dist = toCorridorDistFromRack(leg1X);
+      const leg2Dist = toCorridorDistFromRack(leg2X);
+
       if (hasHairpin && hairpin) {
         target.push({
           id: cable.id,
@@ -1707,6 +1721,7 @@ function renderSideCables(params: {
           categoryGroup,
           inBundle: isLegInCanonicalBundle(cable.id, trunkFace, leg1X),
           ...(leg1X !== undefined ? { corridorX: leg1X } : {}),
+          ...(leg1Dist !== undefined ? { corridorDistFromRack: leg1Dist } : {}),
         });
         target.push({
           id: `${cable.id}:slack`,
@@ -1717,6 +1732,7 @@ function renderSideCables(params: {
           categoryGroup,
           inBundle: isLegInCanonicalBundle(cable.id, trunkFace, leg2X),
           ...(leg2X !== undefined ? { corridorX: leg2X } : {}),
+          ...(leg2Dist !== undefined ? { corridorDistFromRack: leg2Dist } : {}),
         });
       } else {
         target.push({
@@ -1728,6 +1744,7 @@ function renderSideCables(params: {
           categoryGroup,
           inBundle: isLegInCanonicalBundle(cable.id, trunkFace, leg1X),
           ...(leg1X !== undefined ? { corridorX: leg1X } : {}),
+          ...(leg1Dist !== undefined ? { corridorDistFromRack: leg1Dist } : {}),
         });
       }
     };
