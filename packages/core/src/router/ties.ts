@@ -82,16 +82,31 @@ interface StationCrossing {
   readonly segHi?: number;
 }
 
-/**
- * Sample all X coordinates where an SVG path (straight segments and circular/elliptical arcs)
- * crosses horizontal line `y = targetY`. Used to avoid placing bundle straps across
- * non-member cables' curved bends or hairpin turnarounds.
- */
-export function sampleSvgPathCrossingsAtY(d: string, targetY: number): readonly number[] {
+interface ParsedPathSegment {
+  readonly x1: number;
+  readonly y1: number;
+  readonly x2: number;
+  readonly y2: number;
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minY: number;
+  readonly maxY: number;
+}
+
+interface IndexedLegPath {
+  readonly cableId: string;
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minY: number;
+  readonly maxY: number;
+  readonly segments: readonly ParsedPathSegment[];
+}
+
+function parseSvgPathToSegments(d: string): readonly ParsedPathSegment[] {
   const tokens = d.match(/[MmLlHhVvQqCcAaZz]|-?\d+(?:\.\d+)?/g);
   if (!tokens) return [];
 
-  const xs: number[] = [];
+  const segments: ParsedPathSegment[] = [];
   let cmd = "";
   let x = 0;
   let y = 0;
@@ -103,19 +118,20 @@ export function sampleSvgPathCrossingsAtY(d: string, targetY: number): readonly 
     return Number.isFinite(val) ? val : 0;
   };
 
-  const checkSeg = (x1: number, y1: number, x2: number, y2: number): void => {
-    const lo = Math.min(y1, y2);
-    const hi = Math.max(y1, y2);
-    if (targetY < lo - 0.05 || targetY > hi + 0.05) return;
-    if (Math.abs(y2 - y1) < 1e-6) {
-      xs.push(x1, x2);
-    } else {
-      const t = Math.max(0, Math.min(1, (targetY - y1) / (y2 - y1)));
-      xs.push(x1 + t * (x2 - x1));
-    }
+  const pushSeg = (x1: number, y1: number, x2: number, y2: number): void => {
+    segments.push({
+      x1,
+      y1,
+      x2,
+      y2,
+      minX: Math.min(x1, x2),
+      maxX: Math.max(x1, x2),
+      minY: Math.min(y1, y2),
+      maxY: Math.max(y1, y2),
+    });
   };
 
-  const checkArc = (
+  const pushArc = (
     x1: number,
     y1: number,
     rx: number,
@@ -126,7 +142,7 @@ export function sampleSvgPathCrossingsAtY(d: string, targetY: number): readonly 
     y2: number,
   ): void => {
     if (rx <= 0 || ry <= 0) {
-      checkSeg(x1, y1, x2, y2);
+      pushSeg(x1, y1, x2, y2);
       return;
     }
     const x1p = (x1 - x2) / 2;
@@ -138,7 +154,6 @@ export function sampleSvgPathCrossingsAtY(d: string, targetY: number): readonly 
     const c = sign * Math.sqrt(Math.max(0, (r * r - d2) / d2));
     const cx = (x1 + x2) / 2 + c * y1p;
     const cy = (y1 + y2) / 2 - c * x1p;
-    if (targetY < cy - r - 0.05 || targetY > cy + r + 0.05) return;
     const a1 = Math.atan2(y1 - cy, x1 - cx);
     const a2 = Math.atan2(y2 - cy, x2 - cx);
     let da = a2 - a1;
@@ -151,7 +166,7 @@ export function sampleSvgPathCrossingsAtY(d: string, targetY: number): readonly 
       const a = a1 + (da * s) / steps;
       const nx = cx + r * Math.cos(a);
       const ny = cy + r * Math.sin(a);
-      checkSeg(px, py, nx, ny);
+      pushSeg(px, py, nx, ny);
       px = nx;
       py = ny;
     }
@@ -171,16 +186,16 @@ export function sampleSvgPathCrossingsAtY(d: string, targetY: number): readonly 
     } else if (cmd === "L" || cmd === "l") {
       const nx = cmd === "l" ? x + nextNum() : nextNum();
       const ny = cmd === "l" ? y + nextNum() : nextNum();
-      checkSeg(x, y, nx, ny);
+      pushSeg(x, y, nx, ny);
       x = nx;
       y = ny;
     } else if (cmd === "H" || cmd === "h") {
       const nx = cmd === "h" ? x + nextNum() : nextNum();
-      checkSeg(x, y, nx, y);
+      pushSeg(x, y, nx, y);
       x = nx;
     } else if (cmd === "V" || cmd === "v") {
       const ny = cmd === "v" ? y + nextNum() : nextNum();
-      checkSeg(x, y, x, ny);
+      pushSeg(x, y, x, ny);
       y = ny;
     } else if (cmd === "A" || cmd === "a") {
       const rx = nextNum();
@@ -190,7 +205,7 @@ export function sampleSvgPathCrossingsAtY(d: string, targetY: number): readonly 
       const sw = nextNum();
       const nx = cmd === "a" ? x + nextNum() : nextNum();
       const ny = cmd === "a" ? y + nextNum() : nextNum();
-      checkArc(x, y, rx, ry, la, sw, nx, ny);
+      pushArc(x, y, rx, ry, la, sw, nx, ny);
       x = nx;
       y = ny;
     } else if (cmd === "Q" || cmd === "q") {
@@ -198,7 +213,7 @@ export function sampleSvgPathCrossingsAtY(d: string, targetY: number): readonly 
       nextNum();
       const nx = cmd === "q" ? x + nextNum() : nextNum();
       const ny = cmd === "q" ? y + nextNum() : nextNum();
-      checkSeg(x, y, nx, ny);
+      pushSeg(x, y, nx, ny);
       x = nx;
       y = ny;
     } else if (cmd === "C" || cmd === "c") {
@@ -208,28 +223,117 @@ export function sampleSvgPathCrossingsAtY(d: string, targetY: number): readonly 
       nextNum();
       const nx = cmd === "c" ? x + nextNum() : nextNum();
       const ny = cmd === "c" ? y + nextNum() : nextNum();
-      checkSeg(x, y, nx, ny);
+      pushSeg(x, y, nx, ny);
       x = nx;
       y = ny;
     } else {
       i += 1;
     }
   }
+  return segments;
+}
+
+/**
+ * Sample all X coordinates where an SVG path (straight segments and circular/elliptical arcs)
+ * crosses horizontal line `y = targetY`. Used to avoid placing bundle straps across
+ * non-member cables' curved bends or hairpin turnarounds.
+ */
+export function sampleSvgPathCrossingsAtY(d: string, targetY: number): readonly number[] {
+  if (!Number.isFinite(targetY)) return [];
+  const segments = parseSvgPathToSegments(d);
+  const xs: number[] = [];
+  for (const seg of segments) {
+    if (targetY < seg.minY - 0.05 || targetY > seg.maxY + 0.05) continue;
+    if (Math.abs(seg.y2 - seg.y1) < 1e-6) {
+      xs.push(seg.x1, seg.x2);
+    } else {
+      const t = Math.max(0, Math.min(1, (targetY - seg.y1) / (seg.y2 - seg.y1)));
+      xs.push(seg.x1 + t * (seg.x2 - seg.x1));
+    }
+  }
   return xs;
 }
 
+function buildIndexedFacePaths(faceLegs: readonly TieEligibleLeg[]): readonly IndexedLegPath[] {
+  const indexed: IndexedLegPath[] = [];
+  for (const leg of faceLegs) {
+    if (!leg.svgPathD) continue;
+    const segments = parseSvgPathToSegments(leg.svgPathD);
+    if (segments.length === 0) continue;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const seg of segments) {
+      if (seg.minX < minX) minX = seg.minX;
+      if (seg.maxX > maxX) maxX = seg.maxX;
+      if (seg.minY < minY) minY = seg.minY;
+      if (seg.maxY > maxY) maxY = seg.maxY;
+    }
+    indexed.push({ cableId: leg.cableId, minX, maxX, minY, maxY, segments });
+  }
+  return indexed;
+}
+
+function filterIndexedPathsForCorridor(
+  indexedFacePaths: readonly IndexedLegPath[],
+  corridorMinX: number,
+  corridorMaxX: number,
+): readonly IndexedLegPath[] {
+  const xLo = corridorMinX - TIE_WRAP_OVERHANG_MM - 1;
+  const xHi = corridorMaxX + TIE_WRAP_OVERHANG_MM + 1;
+  const filtered: IndexedLegPath[] = [];
+  for (const leg of indexedFacePaths) {
+    if (leg.maxX < xLo || leg.minX > xHi) continue;
+    const segs: ParsedPathSegment[] = [];
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const seg of leg.segments) {
+      if (seg.maxX < xLo || seg.minX > xHi) continue;
+      segs.push(seg);
+      if (seg.minX < minX) minX = seg.minX;
+      if (seg.maxX > maxX) maxX = seg.maxX;
+      if (seg.minY < minY) minY = seg.minY;
+      if (seg.maxY > maxY) maxY = seg.maxY;
+    }
+    if (segs.length > 0) {
+      filtered.push({ cableId: leg.cableId, minX, maxX, minY, maxY, segments: segs });
+    }
+  }
+  return filtered;
+}
+
 function hasNonMemberCrossingAtY(
-  faceLegs: readonly TieEligibleLeg[],
+  corridorPaths: readonly IndexedLegPath[],
   memberIds: ReadonlySet<string>,
   xMin: number,
   xMax: number,
   y: number,
 ): boolean {
-  for (const leg of faceLegs) {
-    if (memberIds.has(leg.cableId) || !leg.svgPathD) continue;
-    const xs = sampleSvgPathCrossingsAtY(leg.svgPathD, y);
-    if (xs.some((cx) => cx >= xMin - 0.25 && cx <= xMax + 0.25)) {
-      return true;
+  const xLo = xMin - 0.25;
+  const xHi = xMax + 0.25;
+  for (const leg of corridorPaths) {
+    if (memberIds.has(leg.cableId)) continue;
+    if (xHi < leg.minX || xLo > leg.maxX || y < leg.minY - 0.05 || y > leg.maxY + 0.05) {
+      continue;
+    }
+    for (const seg of leg.segments) {
+      if (xHi < seg.minX || xLo > seg.maxX || y < seg.minY - 0.05 || y > seg.maxY + 0.05) {
+        continue;
+      }
+      if (Math.abs(seg.y2 - seg.y1) < 1e-6) {
+        if ((seg.x1 >= xLo && seg.x1 <= xHi) || (seg.x2 >= xLo && seg.x2 <= xHi)) {
+          return true;
+        }
+      } else {
+        const t = Math.max(0, Math.min(1, (y - seg.y1) / (seg.y2 - seg.y1)));
+        const cx = seg.x1 + t * (seg.x2 - seg.x1);
+        if (cx >= xLo && cx <= xHi) {
+          return true;
+        }
+      }
     }
   }
   return false;
@@ -240,10 +344,10 @@ function resolveClearVerticalStationY(
   cluster: readonly StationCrossing[],
   xMin: number,
   xMax: number,
-  faceLegs: readonly TieEligibleLeg[],
+  corridorPaths: readonly IndexedLegPath[],
 ): number {
   const memberIds = new Set(cluster.map((c) => c.cableId));
-  if (!hasNonMemberCrossingAtY(faceLegs, memberIds, xMin, xMax, stationY)) {
+  if (!hasNonMemberCrossingAtY(corridorPaths, memberIds, xMin, xMax, stationY)) {
     return stationY;
   }
   let commonLo = -Infinity;
@@ -258,7 +362,7 @@ function resolveClearVerticalStationY(
   for (let delta = 2; delta <= 44; delta += 2) {
     for (const candidate of [round2(stationY + delta), round2(stationY - delta)]) {
       if (candidate < commonLo || candidate > commonHi) continue;
-      if (!hasNonMemberCrossingAtY(faceLegs, memberIds, xMin, xMax, candidate)) {
+      if (!hasNonMemberCrossingAtY(corridorPaths, memberIds, xMin, xMax, candidate)) {
         return candidate;
       }
     }
@@ -519,6 +623,8 @@ export function computeBundleTies(
 
   // --- 1. Vertical corridors (horizontal straps wrapping vertical bundles) ---
   const verticalStations = computeVerticalStations(layout.rack.uTotal, layout.totalHeightMm);
+  const indexedPathsByFace = new Map<ViewFace, readonly IndexedLegPath[]>();
+  const seenPreNudgeKeys = new Set<string>();
 
   for (const corridor of layout.verticalCorridors.values()) {
     if (!corridor.pinchKind) {
@@ -528,6 +634,16 @@ export function computeBundleTies(
     if (faceLegs.length === 0) {
       continue;
     }
+    let indexedFacePaths = indexedPathsByFace.get(corridor.face);
+    if (!indexedFacePaths) {
+      indexedFacePaths = buildIndexedFacePaths(faceLegs);
+      indexedPathsByFace.set(corridor.face, indexedFacePaths);
+    }
+    const corridorPaths = filterIndexedPathsForCorridor(
+      indexedFacePaths,
+      corridor.minX,
+      corridor.maxX,
+    );
 
     for (const stationY of verticalStations) {
       const crossingsByCable = new Map<string, StationCrossing>();
@@ -576,12 +692,17 @@ export function computeBundleTies(
           const maxEdge = Math.max(...cluster.map((c) => c.pos + c.halfStroke));
           const spanMm = round2(maxEdge - minEdge + 2 * TIE_WRAP_OVERHANG_MM);
           const xMm = round2((minEdge + maxEdge) / 2);
+          const preNudgeKey = `${corridor.face}:horizontal:${xMm}:${stationY}:${categoryGroup}`;
+          if (seenTieKeys.has(preNudgeKey) || seenPreNudgeKeys.has(preNudgeKey)) {
+            continue;
+          }
+          seenPreNudgeKeys.add(preNudgeKey);
           const clearY = resolveClearVerticalStationY(
             stationY,
             cluster,
             xMm - spanMm / 2,
             xMm + spanMm / 2,
-            faceLegs,
+            corridorPaths,
           );
           recordTie(
             {

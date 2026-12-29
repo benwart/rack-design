@@ -950,4 +950,97 @@ cables:
     expect(anchorC5?.anchored).toBe(true);
     expect(anchorC5?.xMm).toBe(12);
   });
+
+  it("bounds CPU time on 560-cable asymmetric enclosure.cableEntries racks and guards non-finite targetY", () => {
+    expect(sampleSvgPathCrossingsAtY("M 0 0 L 10 10", Number.NaN)).toEqual([]);
+    expect(sampleSvgPathCrossingsAtY("M 0 0 L 10 10", Number.POSITIVE_INFINITY)).toEqual([]);
+
+    const lines: string[] = [
+      'schemaVersion: "2.2.0"',
+      "name: Asymmetric 560-Cable Stress Rack",
+      "uTotal: 60",
+      "widthMm: 800",
+      "depthMm: 1000",
+      "usableDepthMm: 800",
+      "enclosure:",
+      "  cableEntries:",
+      "    - id: entry-l-bot",
+      "      edge: bottom",
+      "      side: left",
+      "      face: rear",
+      "      kind: grommet",
+      "      purpose: any",
+      "    - id: entry-r-bot",
+      "      edge: bottom",
+      "      side: right",
+      "      face: rear",
+      "      kind: grommet",
+      "      purpose: any",
+      "devices:",
+      "  - id: pdu-top",
+      "    uStart: 59",
+      "    uHeight: 1",
+      "    face: rear",
+      "    slug: generic-pdu-1u",
+      "  - id: sw-top",
+      "    uStart: 58",
+      "    uHeight: 1",
+      "    face: rear",
+      "    slug: generic-switch-24p-poe",
+      "hardware:",
+      "  - id: vd-l",
+      "    kind: vertical-duct",
+      "    face: rear",
+      "    side: left",
+      "  - id: vd-r",
+      "    kind: vertical-duct",
+      "    face: rear",
+      "    side: right",
+      "  - id: velcro-l",
+      "    kind: velcro",
+      "    face: rear",
+      "    side: left",
+      "  - id: velcro-r",
+      "    kind: velcro",
+      "    face: rear",
+      "    side: right",
+      "cables:",
+    ];
+    // 400 right-corridor power-ac cables + 160 alternating cat6/power-ac left-corridor cables
+    for (let i = 0; i < 400; i++) {
+      const port = (i % 8) + 1;
+      lines.push(
+        `  - id: r-${i}`,
+        "    type: power-ac",
+        `    from: pdu-top:out${port}`,
+        "    to:",
+        "      external: true",
+        `      label: Feed R${i}`,
+        "      exit: bottom",
+        "      entryId: entry-r-bot",
+      );
+    }
+    for (let i = 0; i < 160; i++) {
+      const isPower = i % 2 === 1;
+      const from = isPower ? `pdu-top:out${(i % 8) + 1}` : `sw-top:eth${(i % 24) + 1}`;
+      lines.push(
+        `  - id: l-${i}`,
+        `    type: ${isPower ? "power-ac" : "cat6"}`,
+        `    from: ${from}`,
+        "    to:",
+        "      external: true",
+        `      label: Feed L${i}`,
+        "      exit: bottom",
+        "      entryId: entry-l-bot",
+      );
+    }
+
+    const yaml = lines.join("\n");
+    const t0 = Date.now();
+    const res = renderRack(yaml, { view: "rear" });
+    const elapsedMs = Date.now() - t0;
+
+    expect(res.ok).toBe(true);
+    expect(elapsedMs).toBeLessThan(500);
+  });
 });
