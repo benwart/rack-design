@@ -1,3 +1,9 @@
+## [2.4.2](https://github.com/benwart/rack-design/compare/v2.4.1...v2.4.2) (2026-12-29)
+
+### Bug Fixes
+
+* **render:** align side-view cable bundles and ties with rear view ([2002ce3](https://github.com/benwart/rack-design/commit/2002ce36a4968623619db004ce9f688e18a897d25448f4c72d9d9fc06fdcb57e))
+
 ## [2.4.1](https://github.com/benwart/rack-design/compare/v2.4.0...v2.4.1) (2026-12-29)
 
 ### Bug Fixes
